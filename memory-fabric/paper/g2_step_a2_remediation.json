@@ -1,0 +1,34 @@
+{
+  "run_id": "STEP-A2-AUDIT-REMEDIATION-20261210",
+  "model_path": "/home/ticket/workspaces/lila/models/lila_qwen35_08b_v26_r4.asi",
+  "quant": "Q4_K_M_imatrix (ASIMF002 + PROTO_1x16 + Typed48)",
+  "total_blind_facts": 510,
+  "exact_hits": 346,
+  "accuracy_pct": 67.84,
+  "wilson_ci95_pct": [63.67, 71.75],
+  "ret_top1": 509,
+  "csr_hops": 63,
+  "csr_expected": 63,
+  "recall_tok_encode_calls": 0,
+  "memory_text_tokens_injected": 0,
+  "room_leaks": 0,
+  "max_cold_diff": 0.000000,
+  "negative_controls": {
+    "no_mem": "0/170",
+    "random_slot": "0/170",
+    "wrong_room_leaks": "0/10",
+    "low_conf_admitted": "0/10"
+  },
+  "paraphrase_25": {"ret": 20, "exact": 2},
+  "byte_accounting": {
+    "payload_B": 88.33,
+    "meta_idx_B": 320,
+    "slot_total_B": 408.33,
+    "proto_codebook_B": 4194304,
+    "amortized_1k_B": 4602.64,
+    "amortized_10k_B": 827.76,
+    "amortized_100k_B": 450.28,
+    "amortized_1m_B": 412.53
+  },
+  "seeds": [{"seed":20261205,"n":170,"ret_top1":170,"exact_hits":123,"csr_hops":21,"csr_expected":21},{"seed":20261206,"n":170,"ret_top1":170,"exact_hits":114,"csr_hops":21,"csr_expected":21},{"seed":20261207,"n":170,"ret_top1":169,"exact_hits":109,"csr_hops":21,"csr_expected":21}]
+}

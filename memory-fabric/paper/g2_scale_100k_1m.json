@@ -1,0 +1,7 @@
+{
+  "run_id": "G2-SCALE-100K-1M-20261210",
+  "tiers": [
+    {"tag":"100k","slots":100000,"needles":100,"commit_ms":76898.6,"peak_rss_mib":2568.66,"cold_mib":87.5693,"packed_asi_mib":845.073,"total_b_per_slot":458.843,"cold_diff":0,"ret_top1":56,"csr_hops":9,"csr_expected":12,"room_leaks":0,"lat_p50_ms":706.527,"lat_p95_ms":1357,"lat_p99_ms":2113.37,"qa_hits":46},
+    {"tag":"1m","slots":1000000,"needles":50,"commit_ms":84849.5,"peak_rss_mib":2568.66,"cold_mib":875.495,"packed_asi_mib":875.495,"total_b_per_slot":420.514,"cold_diff":0,"ret_top1":30,"csr_hops":4,"csr_expected":6,"room_leaks":0,"lat_p50_ms":7074.36,"lat_p95_ms":11877.7,"lat_p99_ms":15158.2,"qa_hits":21}
+  ]
+}

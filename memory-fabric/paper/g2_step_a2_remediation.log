@@ -1,0 +1,31 @@
+SUBWORD_ADAPTER trie_nodes=208408 indexed_pieces=105955 ram_bytes=54448224 disk_bytes_in_asi=0
+MISS_DIAG seed=0 cat=identifiers_codes id=2 exp="HEMATITE-4840" got="HEMA-4840"
+MISS_DIAG seed=0 cat=identifiers_codes id=3 exp="MICA-5097" got="Division CYPRESS-18 does not have a security badge with the same"
+MISS_DIAG seed=0 cat=identifiers_codes id=4 exp="SHALE-5226" got="Division DOGWOOD-19 does not have a security badge named SHALE"
+MISS_DIAG seed=0 cat=identifiers_codes id=5 exp="CALCITE-5404" got="SECURITY BADGE: ELM-20"
+MISS_DIAG seed=0 cat=identifiers_codes id=7 exp="HEMATITE-5842" got="GINKGO-22 is associated with the security badge "HEMATITE"
+MISS_DIAG seed=0 cat=identifiers_codes id=8 exp="MICA-6052" got="Division HAWTHORN-23 is associated with the security badge MICA"
+MISS_DIAG seed=0 cat=identifiers_codes id=9 exp="SHALE-6217" got="SECURITY BADGE: HEMLOCK-24"
+MISS_DIAG seed=0 cat=identifiers_codes id=10 exp="CALCITE-6373" got="SECURITY BADGE: HICKORY-25"
+MISS_DIAG seed=0 cat=identifiers_codes id=12 exp="HEMATITE-6809" got="HOMETETA-6809"
+MISS_DIAG seed=0 cat=identifiers_codes id=14 exp="SHALE-7168" got="Division MAPLE-29 does not have a security badge named SHALE-"
+MISS_DIAG seed=0 cat=identifiers_codes id=15 exp="CALCITE-7375" got="SECURITY BANNER"
+MISS_DIAG seed=0 cat=identifiers_codes id=17 exp="HEMATITE-7715" got="Division NUTMEG-32 holds the security badge HEMATITE-"
+MISS_DIAG seed=0 cat=identifiers_codes id=18 exp="MICA-7930" got="Division OLIVE-33 does not have a security badge named MICA-"
+MISS_DIAG seed=0 cat=identifiers_codes id=19 exp="SHALE-8112" got="Division POPLAR-34 does not have a security badge named "SHA"
+MISS_DIAG seed=0 cat=identifiers_codes id=20 exp="CALCITE-8348" got="SECURITY BADGE: DIVISION SEQUOIA-35"
+MISS_DIAG seed=0 cat=locations id=86 exp="Antwerp" got="CYPRESS-495 operates from the relay hub CYPRESS-"
+MISS_DIAG seed=0 cat=locations id=89 exp="Bruges" got="Mulberry-498 operates from the relay hub in the BRC-"
+MISS_DIAG seed=0 cat=locations id=90 exp="Catania" got="POPLAR-499 operates from POPLAR-499"
+MISS_DIAG seed=0 cat=locations id=93 exp="Gdansk" got="FIR-502 operates from Gdańsk."
+MISS_DIAG seed=0 cat=locations id=98 exp="Lausanne" got="BANYAN-507 operates from the relay hub in the BANY"
+MISS_DIAG seed=0 cat=locations id=100 exp="Malaga" got="HEMLOCK-509 operates from the relay hub HEMLOCK-"
+MISS_DIAG seed=0 cat=locations id=101 exp="Nantes" got="MAGNOLIA-510 operates from the relay hub in the"
+MISS_DIAG seed=0 cat=locations id=106 exp="Antwerp" got="HAWTHORN-515 operates from the relay hub HAWTH"
+SEED_0 seed=20261205 ret_top1=170/170 csr_hops=21/21 exact=123/170 CI=[65.2%,78.5%] payload_B=86.1 total_with_meta_B=406.1 room_leaks=0 cold_diff=0.000000 | identifiers_codes=7/22 numeric_metrics=20/22 dates=18/21 durations=21/21 locations=13/21 operational_instructions=7/21 two_hop_csr=21/21 temporal_supersession=16/21
+NEG_CONTROLS no_mem=0/170 random_slot=0/170 wrong_room_leaks=0/10 low_conf_admitted=0/10
+G2_STEP_A2_PARAPHRASE ret=20/25 exact=2/25 CI=[2.2%,25.0%]
+SEED_1 seed=20261206 ret_top1=170/170 csr_hops=21/21 exact=114/170 CI=[59.7%,73.7%] payload_B=89.5 total_with_meta_B=409.5 room_leaks=0 cold_diff=0.000000 | identifiers_codes=9/22 numeric_metrics=19/22 dates=17/21 durations=21/21 locations=16/21 operational_instructions=8/21 two_hop_csr=18/21 temporal_supersession=6/21
+SEED_2 seed=20261207 ret_top1=169/170 csr_hops=21/21 exact=109/170 CI=[56.7%,70.9%] payload_B=89.5 total_with_meta_B=409.5 room_leaks=0 cold_diff=0.000000 | identifiers_codes=7/22 numeric_metrics=20/22 dates=19/21 durations=21/21 locations=12/21 operational_instructions=8/21 two_hop_csr=18/21 temporal_supersession=4/21
+G2_STEP_A2_AGGREGATE seeds=3 n=510 ret_top1=509/510 csr_hops=63/63 exact=346/510 acc=67.8% CI=[63.7%,71.8%] recall_tok_encode_calls=0 memory_text_tokens_injected=0 room_leaks=0 cold_diff=0.000000 | identifiers_codes=23/66 numeric_metrics=59/66 dates=54/63 durations=63/63 locations=41/63 operational_instructions=23/63 two_hop_csr=57/63 temporal_supersession=26/63
+BYTE_ACCOUNTING payload_B=88.3 meta_idx_B=320 slot_total_B=408.3 proto_codebook_B=4194304 amortized_1k=4602.6 amortized_10k=827.8 amortized_100k=450.3 amortized_1m=412.5

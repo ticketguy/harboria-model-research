@@ -1,0 +1,8 @@
+[PASS 1/8 & 2/8] Lobby TTL expiry, room gate, self-corroboration rejection, unpromoted failures (0 slots committed)
+[PASS 3/8] Ungrounded proposal held (0 slots written)
+[PASS 4/8] Grounded proposal promoted (slot=#0, lobby_decisions=1)
+[PASS 5/8] CONSENSUS mode gated 1-agent HOLD -> 2-agent PROMOTE (slot=#1)
+[PASS 6/8] HYBRID mode held low-conf & untrusted, promoted trusted high-conf (slot=#2)
+[PASS 7/8] Canonical conflict dedup, derivation HOLD on OPEN conflict, resolve_supersede -> LIFE_SUPERSEDED
+[PASS 8/8] Cold reload preserved 3 slots, 3 lobby_decisions, 1 SUPERSEDED conflict, integrity=OK
+TEST_EMBER_PIPELINE_ALL_8_PASS

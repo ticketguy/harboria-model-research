@@ -1,0 +1,9 @@
+tok/sess failed: tensor 'token_embd.weight' unsupported quant=2 or truncated (36864000 < 0)
+=== MODEL=/tmp/g5_models/qwen3_06b.asi FMT=qwen3 MODE=blend NL=28 max_gen=64 ===
+BLEND_15 K=5 rag=8/8 (967.2 ms) blend15=7/8 (280.8 ms) speedup=3.44x
+BLEND_15 K=10 rag=8/8 (2013.4 ms) blend15=6/8 (528.7 ms) speedup=3.81x
+BLEND_15 K=16 rag=8/8 (3556.5 ms) blend15=5/8 (1263.5 ms) speedup=2.81x
+=== MODEL=/home/ticket/workspaces/lila/models/lila_qwen35_08b_v26_r4.asi FMT=qwen35 MODE=blend NL=24 max_gen=16 ===
+BLEND_15 K=5 rag=7/8 (1202.8 ms) blend15=4/8 (579.0 ms) speedup=2.08x
+BLEND_15 K=10 rag=7/8 (2545.9 ms) blend15=2/8 (1136.6 ms) speedup=2.24x
+BLEND_15 K=16 rag=8/8 (3545.7 ms) blend15=3/8 (1505.7 ms) speedup=2.35x

@@ -1,0 +1,6 @@
+SEED_0 seed=20261205 total_slots=25232 ret_top1=165/170 csr_hops=21/21 mf_exact=150/170 equal_search_text_rag=158/170
+NEG_CONTROLS no_mem=0/170 random_slot=0/170 room_excl_leak=0/10 room_excl_qa=0/10 lowconf_excl_adm=0/10 lowconf_excl_qa=0/10
+REAL_HELDOUT n=64 ret_top1=64/64 csr_hops=8/8 mf_exact=57/64 equal_search_text_rag=58/64 no_mem=0/64 anchor_ov=0 dist_ov_all25k=0
+SEED_1 seed=20261206 total_slots=25212 ret_top1=162/170 csr_hops=21/21 mf_exact=144/170 equal_search_text_rag=156/170
+SEED_2 seed=20261207 total_slots=25212 ret_top1=160/170 csr_hops=21/21 mf_exact=142/170 equal_search_text_rag=153/170
+STEP_A4_AGGREGATE n=510 distractors_per_seed=25000 distractors_audited_per_seed=25000 ret_top1=487/510 csr_hops=63/63 mf_exact=436/510 CI=[82.2%,88.3%] text_rag_exact=467/510 CI=[88.8%,93.7%] paired_delta_pct=-6.1% CI=[-8.5%,-3.6%] mcnemar=(both=430,mf_only=6,rag_only=37,neither=37) real_heldout_mf=57/64 real_heldout_rag=58/64 real_heldout_no_mem=0/64 anchor_overlap=0 distractor_exact_overlap_all25k=0 distractor_token_overlap_all25k=0 mf_text_toks=0 rag_mean_text_toks=23.5 scored_disallowed_slots=0 filtered_before_score=14291 slot_total_B=408.4 ann_ram_MiB=4.24 model_sha_pre=5b068645eddf1a751cc2f69e8e6705a463ac01b38e62f694eea711af05ff32ac model_sha_post=5b068645eddf1a751cc2f69e8e6705a463ac01b38e62f694eea711af05ff32ac

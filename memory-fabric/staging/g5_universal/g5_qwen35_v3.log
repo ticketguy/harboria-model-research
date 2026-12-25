@@ -1,0 +1,15 @@
+G5_NO_MEM=0/16 model_layers=24
+G5_STAMP_CAPTURE n=16 total_ms=10673.2 avg_kib_per_fact=5958.4
+G5_K1_PARITY rag=15/16 stamp=15/16 max_first_logit_diff=0.000e+00
+G5_SWEEP split=24/24 K=2 rag=7/8 (451.8 ms) stamp=8/8 (47.9 ms) speedup=9.43
+G5_SWEEP split=24/24 K=5 rag=7/8 (1384.9 ms) stamp=4/8 (121.1 ms) speedup=11.44 pos_hits=[0,2,1,1,0]
+G5_SWEEP split=24/24 K=10 rag=7/8 (2989.5 ms) stamp=3/8 (301.6 ms) speedup=9.91 pos_hits=[1,1,1,0,0,0,0,0,0,0]
+G5_SWEEP split=24/24 K=16 rag=8/8 (6255.9 ms) stamp=2/8 (692.2 ms) speedup=9.04 pos_hits=[1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0]
+G5_SWEEP split=18/24 K=2 stamp=7/8 (119.5 ms)
+G5_SWEEP split=18/24 K=5 stamp=4/8 (270.4 ms)
+G5_SWEEP split=18/24 K=10 stamp=3/8 (845.8 ms)
+G5_SWEEP split=18/24 K=16 stamp=3/8 (1348.6 ms)
+G5_SWEEP split=12/24 K=2 stamp=7/8 (218.8 ms)
+G5_SWEEP split=12/24 K=5 stamp=5/8 (650.5 ms)
+G5_SWEEP split=12/24 K=10 stamp=3/8 (1085.8 ms)
+G5_SWEEP split=12/24 K=16 stamp=2/8 (1634.4 ms)

@@ -1,0 +1,13 @@
+tok/sess failed: tensor 'token_embd.weight' unsupported quant=2 or truncated (36864000 < 0)
+=== MODEL=/tmp/g5_models/qwen3_06b.asi FMT=qwen3 MODE=flush NL=28 max_gen=64 ===
+FLUSH K=1 rag=16/16 (245.9 ms) raw=16/16 (4.1 ms, 59.68x) sep_nl=16/16 (2.7 ms, 91.43x) sep_dash=16/16 (3.1 ms, 79.67x)
+FLUSH K=2 rag=16/16 (428.4 ms) raw=13/16 (5.5 ms, 77.53x) sep_nl=9/16 (60.0 ms, 7.14x) sep_dash=7/16 (99.9 ms, 4.29x)
+FLUSH K=5 rag=8/8 (1000.5 ms) raw=7/8 (18.6 ms, 53.66x) sep_nl=5/8 (243.5 ms, 4.11x) sep_dash=6/8 (375.8 ms, 2.66x)
+FLUSH K=10 rag=8/8 (1955.4 ms) raw=4/8 (36.4 ms, 53.76x) sep_nl=4/8 (473.3 ms, 4.13x) sep_dash=1/8 (747.9 ms, 2.61x)
+FLUSH K=16 rag=8/8 (3504.8 ms) raw=4/8 (46.8 ms, 74.85x) sep_nl=1/8 (813.4 ms, 4.31x) sep_dash=0/8 (1524.0 ms, 2.30x)
+=== MODEL=/home/ticket/workspaces/lila/models/lila_qwen35_08b_v26_r4.asi FMT=qwen35 MODE=flush NL=24 max_gen=16 ===
+FLUSH K=1 rag=15/16 (445.0 ms) raw=15/16 (40.4 ms, 11.02x) sep_nl=15/16 (40.3 ms, 11.04x) sep_dash=15/16 (32.7 ms, 13.62x)
+FLUSH K=2 rag=15/16 (670.0 ms) raw=16/16 (67.1 ms, 9.99x) sep_nl=14/16 (149.0 ms, 4.50x) sep_dash=15/16 (201.4 ms, 3.33x)
+FLUSH K=5 rag=7/8 (1458.5 ms) raw=4/8 (131.6 ms, 11.09x) sep_nl=5/8 (454.3 ms, 3.21x) sep_dash=5/8 (626.8 ms, 2.33x)
+FLUSH K=10 rag=7/8 (2973.7 ms) raw=3/8 (324.9 ms, 9.15x) sep_nl=3/8 (1147.7 ms, 2.59x) sep_dash=1/8 (1648.2 ms, 1.80x)
+FLUSH K=16 rag=8/8 (4851.2 ms) raw=2/8 (521.3 ms, 9.31x) sep_nl=3/8 (1748.6 ms, 2.77x) sep_dash=3/8 (2598.2 ms, 1.87x)

@@ -1,0 +1,26 @@
+STEP_A_RETRIEVAL R2_hybrid_key top1=100/100 (1125 slots + 1 room trap) room_leaks=0 cold_diff=0.000000
+MISS_DIAG cat=identifiers_codes id=1 exp="FLINT-4715" got="FLI-4715"
+MISS_DIAG cat=identifiers_codes id=2 exp="HEMATITE-4840" got="HEMA-4840"
+MISS_DIAG cat=identifiers_codes id=3 exp="MICA-5097" got="MIC-5097"
+MISS_DIAG cat=identifiers_codes id=4 exp="SHALE-5226" got="Division DOGWOOD-19 does not have a security badge named SHALE"
+MISS_DIAG cat=identifiers_codes id=5 exp="CALCITE-5404" got="SECURITY BADGE: ELM-20"
+MISS_DIAG cat=identifiers_codes id=6 exp="FLINT-5613" got="FIR-21 is associated with the security badge "FIR-2"
+MISS_DIAG cat=identifiers_codes id=7 exp="HEMATITE-5842" got="HEMA TITE-5842"
+MISS_DIAG cat=identifiers_codes id=8 exp="MICA-6052" got="MI-6052"
+MISS_DIAG cat=identifiers_codes id=9 exp="SHALE-6217" got="SHA-6217"
+MISS_DIAG cat=identifiers_codes id=10 exp="CALCITE-6373" got="SECURITY BANNER"
+MISS_DIAG cat=identifiers_codes id=11 exp="FLINT-6613" got="FLI-6613"
+MISS_DIAG cat=identifiers_codes id=12 exp="HEMATITE-6809" got="HEMA TITA-6809"
+MISS_DIAG cat=operational_instructions id=64 exp="controlled-bleed" got="Switch to the control-bleed."
+MISS_DIAG cat=operational_instructions id=66 exp="metered-drain" got="Use the metered drain instead of raw drop."
+MISS_DIAG cat=operational_instructions id=67 exp="gradual-vent" got="Use the "stuck-vent" action instead of "flash-vent""
+MISS_DIAG cat=operational_instructions id=68 exp="guided-halt" got="Use the reactor's normal shutdown sequence to avoid hard-kill."
+MISS_DIAG cat=operational_instructions id=69 exp="tiered-purge" got="Use the "stun-Buffer" action instead of "burst-flush""
+MISS_DIAG cat=operational_instructions id=70 exp="controlled-bleed" got="Sudden cut on reactor FIR-121 should be avoided due to the"
+MISS_DIAG cat=operational_instructions id=71 exp="slow-ramp" got="Use a slow ramp-up to avoid rapid- dumping."
+MISS_DIAG cat=operational_instructions id=73 exp="gradual-vent" got="Use the "graua" (gradual) vent instead of "flash"
+MISS_DIAG cat=operational_instructions id=74 exp="guided-halt" got="Use the "Controlled-Halt" action on the reactor BANYAN-"
+MISS_DIAG cat=operational_instructions id=75 exp="tiered-purge" got="Use the "tied-urge" action instead of "burst-flush""
+G2_STEP_A_BLIND top_k=1 exact=52/100 CI=[42.3%,61.5%] payload_B=85.2 total_with_meta_B=405.2 recall_tok_encode_calls=0 memory_text_tokens_injected=0 | identifiers_codes=1/13 numeric_metrics=13/13 dates=11/13 durations=13/13 locations=2/12 operational_instructions=2/12 two_hop_csr=0/12 temporal_supersession=10/12
+G2_STEP_A_BLIND top_k=2 exact=40/100 CI=[30.9%,49.8%] payload_B=85.2 total_with_meta_B=405.2 recall_tok_encode_calls=0 memory_text_tokens_injected=0 | identifiers_codes=0/13 numeric_metrics=10/13 dates=6/13 durations=13/13 locations=1/12 operational_instructions=1/12 two_hop_csr=0/12 temporal_supersession=9/12
+G2_STEP_A_PARAPHRASE top_k=1 ret=20/25 exact=2/25 CI=[2.2%,25.0%] recall_tok_encode_calls=0 memory_text_tokens_injected=0

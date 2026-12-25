@@ -1,0 +1,8 @@
+=== MODEL=/tmp/g5_models/qwen3_06b.asi FMT=qwen3 MODE=quant NL=28 max_gen=64 ===
+QUANT=FP32 avg_bytes=2996332 avg_kib=2926.1 K1_rag=16/16 K1_stp=16/16 max_first_logit_diff=0.000e+00 K2_rag=8/8 K2_stp=7/8
+QUANT=FP16 avg_bytes=1498220 avg_kib=1463.1 K1_rag=16/16 K1_stp=16/16 max_first_logit_diff=4.588e+00 K2_rag=8/8 K2_stp=6/8
+QUANT=Q8_0 avg_bytes=795980 avg_kib=777.3 K1_rag=16/16 K1_stp=16/16 max_first_logit_diff=5.805e+00 K2_rag=8/8 K2_stp=5/8
+=== MODEL=/home/ticket/workspaces/lila/models/lila_qwen35_08b_v26_r4.asi FMT=qwen35 MODE=quant NL=24 max_gen=16 ===
+QUANT=FP32 avg_bytes=6101484 avg_kib=5958.5 K1_rag=15/16 K1_stp=15/16 max_first_logit_diff=0.000e+00 K2_rag=7/8 K2_stp=8/8
+QUANT=FP16 avg_bytes=3051372 avg_kib=2979.9 K1_rag=15/16 K1_stp=14/16 max_first_logit_diff=1.118e+00 K2_rag=7/8 K2_stp=8/8
+QUANT=Q8_0 avg_bytes=1622014 avg_kib=1584.0 K1_rag=15/16 K1_stp=15/16 max_first_logit_diff=1.648e+00 K2_rag=7/8 K2_stp=8/8

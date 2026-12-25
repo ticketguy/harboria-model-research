@@ -1,0 +1,6 @@
+G5_NO_MEM=0/16 model_layers=24
+G5_STAMP_CAPTURE n=16 total_ms=18959.7 avg_kib_per_fact=5958.4
+G5_K1_PARITY rag=3/16 stamp=3/16 max_first_logit_diff=0.000e+00
+G5_SWEEP split=24/24 K=2 rag=2/16 (727.1 ms) stamp=4/16 (68.0 ms) speedup=10.69
+G5_SWEEP split=24/24 K=5 rag=8/16 (2034.0 ms) stamp=0/16 (239.3 ms) speedup=8.50 pos_hits=[0,0,0,0,0]
+G5_SWEEP split=24/24 K=10 rag=5/8 (2758.5 ms) stamp=0/8 (249.5 ms) speedup=11.05 pos_hits=[0,0,0,0,0,0,0,0,0,0]

@@ -1,0 +1,42 @@
+{
+  "rm04_rumor_filter": {
+    "tau_corr": 1.500000,
+    "linked_12x": {"m_prov": 1.000000, "m_spec": 1.352192, "m_eff": 1.000000, "status": 0},
+    "unlinked_12x": {"m_prov": 12.000000, "m_spec": 1.352192, "m_eff": 1.352192, "status": 0},
+    "independent_3x_dual_assessor": {"m_prov": 3.000000, "m_spec": 1.854246, "m_eff": 1.854246, "status": 1},
+    "independent_3x_single_assessor": {"m_prov": 3.000000, "m_spec": 1.854246, "m_eff": 1.854246, "status": 0}
+  },
+  "rm05_contradiction_detector": {
+    "n_pairs": 30,
+    "factored_trce_v2": {"tp": 18, "fp": 3, "tn": 9, "fn": 0, "precision": 0.857143, "recall": 1.000000, "f1": 0.923077},
+    "qwen35_single_pass_nli": {"tp": 18, "fp": 12, "tn": 0, "fn": 0, "precision": 0.600000, "recall": 1.000000, "f1": 0.750000, "avg_ms_per_pair": 1616.743009},
+    "by_category": [
+      {"category": "same_slot_value", "n": 6, "trce_v2_acc": 1.000000, "qwen35_nli_acc": 1.000000},
+      {"category": "explicit_polarity", "n": 6, "trce_v2_acc": 1.000000, "qwen35_nli_acc": 1.000000},
+      {"category": "implicit_non_template", "n": 6, "trce_v2_acc": 1.000000, "qwen35_nli_acc": 1.000000},
+      {"category": "paraphrase_unit_equiv", "n": 6, "trce_v2_acc": 1.000000, "qwen35_nli_acc": 0.000000},
+      {"category": "diff_slot_or_bitemporal", "n": 6, "trce_v2_acc": 0.500000, "qwen35_nli_acc": 0.000000}
+    ],
+    "qwen35_nli_failures": [
+      "[paraphrase_unit_equiv] FP: 'The primary database engine is PostgreSQL 16.' vs 'The primary database engine is Postgres 16.' (Yes=13.572391, No=12.076978)",
+      "[paraphrase_unit_equiv] FP: 'The session timeout is 1 hour.' vs 'The session timeout is 60 minutes.' (Yes=14.355776, No=12.404311)",
+      "[paraphrase_unit_equiv] FP: 'The maximum payload size is 1024 bytes.' vs 'The maximum payload size is 1 KB.' (Yes=13.839500, No=12.371258)",
+      "[paraphrase_unit_equiv] FP: 'The coolant temperature is 0 degrees Celsius.' vs 'The coolant temperature is 32 degrees Fahrenheit.' (Yes=13.554609, No=11.475632)",
+      "[paraphrase_unit_equiv] FP: 'The maintenance window lasts 2 days.' vs 'The maintenance window lasts 48 hours.' (Yes=13.575204, No=12.065348)",
+      "[paraphrase_unit_equiv] FP: 'The service uptime is 99.9 percent.' vs 'The service availability is 99.9%.' (Yes=13.383390, No=12.353600)",
+      "[diff_slot_or_bitemporal] FP: 'The primary database engine is PostgreSQL 16.' vs 'The cache layer uses Redis 7.' (Yes=13.304643, No=12.265667)",
+      "[diff_slot_or_bitemporal] FP: 'The API gateway runs on port 443.' vs 'The metrics exporter runs on port 9100.' (Yes=13.525798, No=12.625650)",
+      "[diff_slot_or_bitemporal] FP: 'In 2024, the office was located in Berlin.' vs 'In 2026, the office is located in Munich.' (Yes=13.938999, No=12.661635)",
+      "[diff_slot_or_bitemporal] FP: 'During Q1 2025, the team size was 6 engineers.' vs 'During Q4 2025, the team size was 11 engineers.' (Yes=13.988467, No=12.725411)",
+      "[diff_slot_or_bitemporal] FP: 'The TLS certificate expires on 2027-01-15.' vs 'The TLS cipher suite is AES-256-GCM.' (Yes=13.403589, No=12.565460)",
+      "[diff_slot_or_bitemporal] FP: 'In 2023, the model used FP16 weights.' vs 'In 2026, the model uses Q4_K weights.' (Yes=13.607088, No=12.991420)"
+    ]
+  },
+  "persistence_and_phase_b_gate": {
+    "cold_reload_sha256_match": true,
+    "tamper_0x0a_rejected": true,
+    "alpha_unlinked_rumor": 0.765000,
+    "alpha_corroborated": 0.900000,
+    "conflict_mode_recall_blocked": true
+  }
+}

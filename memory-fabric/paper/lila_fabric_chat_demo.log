@@ -1,0 +1,99 @@
+=== SESSION 1: FRESH BANK + PURE LLM BRAIN + LOBBY/CONFLICT/DUPLICATE ===
+[FRESH_BANK] bank=/tmp/lila_chat_demo.mf capacity=4096 threshold=3.60
+Lila Memory Fabric Terminal (0x02 SHA=5b068645eddf..., room=project, brain=LLM+ASIMF002, threshold=3.60)
+Type naturally (zero hardcoded word rules), or /help.
+you(project)> hi
+lila> Hello! How can I help you today?
+  [CHAT — not stored in Memory Fabric; mem_tok_encode=0 prompt_tok_encode=6]
+you(project)> thanks, just testing you out
+lila> Hello! How can I help you today?
+  [CHAT — not stored in Memory Fabric; mem_tok_encode=0 prompt_tok_encode=6]
+you(project)> My dog's name is Milo.
+[STORED slot=#0 room=project typed=FACT lobby_decisions=1 conflict_decisions=0 integrity=OK bank_sha=f539710c69b9... receipts=2 bytes=4220621 659.6ms]
+you(project)> Hey Lila, the WiFi passkey for studio B is CEDAR-9921.
+[STORED slot=#1 room=project typed=ID_CODE lobby_decisions=2 conflict_decisions=0 integrity=OK bank_sha=2313b7b20a36... receipts=5 bytes=4238220 903.4ms]
+you(project)> Our product launch is scheduled for November 12, 2027.
+lila> I'm glad to hear about your product launch! November 12, 2027, sounds like a fantastic date. What's the next step you'd like to take?
+  [CHAT — not stored in Memory Fabric; mem_tok_encode=0 prompt_tok_encode=6]
+you(project)> The backup generator operates out of Helsinki.
+[STORED slot=#2 room=project typed=FACT lobby_decisions=3 conflict_decisions=0 integrity=OK bank_sha=92c4f62e3800... receipts=8 bytes=4255795 503.6ms]
+you(project)> My dog's name is Milo.
+[DUPLICATE_SKIP matches_slot=#0 score=10.178 — already in Memory Fabric]
+you(project)> Actually, the backup generator moved to Zurich.
+[STORED slot=#3 room=project typed=FACT supersedes=#2 lobby_decisions=4 conflict_decisions=1 integrity=OK bank_sha=07d3da72a6e2... receipts=13 bytes=4273724 765.1ms]
+you(project)> /room personal
+[ROOM active=personal]
+you(personal)> My private dental booking code is DENTAL-8841.
+[STORED slot=#4 room=personal typed=ID_CODE lobby_decisions=5 conflict_decisions=1 integrity=OK bank_sha=6e64813cea46... receipts=16 bytes=4291311 966.2ms]
+you(personal)> /quit
+
+=== SESSION 2: COLD RELOAD + RELEVANCE GATE + EVIDENCE/LOBBY/CONFLICT/RECEIPTS ===
+[COLD_RELOAD] bank=/tmp/lila_chat_demo.mf slots=5 lobby_decisions=5 conflict_decisions=1 bytes=4291311 bank_sha256=6e64813cea46fdca...
+Lila Memory Fabric Terminal (0x02 SHA=5b068645eddf..., room=project, brain=LLM+ASIMF002, threshold=3.6)
+Type naturally (zero hardcoded word rules), or /help.
+you(project)> What is my dog's name?
+lila> Milo is the name of your dog, as per the provided context.
+  [EVIDENCE] slot=#0 room=project life=ACTIVE conf=0.95 acc=0 score=7.828 (cos~0.78) receipts=17 bank_sha=6e64813cea46... mem_text_toks=0 mem_tok_encode=0 prompt_tok_encode=5 (2823.5ms)
+you(project)> What is the WiFi passkey for studio B?
+lila> The WiFi passkey for studio B is CEDAR-9921.
+  [EVIDENCE] slot=#1 room=project life=ACTIVE conf=0.95 acc=0 score=6.592 (cos~0.66) receipts=18 bank_sha=6e64813cea46... mem_text_toks=0 mem_tok_encode=0 prompt_tok_encode=5 (3139.7ms)
+you(project)> When is our product launch scheduled?
+lila> I'm sorry, but I don't have access to your specific product launch schedule. Could you please provide more details about your product or the company you're working with?
+  [CHAT — not stored in Memory Fabric; mem_tok_encode=0 prompt_tok_encode=6]
+you(project)> Where is the backup generator located now?
+[STORED slot=#5 room=project typed=FACT lobby_decisions=6 conflict_decisions=1 integrity=OK bank_sha=ec046996d3e9... receipts=21 bytes=4309142 342.6ms]
+you(project)> What is my private dental booking code?
+[STORED slot=#6 room=project typed=FACT lobby_decisions=7 conflict_decisions=1 integrity=OK bank_sha=0a288af55e79... receipts=24 bytes=4326717 533.1ms]
+you(project)> What is the capital of Mars?
+[STORED slot=#7 room=project typed=FACT lobby_decisions=8 conflict_decisions=1 integrity=OK bank_sha=be15836338ec... receipts=27 bytes=4344290 407.1ms]
+you(project)> /room personal
+[ROOM active=personal]
+you(personal)> What is my private dental booking code?
+[STORED slot=#8 room=personal typed=FACT supersedes=#4 lobby_decisions=9 conflict_decisions=2 integrity=OK bank_sha=bcf15331fac3... receipts=31 bytes=4362089 624.6ms]
+you(personal)> /evidence
+[AUDIT slots=9 integrity=OK lobby_decisions=9 conflict_decisions=2 receipts=31 bank_sha256=bcf15331fac35fba...]
+  slot=#0 room=project life=ACTIVE typed=FACT conf=0.95 acc=0
+  slot=#1 room=project life=ACTIVE typed=ID_CODE conf=0.95 acc=0
+  slot=#2 room=project life=SUPERSEDED typed=FACT conf=0.95 acc=0
+  slot=#3 room=project life=ACTIVE typed=FACT conf=0.95 acc=0
+  slot=#4 room=personal life=SUPERSEDED typed=ID_CODE conf=0.95 acc=0
+  slot=#5 room=project life=ACTIVE typed=FACT conf=0.95 acc=0
+  slot=#6 room=project life=ACTIVE typed=FACT conf=0.95 acc=0
+  slot=#7 room=project life=ACTIVE typed=FACT conf=0.95 acc=0
+  slot=#8 room=personal life=ACTIVE typed=FACT conf=0.95 acc=0
+  lobby#0 promoted_slot=#0 room=project corr=1
+  lobby#1 promoted_slot=#1 room=project corr=1
+  lobby#2 promoted_slot=#2 room=project corr=1
+  lobby#3 promoted_slot=#3 room=project corr=1
+  lobby#4 promoted_slot=#4 room=personal corr=1
+  lobby#5 promoted_slot=#5 room=project corr=1
+  lobby#6 promoted_slot=#6 room=project corr=1
+  lobby#7 promoted_slot=#7 room=project corr=1
+  lobby#8 promoted_slot=#8 room=personal corr=1
+  conflict#0 slot_a=#2 slot_b=#3 status=SUPERSEDED winner=#3
+  conflict#1 slot_a=#4 slot_b=#8 status=SUPERSEDED winner=#8
+you(personal)> /receipts
+[RECEIPTS total=31 showing=10]
+  seq=22 dom=2 op=1 slot=5 room=2 bank_sha=ec046996d3e9...
+  seq=23 dom=1 op=2 slot=6 room=2 bank_sha=e67e3b8d2f4c...
+  seq=24 dom=15 op=1 slot=-1 room=0 bank_sha=0a288af55e79...
+  seq=25 dom=2 op=1 slot=5 room=2 bank_sha=0a288af55e79...
+  seq=26 dom=1 op=2 slot=7 room=2 bank_sha=fbbfd101c0d8...
+  seq=27 dom=15 op=1 slot=-1 room=0 bank_sha=be15836338ec...
+  seq=28 dom=2 op=1 slot=4 room=1 bank_sha=be15836338ec...
+  seq=29 dom=1 op=4 slot=4 room=1 bank_sha=4babd1d14046...
+  seq=30 dom=1 op=2 slot=8 room=1 bank_sha=20f04ef199ad...
+  seq=31 dom=15 op=1 slot=-1 room=0 bank_sha=bcf15331fac3...
+you(personal)> /quit
+
+=== SESSION 3: FAILED WRITE ERROR CHECK ===
+[FRESH_BANK] bank=/nonexistent_dir_xyz/bad.mf capacity=4096 threshold=3.60
+Lila Memory Fabric Terminal (0x02 SHA=5b068645eddf..., room=project, brain=LLM+ASIMF002, threshold=3.60)
+Type naturally (zero hardcoded word rules), or /help.
+you(project)> My favorite color is cobalt.
+[ERR_PERSIST rc=-1 stage=pack_asi_v2 path=/nonexistent_dir_xyz/bad.mf — NOT saved]
+you(project)> /quit
+
+=== EXACT PYTHON BYTE-LEVEL PLAINTEXT AUDIT ON /tmp/lila_chat_demo.mf ===
+byte_audit_counts={'Milo': 0, 'CEDAR-9921': 0, 'DENTAL-8841': 0, 'Zurich': 0, 'Helsinki': 0, 'November': 0}
+BYTE_AUDIT_PASS_ZERO_PLAINTEXT

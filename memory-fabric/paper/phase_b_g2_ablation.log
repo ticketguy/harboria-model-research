@@ -1,0 +1,103 @@
+[Ablation] Caching 100 facts + 1000 distractors...
+[Cache] facts 25/100
+[Cache] facts 50/100
+[Cache] facts 75/100
+[Cache] facts 100/100
+[Cache] distractors 250/1000
+[Cache] distractors 500/1000
+[Cache] distractors 750/1000
+[Cache] distractors 1000/1000
+RET_ARM name=R0_baseline_L22 top1=65/100 top5=87/100 | identifiers_codes=7/13 numeric_metrics=10/13 dates=13/13 durations=13/13 locations=3/12 operational_instructions=6/12 two_hop_csr=10/12 temporal_supersession=3/12
+RET_ARM name=R1_entity_pool top1=64/100 top5=80/100 | identifiers_codes=8/13 numeric_metrics=10/13 dates=13/13 durations=13/13 locations=1/12 operational_instructions=8/12 two_hop_csr=11/12 temporal_supersession=0/12
+RET_ARM name=R2_hybrid_key top1=100/100 top5=100/100 | identifiers_codes=13/13 numeric_metrics=13/13 dates=13/13 durations=13/13 locations=12/12 operational_instructions=12/12 two_hop_csr=12/12 temporal_supersession=12/12
+RET_ARM name=R3_top5_rerank top1=80/100 top5=80/100 | identifiers_codes=12/13 numeric_metrics=11/13 dates=13/13 durations=13/13 locations=4/12 operational_instructions=12/12 two_hop_csr=12/12 temporal_supersession=3/12
+[Arm0_TextRAG_Full] 20/100 hits=12
+[Arm0_TextRAG_Full] 40/100 hits=31
+[Arm0_TextRAG_Full] 60/100 hits=44
+[Arm0_TextRAG_Full] 80/100 hits=47
+[Arm0_TextRAG_Full] 100/100 hits=50
+AUTOPSY name=Arm0_TextRAG_Full exact=50/100 (40.4%-59.6%) dates=13/13 ids=7/13 num=10/13 loc=3/12
+[Arm1_TextRAG_M20] 20/100 hits=12
+[Arm1_TextRAG_M20] 40/100 hits=19
+[Arm1_TextRAG_M20] 60/100 hits=32
+[Arm1_TextRAG_M20] 80/100 hits=35
+[Arm1_TextRAG_M20] 100/100 hits=38
+AUTOPSY name=Arm1_TextRAG_M20 exact=38/100 (29.1%-47.8%) dates=1/13 ids=7/13 num=10/13 loc=3/12
+[Arm2_Neural_fp64_r512_M20] 20/100 hits=9
+[Arm2_Neural_fp64_r512_M20] 40/100 hits=16
+[Arm2_Neural_fp64_r512_M20] 60/100 hits=29
+[Arm2_Neural_fp64_r512_M20] 80/100 hits=33
+[Arm2_Neural_fp64_r512_M20] 100/100 hits=36
+PARETO arm=Arm2_Neural_fp64_r512_M20 M=20 r=512 q=fp64 exact=36/100 CI=[27.3%,45.8%] payload_B=90112 meta_idx_B=320 total_B=90432 dates=1/13 ids=5/13 num=9/13 loc=3/12
+[Arm3_Neural_q4_0_r512_M20] 20/100 hits=10
+[Arm3_Neural_q4_0_r512_M20] 40/100 hits=17
+[Arm3_Neural_q4_0_r512_M20] 60/100 hits=30
+[Arm3_Neural_q4_0_r512_M20] 80/100 hits=33
+[Arm3_Neural_q4_0_r512_M20] 100/100 hits=36
+PARETO arm=Arm3_Neural_q4_0_r512_M20 M=20 r=512 q=q4_0 exact=36/100 CI=[27.3%,45.8%] payload_B=6336 meta_idx_B=320 total_B=6656 dates=1/13 ids=5/13 num=10/13 loc=3/12
+[SweepM_q4_r512_M12] 20/100 hits=0
+[SweepM_q4_r512_M12] 40/100 hits=0
+[SweepM_q4_r512_M12] 60/100 hits=1
+[SweepM_q4_r512_M12] 80/100 hits=1
+[SweepM_q4_r512_M12] 100/100 hits=1
+PARETO arm=SweepM_q4_r512_M12 M=12 r=512 q=q4_0 exact=1/100 CI=[0.2%,5.4%] payload_B=4032 meta_idx_B=320 total_B=4352 dates=0/13 ids=0/13 num=0/13 loc=0/12
+[SweepM_q4_r512_M8] 20/100 hits=0
+[SweepM_q4_r512_M8] 40/100 hits=0
+[SweepM_q4_r512_M8] 60/100 hits=0
+[SweepM_q4_r512_M8] 80/100 hits=0
+[SweepM_q4_r512_M8] 100/100 hits=0
+PARETO arm=SweepM_q4_r512_M8 M=8 r=512 q=q4_0 exact=0/100 CI=[0.0%,3.7%] payload_B=2880 meta_idx_B=320 total_B=3200 dates=0/13 ids=0/13 num=0/13 loc=0/12
+[SweepM_q4_r512_M4] 20/100 hits=0
+[SweepM_q4_r512_M4] 40/100 hits=0
+[SweepM_q4_r512_M4] 60/100 hits=0
+[SweepM_q4_r512_M4] 80/100 hits=0
+[SweepM_q4_r512_M4] 100/100 hits=0
+PARETO arm=SweepM_q4_r512_M4 M=4 r=512 q=q4_0 exact=0/100 CI=[0.0%,3.7%] payload_B=1728 meta_idx_B=320 total_B=2048 dates=0/13 ids=0/13 num=0/13 loc=0/12
+[SweepM_q4_r512_M2] 20/100 hits=0
+[SweepM_q4_r512_M2] 40/100 hits=0
+[SweepM_q4_r512_M2] 60/100 hits=0
+[SweepM_q4_r512_M2] 80/100 hits=0
+[SweepM_q4_r512_M2] 100/100 hits=0
+PARETO arm=SweepM_q4_r512_M2 M=2 r=512 q=q4_0 exact=0/100 CI=[0.0%,3.7%] payload_B=1152 meta_idx_B=320 total_B=1472 dates=0/13 ids=0/13 num=0/13 loc=0/12
+[SweepM_q4_r512_M1] 20/100 hits=0
+[SweepM_q4_r512_M1] 40/100 hits=0
+[SweepM_q4_r512_M1] 60/100 hits=0
+[SweepM_q4_r512_M1] 80/100 hits=0
+[SweepM_q4_r512_M1] 100/100 hits=0
+PARETO arm=SweepM_q4_r512_M1 M=1 r=512 q=q4_0 exact=0/100 CI=[0.0%,3.7%] payload_B=864 meta_idx_B=320 total_B=1184 dates=0/13 ids=0/13 num=0/13 loc=0/12
+[SweepR_q4_M20_r256] 20/100 hits=9
+[SweepR_q4_M20_r256] 40/100 hits=16
+[SweepR_q4_M20_r256] 60/100 hits=28
+[SweepR_q4_M20_r256] 80/100 hits=32
+[SweepR_q4_M20_r256] 100/100 hits=35
+PARETO arm=SweepR_q4_M20_r256 M=20 r=256 q=q4_0 exact=35/100 CI=[26.4%,44.7%] payload_B=3456 meta_idx_B=320 total_B=3776 dates=1/13 ids=4/13 num=10/13 loc=2/12
+[SweepR_q4_M20_r128] 20/100 hits=7
+[SweepR_q4_M20_r128] 40/100 hits=12
+[SweepR_q4_M20_r128] 60/100 hits=24
+[SweepR_q4_M20_r128] 80/100 hits=24
+[SweepR_q4_M20_r128] 100/100 hits=27
+PARETO arm=SweepR_q4_M20_r128 M=20 r=128 q=q4_0 exact=27/100 CI=[19.3%,36.4%] payload_B=2016 meta_idx_B=320 total_B=2336 dates=0/13 ids=3/13 num=8/13 loc=0/12
+[SweepR_q4_M20_r64] 20/100 hits=4
+[SweepR_q4_M20_r64] 40/100 hits=8
+[SweepR_q4_M20_r64] 60/100 hits=20
+[SweepR_q4_M20_r64] 80/100 hits=20
+[SweepR_q4_M20_r64] 100/100 hits=23
+PARETO arm=SweepR_q4_M20_r64 M=20 r=64 q=q4_0 exact=23/100 CI=[15.8%,32.2%] payload_B=1296 meta_idx_B=320 total_B=1616 dates=0/13 ids=0/13 num=7/13 loc=0/12
+[SweepR_q4_M20_r32] 20/100 hits=1
+[SweepR_q4_M20_r32] 40/100 hits=1
+[SweepR_q4_M20_r32] 60/100 hits=6
+[SweepR_q4_M20_r32] 80/100 hits=6
+[SweepR_q4_M20_r32] 100/100 hits=6
+PARETO arm=SweepR_q4_M20_r32 M=20 r=32 q=q4_0 exact=6/100 CI=[2.8%,12.5%] payload_B=936 meta_idx_B=320 total_B=1256 dates=0/13 ids=0/13 num=1/13 loc=0/12
+[SweepQ_q8_0_r512_M20] 20/100 hits=10
+[SweepQ_q8_0_r512_M20] 40/100 hits=17
+[SweepQ_q8_0_r512_M20] 60/100 hits=30
+[SweepQ_q8_0_r512_M20] 80/100 hits=35
+[SweepQ_q8_0_r512_M20] 100/100 hits=38
+PARETO arm=SweepQ_q8_0_r512_M20 M=20 r=512 q=q8_0 exact=38/100 CI=[29.1%,47.8%] payload_B=11968 meta_idx_B=320 total_B=12288 dates=1/13 ids=5/13 num=10/13 loc=3/12
+[SweepQ_q2_0_r512_M20] 20/100 hits=10
+[SweepQ_q2_0_r512_M20] 40/100 hits=16
+[SweepQ_q2_0_r512_M20] 60/100 hits=29
+[SweepQ_q2_0_r512_M20] 80/100 hits=31
+[SweepQ_q2_0_r512_M20] 100/100 hits=34
+PARETO arm=SweepQ_q2_0_r512_M20 M=20 r=512 q=q2_0 exact=34/100 CI=[25.5%,43.7%] payload_B=4224 meta_idx_B=320 total_B=4544 dates=1/13 ids=5/13 num=9/13 loc=2/12

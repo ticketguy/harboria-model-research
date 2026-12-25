@@ -1,0 +1,120 @@
+=== SESSION 1: EPHEMERAL LOBBY + HUMAN/CONSENSUS/AUTO + DUPLICATE + CONFLICT + ROOMS ===
+[FRESH_BANK] bank=/tmp/lila_ember_valid.mf capacity=4096 threshold=3.60
+Lila Ember+Fabric Terminal (0x02 SHA=5b068645eddf..., room=project, mode=automatic, threshold=3.60)
+Natural turns recall LTM or stage in ephemeral Lobby; use /propose to submit to PromotionEngine, or /help.
+you(project)> hello there
+lila> Hello! How can I help you today?
+  [LOBBY post=#0 room=project ephemeral=true ltm_written=0B best_ltm_score=-1.000 mem_tok_encode=0 prompt_tok_encode=3]
+you(project)> just checking in
+lila> Hello! How can I help you today?
+  [LOBBY post=#1 room=project ephemeral=true ltm_written=0B best_ltm_score=-1.000 mem_tok_encode=0 prompt_tok_encode=3]
+you(project)> what is the capital of Mars?
+lila> The capital of Mars is the city of Phobos, located in the southern hemisphere.
+  [LOBBY post=#2 room=project ephemeral=true ltm_written=0B best_ltm_score=-1.000 mem_tok_encode=0 prompt_tok_encode=3]
+you(project)> /stats
+[STATS slots=0 lobby_posts=3 lobby_decisions=0 conflict_decisions=0 receipts=0 bank_bytes=4309934 bank_sha256=28134711d3588f46... 0x02_sha=5b068645eddf1a75... mem_tok_encode_total=0 prompt_tok_encode_total=17]
+you(project)> /mode human
+[MODE promotion=human]
+you(project)> /propose The harbor crane uses frequency 412 kHz. | 412 kHz
+[PROMOTION_HOLD prop=#1 mode=human agent=agent-user reason=human approval required]
+you(project)> /mode consensus
+[MODE promotion=consensus]
+you(project)> /propose @alice The vault keycard for hangar seven is QUARTZ-6428. | QUARTZ-6428
+[PROMOTION_HOLD prop=#2 mode=consensus agent=alice reason=awaiting distinct agent corroboration]
+you(project)> /corroborate 2 alice
+[CORROBORATE_REJECTED prop=#2 agent=alice reason=self_corroboration_not_allowed]
+you(project)> /corroborate 2 bob
+[PROMOTED slot=#0 prop=#2 room=project typed=ID_CODE lobby_decisions=1 conflict_decisions=0 integrity=OK bank_sha=f3cd5bce2f33... receipts=2 bytes=4220643 400.6ms]
+you(project)> /mode auto
+[MODE promotion=automatic]
+you(project)> /propose The acoustic calibration is scheduled for August 19, 2029. | August 19, 2029
+[PROMOTED slot=#1 prop=#3 room=project typed=DATE lobby_decisions=2 conflict_decisions=0 integrity=OK bank_sha=98c7040e7e10... receipts=5 bytes=4238236 361.5ms]
+you(project)> /propose The telemetry collector listens on port 8317. | port 8317
+[PROMOTED slot=#2 prop=#4 room=project typed=NUMERIC_UNIT lobby_decisions=3 conflict_decisions=0 integrity=OK bank_sha=1e545fdf8cd8... receipts=8 bytes=4255819 391.0ms]
+you(project)> /propose The maritime relay operates out of Bergen. | Bergen
+[PROMOTED slot=#3 prop=#5 room=project typed=FACT lobby_decisions=4 conflict_decisions=0 integrity=OK bank_sha=457d0413b1ae... receipts=11 bytes=4273394 273.6ms]
+you(project)> /propose The vault keycard for hangar seven is QUARTZ-6428. | QUARTZ-6428
+[DUPLICATE_SKIP matches_slot=#0 score=10.178 — already in Memory Fabric]
+you(project)> /propose The maritime relay operates out of Reykjavik. | Reykjavik
+[PROMOTED slot=#4 prop=#6 room=project typed=FACT lobby_decisions=5 conflict_decisions=1 integrity=OK bank_sha=6c4b622d2632... receipts=15 bytes=4291199 703.2ms]
+[CONFLICT_OPEN conf=#0 slot_a=#3 slot_b=#4 — use /resolve 0 <loser> <winner> to reconcile]
+you(project)> /conflicts
+[CONFLICTS total=1]
+  conflict#0 slot_a=#3 slot_b=#4 status=OPEN winner=#-1
+you(project)> /resolve 0 3 4
+[RESOLVED conf=#0 winner=#4 loser=#3 status=RESOLVED integrity=OK]
+you(project)> /room personal
+[ROOM active=personal]
+you(personal)> /propose My emergency contact is Dr. Nadia Okafor. | Dr. Nadia Okafor
+[PROMOTED slot=#5 prop=#7 room=personal typed=FACT lobby_decisions=6 conflict_decisions=1 integrity=OK bank_sha=3392e9be567f... receipts=20 bytes=4309038 208.7ms]
+you(personal)> /quit
+
+=== SESSION 2: COLD RELOAD + EPHEMERAL LOBBY FORGOTTEN + NATURAL RECALL + ROOM ISOLATION ===
+[COLD_RELOAD] bank=/tmp/lila_ember_valid.mf slots=6 lobby_decisions=6 conflict_decisions=1 bytes=4309038 bank_sha256=3392e9be567fdef3...
+Lila Ember+Fabric Terminal (0x02 SHA=5b068645eddf..., room=project, mode=automatic, threshold=3.6)
+Natural turns recall LTM or stage in ephemeral Lobby; use /propose to submit to PromotionEngine, or /help.
+you(project)> /lobby
+[LOBBY room=project posts=0 pending_proposals=0]
+you(project)> What is the vault keycard for hangar seven?
+lila> The vault keycard for hangar seven is QUARTZ-6428.
+  [EVIDENCE] slot=#0 room=project life=ACTIVE conf=0.95 acc=0 score=7.173 (cos~0.72) receipts=21 bank_sha=3392e9be567f... mem_text_toks=0 mem_tok_encode=0 prompt_tok_encode=3 (4047.2ms)
+you(project)> When is the acoustic calibration scheduled?
+lila> The acoustic calibration is scheduled for August 19, 2029.
+  [EVIDENCE] slot=#1 room=project life=ACTIVE conf=0.95 acc=0 score=5.269 (cos~0.53) receipts=22 bank_sha=3392e9be567f... mem_text_toks=0 mem_tok_encode=0 prompt_tok_encode=3 (3288.2ms)
+you(project)> Which port does the telemetry collector listen on?
+lila> The telemetry collector listens on port 8317.
+  [EVIDENCE] slot=#2 room=project life=ACTIVE conf=0.95 acc=0 score=6.902 (cos~0.69) receipts=23 bank_sha=3392e9be567f... mem_text_toks=0 mem_tok_encode=0 prompt_tok_encode=3 (2749.8ms)
+you(project)> Where does the maritime relay operate out of?
+lila> The maritime relay operates out of Reykjavik.
+  [EVIDENCE] slot=#4 room=project life=ACTIVE conf=0.95 acc=0 score=6.072 (cos~0.61) receipts=24 bank_sha=3392e9be567f... mem_text_toks=0 mem_tok_encode=0 prompt_tok_encode=3 (3384.5ms)
+you(project)> /ask Who is my emergency contact?
+lila> I don't have a stored memory about that in the 'project' room.
+  [EVIDENCE] no_match (best_score=1.560 < threshold=3.600) room=project mem_text_toks=0 mem_tok_encode=0 prompt_tok_encode=1 (417.5ms)
+you(project)> /ask What is the serial number of turbine nine?
+lila> I don't have a stored memory about that in the 'project' room.
+  [EVIDENCE] no_match (best_score=2.750 < threshold=3.600) room=project mem_text_toks=0 mem_tok_encode=0 prompt_tok_encode=1 (701.9ms)
+you(project)> /room personal
+[ROOM active=personal]
+you(personal)> Who is my emergency contact?
+lila> Dr. Naadia Okafor is your emergency contact.
+  [EVIDENCE] slot=#5 room=personal life=ACTIVE conf=0.95 acc=0 score=5.567 (cos~0.56) receipts=27 bank_sha=3392e9be567f... mem_text_toks=0 mem_tok_encode=0 prompt_tok_encode=3 (5035.6ms)
+you(personal)> /evidence
+[AUDIT slots=6 integrity=OK lobby_decisions=6 conflict_decisions=1 receipts=27 bank_sha256=3392e9be567fdef3...]
+  slot=#0 room=project life=ACTIVE typed=ID_CODE conf=0.95 acc=0
+  slot=#1 room=project life=ACTIVE typed=DATE conf=0.95 acc=0
+  slot=#2 room=project life=ACTIVE typed=NUMERIC_UNIT conf=0.95 acc=0
+  slot=#3 room=project life=SUPERSEDED typed=FACT conf=0.95 acc=0
+  slot=#4 room=project life=ACTIVE typed=FACT conf=0.95 acc=0
+  slot=#5 room=personal life=ACTIVE typed=FACT conf=0.95 acc=0
+  lobby#0 promoted_slot=#0 room=project corr=2
+  lobby#1 promoted_slot=#1 room=project corr=1
+  lobby#2 promoted_slot=#2 room=project corr=1
+  lobby#3 promoted_slot=#3 room=project corr=1
+  lobby#4 promoted_slot=#4 room=project corr=1
+  lobby#5 promoted_slot=#5 room=personal corr=1
+  conflict#0 slot_a=#3 slot_b=#4 status=RESOLVED winner=#4
+you(personal)> /receipts
+[RECEIPTS total=27 showing=10]
+  seq=18 dom=2 op=1 slot=-1 room=0 bank_sha=81093139af99...
+  seq=19 dom=1 op=2 slot=5 room=1 bank_sha=90977bb17eb7...
+  seq=20 dom=15 op=1 slot=-1 room=0 bank_sha=3392e9be567f...
+  seq=21 dom=2 op=1 slot=0 room=2 bank_sha=3392e9be567f...
+  seq=22 dom=2 op=1 slot=1 room=2 bank_sha=3392e9be567f...
+  seq=23 dom=2 op=1 slot=2 room=2 bank_sha=3392e9be567f...
+  seq=24 dom=2 op=1 slot=4 room=2 bank_sha=3392e9be567f...
+  seq=25 dom=2 op=1 slot=2 room=2 bank_sha=3392e9be567f...
+  seq=26 dom=2 op=1 slot=0 room=2 bank_sha=3392e9be567f...
+  seq=27 dom=2 op=1 slot=5 room=1 bank_sha=3392e9be567f...
+you(personal)> /quit
+
+=== SESSION 3: FAILED WRITE ERROR CHECK ===
+[FRESH_BANK] bank=/nonexistent_dir_xyz/bad.mf capacity=4096 threshold=3.60
+Lila Ember+Fabric Terminal (0x02 SHA=5b068645eddf..., room=project, mode=automatic, threshold=3.60)
+Natural turns recall LTM or stage in ephemeral Lobby; use /propose to submit to PromotionEngine, or /help.
+you(project)> /propose The archive code is AMBER-1102. | AMBER-1102
+[ERR_PERSIST rc=-1 stage=pack_asi_v2 path=/nonexistent_dir_xyz/bad.mf — NOT saved]
+you(project)> /quit
+
+=== EXACT PYTHON BYTE-LEVEL PLAINTEXT AUDIT ON /tmp/lila_ember_valid.mf ===
+byte_audit_counts={'QUARTZ-6428': 0, 'August': 0, '8317': 0, 'Bergen': 0, 'Reykjavik': 0, 'Nadia': 0, 'Okafor': 0}
+BYTE_AUDIT_PASS_ZERO_PLAINTEXT

@@ -1,0 +1,6 @@
+{
+  "run_id": "G2-CROSS-TOKENIZER-20261210",
+  "qwen35_08b": {"vocab":248320,"indexed_pieces":105955,"exact":47,"n":50,"recall_tok_encode_calls":0},
+  "qwen3_06b": {"vocab":151936,"indexed_pieces":70714,"exact":0,"n":50,"recall_tok_encode_calls":0},
+  "sentencepiece_unigram": {"indexed_pieces":74,"lossless_mount":30,"n":30,"recall_tok_encode_calls":0}
+}

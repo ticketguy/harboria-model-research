@@ -1,0 +1,16 @@
+TRAIN_SPLIT size=64 blind_overlap=0
+[G2-B] Encoding 64 disjoint synthetic training facts...
+TRAIN_CE step=0 full64_ce=2.411509
+TRAIN_CE step=10 batch_ce=2.663518 g_hat=-0.365754
+TRAIN_CE step=20 batch_ce=2.339915 g_hat=5.000000
+TRAIN_CE step=30 batch_ce=5.886902 g_hat=5.000000
+TRAIN_CE step=40 batch_ce=2.787406 g_hat=5.000000
+TRAIN_CE step=40 full64_ce=3.941759
+[G2-B] Caching 100 blind facts + 1000 distractors...
+RET R2_hybrid_key top1=100/100
+[G2-B_E2E] 20/100 hits=0
+[G2-B_E2E] 40/100 hits=0
+[G2-B_E2E] 60/100 hits=0
+[G2-B_E2E] 80/100 hits=0
+[G2-B_E2E] 100/100 hits=0
+G2_E2E name=PQ4x8_MeZO_BN16 exact=0/100 CI=[0.0%,3.7%] payload_v_B=74.3 total_with_meta_B=394.3 shared_KiB=548.0 cold_diff=0.000000 | identifiers_codes=0/13 numeric_metrics=0/13 dates=0/13 durations=0/13 locations=0/12 operational_instructions=0/12 two_hop_csr=0/12 temporal_supersession=0/12
