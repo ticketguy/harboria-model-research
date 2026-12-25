@@ -1,0 +1,15 @@
+gcc -std=c11 -O3 -march=native -Wall -Wextra -Werror=implicit-function-declaration -Iinclude -c src/math_kernels.c -o build/math_kernels.o
+src/math_kernels.c: In function ‘phys_backward’:
+src/math_kernels.c:1615:66: warning: variable ‘dlog_t’ set but not used [-Wunused-but-set-variable]
+ 1615 |     real_t raw_p[3], raw_th[2], draw_p[3], draw_th[2], dw_t[64], dlog_t[64], xq[128];
+      |                                                                  ^~~~~~
+gcc -std=c11 -O3 -march=native -Wall -Wextra -Werror=implicit-function-declaration -Iinclude -c src/model.c -o build/model.o
+g++ -std=c++20 -O3 -march=native -Wall -Wextra -Iinclude src/gradcheck.cpp build/math_kernels.o build/model.o -o build/gradcheck -lm -lpthread
+./build/gradcheck
+=== Clean-Room Analytical Gradient Verification (Central Finite Differences) ===
+  ALiBi-Transformer    | params= 4828 | checked=403 | max_rel=8.65e-07 (idx=4080) | max_abs=6.66e-10 | L512_max=2.79 | PASS
+  Laplace-SSM          | params= 4892 | checked=408 | max_rel=2.69e-07 (idx=3204) | max_abs=6.69e-10 | L512_max=2.71 | PASS
+  Householder-Delta    | params= 5482 | checked=422 | max_rel=1.23e-06 (idx=4784) | max_abs=7.34e-10 | L512_max=3.10 | PASS
+  Kalman-Laplace-RLS   | params= 5530 | checked=426 | max_rel=1.10e-06 (idx=3354) | max_abs=5.11e-10 | L512_max=2.51 | PASS
+  Phys-SympFlow        | params= 5254 | checked=405 | max_rel=8.91e-06 (idx=2951) | max_abs=6.84e-10 | L512_max=3.28 | PASS
+All 5 architectures passed analytical gradient verification & L=512 stability!
