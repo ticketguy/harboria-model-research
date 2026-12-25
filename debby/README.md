@@ -9,6 +9,9 @@
 
 ## Contents
 
+### Start Here (Plain English)
+* **[00_OVERVIEW.md](00_OVERVIEW.md)** — Non-technical, plain-English guide to what this research is trying to solve, what worked, what failed, and what comes next.
+
 ### 1. Mathematical & Physical Foundations
 * [01_math_foundation_survey.md](01_math_foundation_survey.md) — Clean-room autopsy of the 7 primitives inside a standard Transformer and a rigorous substitution survey across:
   * Discrete structures (permutation groups $S_n$, $k$-combinations / sparse distributed addressing),
