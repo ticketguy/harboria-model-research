@@ -20,17 +20,18 @@
   * Calculus & estimation (ZOH/Bilinear/Störmer–Verlet integrators, implicit/adjoint differentiation, prior-stabilized Recursive Least Squares / Kalman filtering),
   * Physics (damped Hamiltonian mechanics, damped wave/Telegrapher PDEs, Heat vs. Reaction–Diffusion, Fluid advection & continuity conservation, Thermodynamics / Helmholtz Free Energy $F = U - TS$ & Landauer's reversible-vs-dissipative principle).
 
-### 2. Phase 1 & Phase 2 Reports & Raw Logs
+### 2. Phase 1, Phase 2 & Phase 3 Reports & Raw Logs
+* **[04_phase3_real_books_and_scale_report.md](04_phase3_real_books_and_scale_report.md)** — *(Plain-English first + Technical Appendix)* **Phase 3:** 19 MB Project Gutenberg real books (`V = 2,048` BPE), scaling ladder (`350K → 1.26M → 3.97M`), **Live `100M`-Parameter Real-System CPU Test** (`2.32 MB` state vs `288 MB` KV cache, `19.1` vs `8.6` tok/s at 4K), and Long Needle-in-a-Real-Book (`9,600` chapters).
 * **[03_phase2_layman_report.md](03_phase2_layman_report.md)** — *(Plain-English first + Technical Appendix)* Phase 2 & 2B results: **`KHL-v2 (HPH^T)`** vs. **`RoPE-Transformer` (2L & 4L)**, `ALiBi`, and `NoPE` across the Shell Game audit, Look-Alike Memory, Combined Live Swaps + Memory, **Real Natural English**, and CPU latency up to 512 chars.
 * [02_head2head_phase1_report.md](02_head2head_phase1_report.md) — Phase 1 multi-seed falsification report across 5 initial architectures + unified `KHL` derivation.
 * Raw logs:
-  * [`results/gradcheck_run.log`](results/gradcheck_run.log) — Phase 1 finite-difference gradcheck (5 architectures PASS).
-  * [`results/head2head_phase1.log`](results/head2head_phase1.log) — Phase 1 full multi-seed benchmark output.
-  * [`results/phase2_khl_v1.log`](results/phase2_khl_v1.log) — Phase 2 run (`KHL-v1`, `NoPE`, `ALiBi`, Fixed Gate C, Real English Gate D).
-  * [`results/phase2b_audit_khl_v2.log`](results/phase2b_audit_khl_v2.log) — Phase 2B 9-architecture gradcheck + Transformer short-swap audit + `RoPE` (2L/4L) + `KHL-v2 (HPH^T)` across Gates A, B, 2.5 Combined, and Real English Gate D.
-  * [`results/khl_v2_btau0_s5.log`](results/khl_v2_btau0_s5.log) — `KHL-v2` neutral swap-gate (`b_tau = 0.0`) S5 verification.
+  * [`results/gradcheck_run.log`](results/gradcheck_run.log) · [`results/head2head_phase1.log`](results/head2head_phase1.log) (Phase 1)
+  * [`results/phase2_khl_v1.log`](results/phase2_khl_v1.log) · [`results/phase2b_audit_khl_v2.log`](results/phase2b_audit_khl_v2.log) · [`results/khl_v2_btau0_s5.log`](results/khl_v2_btau0_s5.log) (Phase 2 & 2B)
+  * [`results/phase3_gradcheck.log`](results/phase3_gradcheck.log) · [`results/phase3_tiers_s_m.log`](results/phase3_tiers_s_m.log) · [`results/phase3_tierL_and_100m.log`](results/phase3_tierL_and_100m.log) · [`results/phase3_needle_long.log`](results/phase3_needle_long.log) (Phase 3)
 
-### 3. Clean-Room C11 / C++20 Codebase ([`experiments/cleanroom_lab/`](experiments/cleanroom_lab/))
+### 3. Clean-Room C11 / C++20 Codebases
+* **[`experiments/phase3_scale/`](experiments/phase3_scale/)** — Phase 3 high-speed `float32` + AVX-512 + OpenMP C11 engine (`phase3_engine.c`, supports up to `100M+` params with true incremental KV-cache vs. $O(1)$ decode), reproducible Project Gutenberg fetcher (`fetch_books.py`), C++20 BPE tokenizer (`bpe_tokenizer.cpp`), scaling & 100M CPU benchmark (`bench_phase3.cpp`), and long Needle-in-a-Book benchmark (`bench_needle.cpp`).
+* **[`experiments/cleanroom_lab/`](experiments/cleanroom_lab/)** — Phase 1 & 2 `double`-precision 9-architecture mathematical falsification lab:
 | File | Language | Purpose |
 | :--- | :---: | :--- |
 | [`include/math_kernels.h`](experiments/cleanroom_lab/include/math_kernels.h) | C11 | Shared kernel interfaces for all 9 sequence-mixing operators |

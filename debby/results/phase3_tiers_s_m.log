@@ -1,0 +1,37 @@
+g++ -std=c++20 -O3 -march=native -fopenmp -Wall -Wextra -Iinclude src/bench_phase3.cpp build/phase3_engine.o -o build/bench_phase3 -lm -fopenmp
+./build/bench_phase3
+Loaded Real Books BPE Corpus: 5630080 train tokens, 731650 unseen test tokens (V=2048)
+
+=====================================================================================
+  SUITE 1: NEEDLE-IN-A-REAL-BOOK (4 Needles + 2 Updates inside Project Gutenberg)
+  Train on 64 book tokens (L~90) -> Test on UNSEEN books at 64, 256 (4x), 512 (8x)
+=====================================================================================
+Architecture         |  Params | Trn(s) |  Unseen @64 |  Unseen@256 |  Unseen@512 |    Upd @512
+---------------------+---------+--------+-------------+-------------+-------------+------------
+RoPE-Transformer     |  346432 |  15.8s |        4.1% |        4.4% |        5.9% |       6.9%
+Householder-Delta    |  355674 |  15.7s |        3.4% |        3.8% |        4.7% |       5.0%
+KHL-v3 (HPH^T)       |  356906 |  17.1s |        3.8% |        4.4% |        3.8% |       3.1%
+
+=====================================================================================
+  SUITE 2: REAL BOOKS SCALING-LAW LADDER (16.8 MB Train -> 4 Unseen Test Books)
+  V=2,048 BPE Subwords | Train L=128 -> Eval Unseen Books at L=128 & L=512 (4x)
+=====================================================================================
+
+--- Tier S (~360K) (256000 real book tokens = ~0.76M chars per model) ---
+Architecture         |    Params |  Trn(s) |  Tok/sec |  Unseen@128 |  Unseen@512 |  4x Ratio
+---------------------+-----------+---------+----------+-------------+-------------+----------
+RoPE-Transformer     |    346432 |   30.7s |     8331 |   193.06 PPL |   208.10 PPL |    1.08x
+Householder-Delta    |    355674 |   25.4s |    10071 |   208.89 PPL |   207.02 PPL |    0.99x
+KHL-v3 (HPH^T)       |    356906 |   30.9s |     8290 |   175.26 PPL |   170.69 PPL |    0.97x
+
+--- Tier M (~1.0M) (194560 real book tokens = ~0.58M chars per model) ---
+Architecture         |    Params |  Trn(s) |  Tok/sec |  Unseen@128 |  Unseen@512 |  4x Ratio
+---------------------+-----------+---------+----------+-------------+-------------+----------
+RoPE-Transformer     |   1182848 |   75.1s |     2592 |   191.64 PPL |   208.91 PPL |    1.09x
+Householder-Delta    |   1256676 |   72.1s |     2697 |   189.35 PPL |   187.48 PPL |    0.99x
+KHL-v3 (HPH^T)       |   1265700 |   88.7s |     2194 |   157.67 PPL |   150.79 PPL |    0.96x
+
+--- Tier L (~3.1M) (112640 real book tokens = ~0.34M chars per model) ---
+Architecture         |    Params |  Trn(s) |  Tok/sec |  Unseen@128 |  Unseen@512 |  4x Ratio
+---------------------+-----------+---------+----------+-------------+-------------+----------
+RoPE-Transformer     |   3674368 |  116.0s |      971 |   228.91 PPL |   228.27 PPL |    1.00x

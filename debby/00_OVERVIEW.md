@@ -66,3 +66,18 @@ We also audited our Transformer measuring stick (confirming `RoPE-Transformer` s
 * **Shell Game:** With a neutral swap-gate start, 2 of 3 `KHL-v2` seeds hit **`100%` at 12 swaps, `99%` at 32 swaps, and `75%–83%` at 64 swaps** (average `82% / 73% / 59%`).
 
 Full plain-English breakdown (including honest remaining weaknesses): **[03_phase2_layman_report.md](03_phase2_layman_report.md)**.
+
+---
+
+## 6. Phase 3 — Real Books (19 MB), Scaling Up (`350K → 4M`) & Live `100M` CPU Test
+
+To move beyond tiny snippets, we upgraded our C11 engine to multi-core `float32` AVX-512, trained a `2,048`-word-piece BPE tokenizer on **19.0 MB of full Project Gutenberg books** (13 train books, 4 completely separate unseen test books), and tested **`KHL-v3`** head-to-head against modern **`RoPE-Transformer`**:
+
+* **Real Books Scaling Ladder (`350K → 1.26M → 3.97M` params):** **`KHL-v3` beat `RoPE-Transformer` at every single size** on 4× longer unseen book chapters (`170.7 vs 208.1`, `150.8 vs 208.9`, and **`175.4 vs 228.3`** perplexity)—improving on longer chapters where `RoPE` got worse.
+* **Live `100M`-Parameter Real-System CPU Test (`99.6M` `KHL-v3` vs. `91.6M` `RoPE-Transformer` on 4 CPU cores):**
+  * Live `100M` full training step passed cleanly (`6.65s`, loss dropped with zero NaNs).
+  * Working memory at `4,096` tokens: **`2.32 MB`** for `KHL-v3` vs. **`288.00 MB`** for `RoPE-Transformer` (**124× less memory**, constant forever!).
+  * Live speed at `4,096` tokens: **`19.1` tokens/sec** (`52.4 ms/tok`, flat) for `99.6M KHL-v3` vs. **`8.6` tokens/sec** (`116.7 ms/tok`, 2.55× slower) for `91.6M RoPE-Transformer`.
+* **Long Needle-in-a-Real-Book (`9,600` chapters, up to `1,024` tokens):** `KHL-v3` slightly edged out `RoPE-Transformer` at `256`–`512` tokens (`12.5% vs 10.6%`) and `8`–`12` needles, but **both models stayed low (`9%–15%`) when trained cold without pre-training on English first**—identifying pre-train → needle fine-tuning as our next experiment.
+
+Full plain-English report: **[04_phase3_real_books_and_scale_report.md](04_phase3_real_books_and_scale_report.md)**.

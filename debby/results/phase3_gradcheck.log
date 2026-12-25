@@ -1,0 +1,5 @@
+=== Phase 3 Float32 Engine: Gradient & Incremental Decode Verification ===
+  RoPE-Transformer     | params= 4960 | grad_rel=2.46e-03 | grad_abs=2.53e-05 | dec_diff=0.00e+00 | PASS
+  Householder-Delta    | params= 5614 | grad_rel=3.69e-03 | grad_abs=2.22e-04 | dec_diff=0.00e+00 | PASS
+  KHL-v3 (HPH^T)       | params= 5798 | grad_rel=2.39e-03 | grad_abs=3.27e-05 | dec_diff=2.38e-07 | PASS
+All 3 Phase 3 engines passed gradient & incremental-decode verification!

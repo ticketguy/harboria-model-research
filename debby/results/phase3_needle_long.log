@@ -1,0 +1,13 @@
+==========================================================================================
+  LONG TARGETED NEEDLE-IN-A-REAL-BOOK TEST (Verbatim Copying & Updating Inside Real Books)
+  V=2,048 BPE | D=64, H=4 (d=16), 2L (~355K params) | 2,400 steps x batch 4 (9,600 chapters)
+  Train on 4 needles + 2 updates inside 64 real book tokens -> Test on UNSEEN books up to 1,024!
+==========================================================================================
+
+Architecture         | Trn(s) |    Un@64 |   Un@256 |   Un@512 |  Un@1024 | Upd@1024 | 8-Ndl@256 | 12-Ndl@256
+---------------------+--------+----------+----------+----------+----------+----------+-----------+-----------
+RoPE-Transformer     |  89.0s |    15.3% |    10.8% |    10.6% |     9.4% |    14.6% |      6.9% |      6.2%
+Householder-Delta    |  71.0s |     3.8% |     5.4% |     6.2% |     3.1% |     6.2% |      2.5% |      3.5%
+KHL-v3 (HPH^T)       |  86.0s |     9.4% |    12.5% |    12.5% |     9.4% |    10.4% |      8.1% |      6.9%
+
+Long Needle-in-a-Real-Book Test Complete.

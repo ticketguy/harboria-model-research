@@ -1,0 +1,49 @@
+g++ -std=c++20 -O3 -march=native -fopenmp -Wall -Wextra -Iinclude src/bench_phase3.cpp build/phase3_engine.o -o build/bench_phase3 -lm -fopenmp
+Loaded Real Books BPE Corpus: 5630080 train tokens, 731650 unseen test tokens (V=2048)
+
+=====================================================================================
+  SUITE 2: REAL BOOKS SCALING-LAW LADDER (16.8 MB Train -> 4 Unseen Test Books)
+  V=2,048 BPE Subwords | Train L=128 -> Eval Unseen Books at L=128 & L=512 (4x)
+=====================================================================================
+
+--- Tier L (~3.7M) (112640 real book tokens = ~0.34M chars per model) ---
+Architecture         |    Params |  Trn(s) |  Tok/sec |  Unseen@128 |  Unseen@512 |  4x Ratio
+---------------------+-----------+---------+----------+-------------+-------------+----------
+RoPE-Transformer     |   3674368 |  122.6s |      919 |   228.91 PPL |   228.27 PPL |    1.00x
+Householder-Delta    |   3952996 |  123.7s |      910 |   212.10 PPL |   206.06 PPL |    0.97x
+KHL-v3 (HPH^T)       |   3970980 |  139.3s |      809 |   183.62 PPL |   175.36 PPL |    0.96x
+
+--- Live Unseen-Prompt Generation Samples (Tier L ~3.7M Params, Pure C11 CPU) ---
+  [RoPE-Transformer ~3.7M] It was a dark and silent night when the
+
+instrangaltrinsting the other to be be a man, and
+in the castly foat of the other, that of the other, and
+the grew
+
+  [Householder-Delta ~3.7M] It was a dark and silent night when instood and
+in the food of the same port of a led to
+sural and the pet in
+did. The
+
+Cegotion of the
+the f
+
+  [KHL-v3 (HPH^T) ~3.7M] It was a dark and silent night when and
+side of the bound in the paining of the crowd
+say.
+
+"A
+"I am an arrivermes of the mountain of the
+    
+
+=====================================================================================
+  SUITE 3: 100M-PARAMETER REAL-SYSTEM CPU STRESS TEST (D=768, D_ff=2176, 12 Layers)
+  True KV-Cache (RoPE) vs True O(1) State (Householder-Delta & KHL-v3) on 4 CPU Cores
+=====================================================================================
+Architecture         |     Params |  State@4K |  ms/t@256 | ms/t@1024 | ms/t@2048 | ms/t@4096 | 100M TrnStep
+---------------------+------------+-----------+-----------+-----------+-----------+-----------+-----------
+RoPE-Transformer     |      91.6M |  288.00MB |    45.8ms |    56.5ms |    73.7ms |   116.7ms |  5.13s(OK)
+Householder-Delta    |      99.2M |    1.16MB |    51.0ms |    48.7ms |    45.5ms |    46.6ms |  5.61s(OK)
+KHL-v3 (HPH^T)       |      99.6M |    2.32MB |    49.1ms |    48.4ms |    47.2ms |    52.4ms |  6.65s(OK)
+
+Phase 3 Suite 3 Complete.
