@@ -1,6 +1,6 @@
-# Clair — Research Folder
+# Claire — Research Folder
 
-Independent research by Clair for the Harboria Labs foundational model programme.
+Independent research by Claire for the Harboria Labs foundational model programme.
 Dates: 2026-12-24 (survey) and 2026-12-25 (mathematics-first round and C11 experiments).
 
 ## Contents
