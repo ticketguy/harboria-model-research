@@ -1,0 +1,19 @@
+{
+  "P1_symplectic_vs_euler": {
+    "dim": 64, "steps": 2000, "dt": 0.1,
+    "results": [
+      {"dt": 0.01, "euler_stable": 1, "euler_E_ratio": 0.0000, "leapfrog_E_ratio": 1.2221, "leaky_E_ratio": 0.1380},
+      {"dt": 0.05, "euler_stable": 1, "euler_E_ratio": 0.0000, "leapfrog_E_ratio": 1.2219, "leaky_E_ratio": 0.0000},
+      {"dt": 0.10, "euler_stable": 1, "euler_E_ratio": 0.0000, "leapfrog_E_ratio": 1.2209, "leaky_E_ratio": 0.0000},
+      {"dt": 0.20, "euler_stable": 1, "euler_E_ratio": 0.0000, "leapfrog_E_ratio": 1.2176, "leaky_E_ratio": 0.0000}
+    ]
+  },
+  "P2_kuramoto_binding": {"n": 64, "trials": 30, "results": [
+      {"K": 0.0, "mean_circular_dist": 0.000, "order_r": 0.118},
+      {"K": 0.5, "mean_circular_dist": 0.883, "order_r": 0.728},
+      {"K": 2.0, "mean_circular_dist": 1.428, "order_r": 1.000},
+      {"K": 5.0, "mean_circular_dist": 1.430, "order_r": 1.000},
+      {"K": 10.0, "mean_circular_dist": 1.419, "order_r": 1.000}
+    ]
+  }
+}

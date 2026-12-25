@@ -1,0 +1,36 @@
+OFF=0.01
+{
+  "dim": 128, "steps": 400,
+  "operators": [
+    {"op": "normal_contractive", "peak": 0.980, "horizon_1pct": 227, "max": 0.980},
+    {"op": "jordan_nonnormal", "peak": 0.980, "t_peak": 0, "horizon_1pct": 364, "max": 0.980},
+    {"op": "gated_recurrence", "peak": 0.980, "horizon_1pct": 227}
+  ]
+}
+OFF=0.03
+{
+  "dim": 128, "steps": 400,
+  "operators": [
+    {"op": "normal_contractive", "peak": 0.980, "horizon_1pct": 227, "max": 0.980},
+    {"op": "jordan_nonnormal", "peak": 0.980, "t_peak": 399, "horizon_1pct": 399, "max": 15.463},
+    {"op": "gated_recurrence", "peak": 0.980, "horizon_1pct": 227}
+  ]
+}
+OFF=0.05
+{
+  "dim": 128, "steps": 400,
+  "operators": [
+    {"op": "normal_contractive", "peak": 0.980, "horizon_1pct": 227, "max": 0.980},
+    {"op": "jordan_nonnormal", "peak": 0.981, "t_peak": 399, "horizon_1pct": 399, "max": 34992.953},
+    {"op": "gated_recurrence", "peak": 0.980, "horizon_1pct": 227}
+  ]
+}
+OFF=0.1
+{
+  "dim": 128, "steps": 400,
+  "operators": [
+    {"op": "normal_contractive", "peak": 0.980, "horizon_1pct": 227, "max": 0.980},
+    {"op": "jordan_nonnormal", "peak": 0.985, "t_peak": 399, "horizon_1pct": 399, "max": 5167637277276.887},
+    {"op": "gated_recurrence", "peak": 0.980, "horizon_1pct": 227}
+  ]
+}

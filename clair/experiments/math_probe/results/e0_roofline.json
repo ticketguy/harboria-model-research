@@ -1,0 +1,15 @@
+{
+  "cpu": "i5-5300U (measured in WSL2 Ubuntu 24.04)",
+  "gemv_M": 1024, "gemv_N": 1024, "reps": 200,
+  "dense_fp32_gemv": {"sec": 0.7846, "eff_GBps": 1.07, "GFLOPs": 0.53},
+  "dense_int8_gemv": {"sec": 0.1269, "eff_GBps": 1.65, "GOPs": 3.30},
+  "ternary_int8_layout_gemv": {"sec": 0.1290, "eff_GBps": 1.63, "GOPs": 3.25},
+  "ternary_2bit_packed_gemv": {"sec": 3.6927, "eff_GBps": 0.01, "GOPs": 0.11},
+  "block_sparse_int8_1of8_gemv": {"sec": 0.0538, "eff_GBps": 0.97, "GOPs": 0.97},
+  "hamming_search_100k_x_4096b": {"sec": 0.3479, "queries_per_sec": 57.5, "ms_per_query": 17.394, "eff_GBps": 2.94},
+  "productkey_1M_slots_d64": {"sec": 0.0130, "queries_per_sec": 7682.5, "ms_per_query": 0.130},
+  "fastweight_read_d256": {"sec": 0.3153, "us_per_read": 157.65, "eff_GBps": 1.66},
+  "fastweight_delta_d256": {"sec": 0.0834, "us_per_update": 166.85},
+  "attention_decode_T1024_d256": {"sec": 0.1289, "us_per_token": 644.44, "eff_GBps": 3.25},
+  "_end": true
+}

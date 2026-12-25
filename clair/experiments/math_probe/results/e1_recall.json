@@ -1,0 +1,33 @@
+{
+  "reps": 200,
+  "results": [
+    {"model":"hopfield_dense_bipolar","D":512,"M":8,"exact":1.000,"cue_nearest_baseline":1.000},
+    {"model":"hopfield_dense_bipolar","D":512,"M":16,"exact":1.000,"cue_nearest_baseline":1.000},
+    {"model":"hopfield_dense_bipolar","D":512,"M":32,"exact":1.000,"cue_nearest_baseline":1.000},
+    {"model":"hopfield_dense_bipolar","D":512,"M":64,"exact":0.325,"cue_nearest_baseline":1.000},
+    {"model":"hopfield_dense_bipolar","D":512,"M":128,"exact":0.000,"cue_nearest_baseline":1.000},
+    {"model":"hopfield_dense_bipolar","D":512,"M":256,"exact":0.000,"cue_nearest_baseline":1.000},
+    {"model":"vsa_dense_xor","D":512,"M":8,"acc":1.000},
+    {"model":"vsa_dense_xor","D":512,"M":16,"acc":0.995},
+    {"model":"vsa_dense_xor","D":512,"M":32,"acc":0.815},
+    {"model":"vsa_dense_xor","D":512,"M":64,"acc":0.400},
+    {"model":"vsa_dense_xor","D":512,"M":128,"acc":0.155},
+    {"model":"sparse_set_memory","N":4096,"k":64,"M":8,"acc":1.000},
+    {"model":"sparse_set_memory","N":4096,"k":64,"M":16,"acc":1.000},
+    {"model":"sparse_set_memory","N":4096,"k":64,"M":32,"acc":1.000},
+    {"model":"sparse_set_memory","N":4096,"k":64,"M":64,"acc":1.000},
+    {"model":"sparse_set_memory","N":4096,"k":64,"M":128,"acc":1.000},
+    {"model":"sparse_set_memory","N":4096,"k":64,"M":256,"acc":1.000},
+    {"model":"vsa_sparse_xor","N":4096,"k":64,"M":8,"acc":0.145},
+    {"model":"vsa_sparse_xor","N":4096,"k":64,"M":16,"acc":0.100},
+    {"model":"vsa_sparse_xor","N":4096,"k":64,"M":32,"acc":0.000},
+    {"model":"vsa_sparse_xor","N":4096,"k":64,"M":64,"acc":0.045},
+    {"model":"vsa_sparse_xor","N":4096,"k":64,"M":128,"acc":0.000},
+    {"model":"softmax_attention","d":64,"M":8,"acc":1.000},
+    {"model":"softmax_attention","d":64,"M":16,"acc":1.000},
+    {"model":"softmax_attention","d":64,"M":32,"acc":1.000},
+    {"model":"softmax_attention","d":64,"M":64,"acc":1.000},
+    {"model":"softmax_attention","d":64,"M":128,"acc":1.000},
+    {"model":"softmax_attention","d":64,"M":256,"acc":1.000}
+  ]
+}

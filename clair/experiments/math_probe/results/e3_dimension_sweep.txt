@@ -1,0 +1,36 @@
+=== D=1024 k=32 ===
+{
+  "task": "3 events, red key supersedes twice; query who-has-red and who-has-blue",
+  "trials": 500,
+  "combinatorial_set_fabric": {"accuracy": 0.240, "bytes": 2176, "ns_per_trial": 25413},
+  "phase_resonance_fabric": {"accuracy": 0.472, "bytes": 17408, "ns_per_trial": 600148},
+  "dense_vector_baseline": {"accuracy": 0.482, "bytes": 69632, "ns_per_trial": 35420},
+  "sheaf_group_fabric": {"accuracy": 1.000, "bytes": 58112, "ns_per_trial": 895}
+}
+=== D=4096 k=128 ===
+{
+  "task": "3 events, red key supersedes twice; query who-has-red and who-has-blue",
+  "trials": 500,
+  "combinatorial_set_fabric": {"accuracy": 0.454, "bytes": 8704, "ns_per_trial": 67857},
+  "phase_resonance_fabric": {"accuracy": 0.494, "bytes": 69632, "ns_per_trial": 2834461},
+  "dense_vector_baseline": {"accuracy": 0.538, "bytes": 278528, "ns_per_trial": 152047},
+  "sheaf_group_fabric": {"accuracy": 1.000, "bytes": 230144, "ns_per_trial": 1140}
+}
+=== D=16384 k=512 ===
+{
+  "task": "3 events, red key supersedes twice; query who-has-red and who-has-blue",
+  "trials": 500,
+  "combinatorial_set_fabric": {"accuracy": 0.548, "bytes": 34816, "ns_per_trial": 275870},
+  "phase_resonance_fabric": {"accuracy": 0.510, "bytes": 278528, "ns_per_trial": 11494060},
+  "dense_vector_baseline": {"accuracy": 0.498, "bytes": 1114112, "ns_per_trial": 862519},
+  "sheaf_group_fabric": {"accuracy": 1.000, "bytes": 918272, "ns_per_trial": 1235}
+}
+=== D=65536 k=2048 ===
+{
+  "task": "3 events, red key supersedes twice; query who-has-red and who-has-blue",
+  "trials": 500,
+  "combinatorial_set_fabric": {"accuracy": 0.470, "bytes": 139264, "ns_per_trial": 2853111},
+  "phase_resonance_fabric": {"accuracy": 0.494, "bytes": 1114112, "ns_per_trial": 111613289},
+  "dense_vector_baseline": {"accuracy": 0.522, "bytes": 4456448, "ns_per_trial": 10558969},
+  "sheaf_group_fabric": {"accuracy": 1.000, "bytes": 3670784, "ns_per_trial": 3076}
+}

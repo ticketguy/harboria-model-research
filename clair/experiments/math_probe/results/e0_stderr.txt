@@ -1,0 +1,1 @@
+hamming chk=36376 best=96846

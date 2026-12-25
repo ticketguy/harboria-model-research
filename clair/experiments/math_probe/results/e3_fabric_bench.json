@@ -1,0 +1,8 @@
+{
+  "task": "3 events, red key supersedes twice; query who-has-red and who-has-blue",
+  "trials": 500,
+  "combinatorial_set_fabric": {"accuracy": 0.366, "bytes": 17408, "ns_per_trial": 116547},
+  "phase_resonance_fabric": {"accuracy": 0.486, "bytes": 2176, "ns_per_trial": 78004},
+  "dense_vector_baseline": {"accuracy": 0.504, "bytes": 8704, "ns_per_trial": 2994},
+  "sheaf_group_fabric": {"accuracy": 1.000, "bytes": 7936, "ns_per_trial": 764}
+}

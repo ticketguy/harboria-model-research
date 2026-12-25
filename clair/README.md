@@ -1,0 +1,41 @@
+# Clair — Research Folder
+
+Independent research by Clair for the Harboria Labs foundational model programme.
+Dates: 2026-12-24 (survey) and 2026-12-25 (mathematics-first round and C11 experiments).
+
+## Contents
+
+### 1. Architecture survey (deliverables 1–7)
+
+1. [Architectural research survey](01_architectural_research_survey.md) — eight non-Transformer directions, evidence-tiered
+2. [Comparison matrix](02_comparison_matrix.csv) and [reading version](02_comparison_matrix.md) — 18 candidate families
+3. [Ten unanswered questions](03_unanswered_questions.md)
+4. [Five mathematical hypotheses](04_mathematical_hypotheses.md)
+5. [Minimal experiments](05_minimal_experiments.md) — E0–E7 with gates
+6. [Failure modes](06_failure_modes.md) — 30 modes
+7. [Assessment and priorities](07_assessment_and_priorities.md) — 90-day plan
+
+Supporting: [references.md](references.md), [CROSSWALK.md](CROSSWALK.md) (mapping to the programme's E0–E5 / H1–H7 / P1–P5), [index.html](index.html) (local HTML report).
+
+### 2. Mathematics-first round
+
+8. [Mathematics inventory](08_mathematics_inventory.md) — what mathematics and physics could do each foundation-model job
+9. [Memory Fabric as an intrinsic neural memory substrate](09_memory_fabric_as_neural_substrate.md) — position paper and falsifiable claims
+10. [Mathematics research agenda](10_mathematics_research_agenda.md) — study order, five probes, 30-day plan
+
+### 3. First experimental round (C11)
+
+11. [Experiments round 1 report](11_experiments_round1_report.md) — E0 roofline, E1 recall capacity, E2 write rules, E3 Fabric candidate stress test, E4 non-normal operators, E5 physics probes
+- Code and raw results: [`experiments/math_probe/`](experiments/math_probe/)
+
+### 4. Programme package (mirrored from Downloads, unmodified)
+
+The existing Harboria programme package copied into [`programme/`](programme/): research charter, architecture research map, experimental protocol, detailed research map, reference register, templates. Upstream source: original `harboria_foundational_model_research` download.
+
+## Epistemic labels
+
+Survey documents use E (established), P (published claim), H (plausible hypothesis), S (speculation). Formal experiment records should use the programme's E0–E5 scale. See [CROSSWALK.md](CROSSWALK.md).
+
+## Status
+
+Research only. No model architecture selected; no implementation started beyond experiment probes.

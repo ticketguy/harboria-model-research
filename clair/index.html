@@ -1,0 +1,820 @@
+<title>Harboria Architecture Survey</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A research dossier on non-Transformer foundation-model architectures for a CPU-first lab: associative memory, hyperdimensional computing, attractors, sparse weights, lookup, alternative learning, and hybrids. It includes a comparison matrix, ten open questions, five falsifiable hypotheses, eight minimal experiments, thirty failure modes, and a prioritised assessment. Read it as a decision brief before any architecture is selected; it looks like a technical research journal with a cool paper palette, serif argument text, condensed headings, and mono evidence tags. Also known as the Harboria architecture survey or beyond-Transformer survey.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans+Condensed:wght@500;600;700&amp;family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&amp;display=swap">
+<style>
+/* Plan: a field dossier on cool mineral paper. Source Serif for argument, Plex Sans Condensed for structure, Plex Mono for evidence tags. Teal is the verified/priority signal; burnt orange marks risk, kills, and warnings. */
+:root{
+  --bg:#eef1ee; --surface:#fafbf9; --surface-2:#e3ebe6; --surface-3:#f1f5f2;
+  --ink:#14201e; --muted:#53625e; --faint:#76857f;
+  --line:#cbd5d0; --line-strong:#93a59e;
+  --accent:#0b6b5c; --accent-ink:#075247; --accent-soft:#d9ebe5;
+  --warn:#ad4c17; --warn-soft:#f3e0d3;
+  --code-bg:#e6ede8;
+  --shadow:0 1px 2px rgba(20,32,30,.06),0 18px 36px -26px rgba(20,32,30,.35);
+  --font-display:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif;
+  --font-body:"Source Serif 4",Georgia,"Times New Roman",serif;
+  --font-mono:"IBM Plex Mono",Consolas,"Courier New",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0c1413; --surface:#131e1c; --surface-2:#1a2926; --surface-3:#111b19;
+    --ink:#e7efec; --muted:#a0b2ac; --faint:#7f928c;
+    --line:#2a3b37; --line-strong:#45605a;
+    --accent:#72d2be; --accent-ink:#9be3d3; --accent-soft:#17322c;
+    --warn:#f2965f; --warn-soft:#382319;
+    --code-bg:#1b2b27;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 18px 36px -24px rgba(0,0,0,.7);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0c1413; --surface:#131e1c; --surface-2:#1a2926; --surface-3:#111b19;
+  --ink:#e7efec; --muted:#a0b2ac; --faint:#7f928c;
+  --line:#2a3b37; --line-strong:#45605a;
+  --accent:#72d2be; --accent-ink:#9be3d3; --accent-soft:#17322c;
+  --warn:#f2965f; --warn-soft:#382319;
+  --code-bg:#1b2b27;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 18px 36px -24px rgba(0,0,0,.7);
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:var(--font-body); font-size:17px; line-height:1.62;
+  -webkit-font-smoothing:antialiased;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+}
+a{color:var(--accent-ink); text-decoration-thickness:1px; text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--accent); outline-offset:3px}
+::selection{background:var(--accent-soft); color:var(--ink)}
+.shell{max-width:1240px; margin:0 auto; display:grid; grid-template-columns:220px minmax(0,1fr); gap:56px; align-items:start; padding-block:28px 72px}
+.shell > *{min-width:0}
+/* side navigation */
+.side{position:sticky; top:24px}
+.brandmark{display:flex; align-items:center; gap:10px; margin-bottom:22px}
+.brandmark .glyph{width:26px; height:26px; border:1.5px solid var(--ink); position:relative; flex:none}
+.brandmark .glyph::before{content:""; position:absolute; inset:5px; background:var(--accent)}
+.brandmark .glyph::after{content:""; position:absolute; width:7px; height:7px; right:-4px; top:-4px; background:var(--warn)}
+.brandmark span{font:600 12px/1.2 var(--font-mono); letter-spacing:.1em; text-transform:uppercase}
+.side nav{display:flex; flex-direction:column; gap:1px; border-left:1px solid var(--line)}
+.side nav a{display:block; padding:6px 0 6px 14px; margin-left:-1px; border-left:2px solid transparent; color:var(--muted); text-decoration:none; font:500 12.5px/1.3 var(--font-mono); letter-spacing:.02em}
+.side nav a:hover{color:var(--ink)}
+.side nav a.active{color:var(--ink); border-left-color:var(--accent); font-weight:600}
+.side .meta{margin-top:22px; padding-top:16px; border-top:1px solid var(--line); font:400 11px/1.55 var(--font-mono); color:var(--faint)}
+.theme-btn{margin-top:14px; background:transparent; border:1px solid var(--line-strong); color:var(--muted); font:500 11px var(--font-mono); padding:6px 9px; cursor:pointer; letter-spacing:.04em}
+.theme-btn:hover{color:var(--ink); border-color:var(--ink)}
+/* mobile nav */
+.mobile-nav{display:none; overflow-x:auto; scroll-snap-type:x proximity; gap:6px; padding-block:2px 14px; margin-bottom:18px; scrollbar-width:thin}
+.mobile-nav a{flex:none; scroll-snap-align:start; text-decoration:none; color:var(--muted); border:1px solid var(--line); background:var(--surface); padding:6px 10px; font:500 11.5px var(--font-mono); white-space:nowrap}
+/* header / hero */
+.hero{padding-block:18px 34px; border-bottom:1px solid var(--line-strong); margin-bottom:38px}
+.kicker{font:600 11.5px/1.4 var(--font-mono); letter-spacing:.12em; text-transform:uppercase; color:var(--accent-ink); margin:0 0 14px}
+h1{font:700 clamp(38px,5.8vw,64px)/0.97 var(--font-display); letter-spacing:-.015em; margin:0 0 20px; text-wrap:balance; max-width:16ch}
+.hero .lede{font-size:clamp(19px,2.1vw,22px); line-height:1.45; max-width:44ch; margin:0 0 22px; color:var(--ink)}
+.hero .lede em{font-style:italic; color:var(--accent-ink)}
+.hero-meta{display:flex; flex-wrap:wrap; gap:8px 22px; font:400 11.5px/1.5 var(--font-mono); color:var(--muted); border-top:1px solid var(--line); padding-top:14px}
+.hero-meta b{font-weight:600; color:var(--ink)}
+.count-strip{display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:1px; background:var(--line); border:1px solid var(--line); margin:26px 0 0}
+.count-strip div{background:var(--surface); padding:12px 12px 10px}
+.count-strip strong{display:block; font:600 25px/1 var(--font-display); letter-spacing:-.01em}
+.count-strip span{display:block; margin-top:5px; font:500 10px/1.25 var(--font-mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+/* typography */
+h2{font:700 clamp(28px,3.4vw,38px)/1.02 var(--font-display); letter-spacing:-.01em; margin:0 0 8px; text-wrap:balance}
+h3{font:600 21px/1.15 var(--font-display); margin:32px 0 10px; letter-spacing:0}
+h4{font:600 15px/1.3 var(--font-display); margin:0 0 4px; letter-spacing:.01em}
+section{scroll-margin-top:24px; margin:0 0 64px}
+.sec-head{display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 14px; margin-bottom:6px}
+.sec-num{font:500 11px var(--font-mono); color:var(--accent-ink); letter-spacing:.08em; border:1px solid var(--line-strong); padding:2px 6px; transform:translateY(-3px)}
+.dek{font-size:19px; color:var(--muted); max-width:62ch; margin:0 0 24px; line-height:1.5}
+p{margin:0 0 15px; max-width:var(--measure)}
+ul,ol{margin:0 0 16px; padding-left:1.25em; max-width:var(--measure)}
+li{margin:0 0 7px}
+strong{font-weight:600}
+hr.rule{border:0; border-top:1px solid var(--line); margin:34px 0}
+.small{font-size:14.5px; color:var(--muted)}
+.mono{font-family:var(--font-mono); font-size:.82em}
+/* evidence tags */
+.tag{display:inline-block; font:600 10.5px/1 var(--font-mono); letter-spacing:.04em; padding:3px 5px; border:1px solid currentColor; vertical-align:1px; margin:0 1px; white-space:nowrap}
+.tag.e{color:var(--accent-ink)}
+.tag.p{color:var(--ink); border-color:var(--line-strong)}
+.tag.h{color:var(--warn)}
+.tag.s{color:var(--muted); border-style:dashed}
+.key{display:flex; flex-wrap:wrap; gap:7px 18px; align-items:center; padding:12px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); margin:18px 0 24px; font:400 12px/1.4 var(--font-mono); color:var(--muted)}
+.key span{display:inline-flex; align-items:center; gap:6px}
+/* callouts */
+.thesis{background:var(--surface); border:1px solid var(--line); border-left:3px solid var(--accent); padding:22px 24px 18px; margin:0 0 24px; box-shadow:var(--shadow)}
+.thesis p{font-size:20px; line-height:1.45; margin:0 0 10px; max-width:none}
+.thesis p:last-child{margin-bottom:0}
+.thesis .attrib{font:500 11px var(--font-mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-top:12px}
+.warnbox{background:var(--warn-soft); border-left:3px solid var(--warn); padding:16px 18px; margin:18px 0 22px}
+.warnbox p:last-child{margin-bottom:0}
+.note{background:var(--surface-3); border:1px solid var(--line); padding:14px 16px; font-size:15px; margin:16px 0 22px}
+.note p{max-width:none; margin-bottom:8px}
+.note p:last-child{margin-bottom:0}
+/* summary grid */
+.brief{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 28px; margin-top:6px}
+.brief .item{padding:13px 0 11px; border-top:1px solid var(--line)}
+.brief .item .n{font:500 11px var(--font-mono); color:var(--accent-ink); letter-spacing:.06em}
+.brief .item p{margin:3px 0 0; font-size:15.5px; line-height:1.5}
+.brief .item strong{display:block; font-family:var(--font-display); font-size:17px; font-weight:600; margin-top:2px}
+/* direction cards */
+.dir{border-top:2px solid var(--ink); padding:18px 0 8px; margin:0 0 30px}
+.dir-head{display:flex; align-items:baseline; gap:12px; margin-bottom:4px}
+.dir-index{font:500 11px var(--font-mono); color:var(--muted); letter-spacing:.08em; flex:none}
+.dir h3{margin:0; font-size:24px; line-height:1.08}
+.dir .verdict-line{font-size:15.5px; color:var(--muted); margin:0 0 14px; max-width:68ch}
+.dir-grid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 24px}
+.cell{padding:10px 0 0; border-top:1px solid var(--line)}
+.cell .label{display:block; font:600 10px/1.3 var(--font-mono); letter-spacing:.09em; text-transform:uppercase; color:var(--muted); margin-bottom:4px}
+.cell p{font-size:15px; line-height:1.5; margin:0 0 7px; max-width:none}
+.cell p:last-child{margin-bottom:0}
+.cell.wide{grid-column:1 / -1}
+.cell .route{font-size:14.5px}
+.pill{display:inline-block; font:600 10.5px/1 var(--font-mono); padding:3px 7px; background:var(--accent-soft); color:var(--accent-ink); letter-spacing:.02em; white-space:nowrap}
+.pill.med{background:var(--surface-2); color:var(--muted)}
+.pill.low{background:var(--warn-soft); color:var(--warn)}
+/* tables */
+.table-wrap{overflow-x:auto; margin:14px 0 22px; border:1px solid var(--line); background:var(--surface)}
+table{border-collapse:collapse; width:100%; min-width:760px; font-family:var(--font-display); font-size:14px; line-height:1.35}
+th{text-align:left; font:600 10.5px/1.3 var(--font-mono); letter-spacing:.07em; text-transform:uppercase; color:var(--muted); padding:10px 11px; border-bottom:1px solid var(--line-strong); background:var(--surface-3); vertical-align:bottom}
+td{padding:9px 11px; border-bottom:1px solid var(--line); vertical-align:top}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--surface-3)}
+td.num,th.num{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
+td.dirname{font-weight:600; min-width:170px}
+td .sub{display:block; font:400 11.5px/1.35 var(--font-mono); color:var(--muted); margin-top:2px; white-space:normal}
+.pips{display:inline-flex; gap:2px; vertical-align:middle}
+.pips i{width:6px; height:12px; background:var(--line); display:block}
+.pips i.on{background:var(--accent)}
+.pips.p3 i.on{background:var(--warn)}
+.pips.p2 i.on{background:var(--warn)}
+.pips.p1 i.on{background:var(--warn)}
+.table-note{font:400 12px/1.5 var(--font-mono); color:var(--muted); margin-top:-12px; margin-bottom:24px}
+.table-wrap.compact table{min-width:720px}
+.table-wrap.compact td{padding:8px 10px; font-size:13.5px}
+/* questions */
+.qlist{list-style:none; padding:0; margin:12px 0 0; counter-reset:q}
+.qlist li{counter-increment:q; border-top:1px solid var(--line); padding:16px 0 13px; display:grid; grid-template-columns:58px minmax(0,1fr); gap:0 16px; margin:0}
+.qlist li::before{content:"Q" counter(q); font:500 12px var(--font-mono); color:var(--accent-ink); letter-spacing:.04em; padding-top:3px}
+.qlist h4{font-size:17px; line-height:1.2; margin:0 0 5px}
+.qlist p{font-size:14.8px; line-height:1.5; margin:0 0 5px; max-width:none}
+.qlist .ans{font-size:14.5px; color:var(--muted)}
+.qlist .ans b{color:var(--ink); font-weight:600}
+/* hypotheses */
+.hyp{border:1px solid var(--line); background:var(--surface); margin:0 0 16px; padding:18px 20px 16px; box-shadow:var(--shadow)}
+.hyp-top{display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 12px; margin-bottom:6px}
+.hyp-id{font:600 12px var(--font-mono); color:var(--accent-ink); letter-spacing:.06em}
+.hyp h4{font-size:20px; margin:0}
+.hyp .status{font:400 11px var(--font-mono); color:var(--muted); margin-left:auto}
+.hyp p{font-size:15.3px; line-height:1.52; max-width:none; margin:0 0 8px}
+.formula{font:400 13px/1.6 var(--font-mono); background:var(--code-bg); border-left:2px solid var(--line-strong); padding:10px 12px; margin:8px 0 12px; overflow-x:auto; white-space:pre; color:var(--ink)}
+.hyp-cols{display:grid; grid-template-columns:1fr 1fr; gap:10px 22px; border-top:1px solid var(--line); padding-top:10px; margin-top:8px}
+.hyp-cols .label{display:block; font:600 10px/1.3 var(--font-mono); letter-spacing:.09em; text-transform:uppercase; color:var(--muted); margin-bottom:3px}
+.hyp-cols p{font-size:14.5px; margin:0}
+/* gates */
+.gate-list{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; border:1px solid var(--line); background:var(--surface); margin:16px 0 24px}
+.gate{padding:14px 14px 12px; border-right:1px solid var(--line)}
+.gate:last-child{border-right:0}
+.gate .g{font:600 12px var(--font-mono); color:var(--accent-ink); letter-spacing:.06em}
+.gate h4{font-size:15px; margin:4px 0 5px}
+.gate p{font-size:13px; line-height:1.45; margin:0; color:var(--muted)}
+/* tiers */
+.tier{border-left:3px solid var(--accent); padding:2px 0 2px 16px; margin:0 0 20px}
+.tier.t2{border-left-color:var(--warn)}
+.tier.t3{border-left-color:var(--line-strong)}
+.tier h3{margin:0 0 6px}
+.tier p{font-size:15.5px; line-height:1.52; margin-bottom:8px}
+.tier ul{margin-bottom:0}
+.tier li{font-size:15px}
+/* refs */
+.refs{list-style:none; padding:0; margin:12px 0 0; columns:2; column-gap:34px}
+.refs li{font-size:13.2px; line-height:1.42; margin:0 0 8px; break-inside:avoid; color:var(--muted)}
+.refs li b{color:var(--ink); font-weight:600}
+/* footer */
+footer{border-top:1px solid var(--line-strong); margin-top:20px; padding-top:16px; display:flex; flex-wrap:wrap; gap:8px 24px; justify-content:space-between; font:400 11px/1.5 var(--font-mono); color:var(--faint)}
+/* responsive */
+@media (max-width:960px){
+  .shell{grid-template-columns:minmax(0,1fr); gap:0; padding-block:14px 48px}
+  .side{display:none}
+  .mobile-nav{display:flex}
+  .brief{grid-template-columns:1fr}
+  .gate-list{grid-template-columns:1fr 1fr}
+  .gate:nth-child(2){border-right:0}
+  .gate:nth-child(-n+2){border-bottom:1px solid var(--line)}
+  .refs{columns:1}
+}
+@media (max-width:640px){
+  body{font-size:16px}
+  .count-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hero{padding-block:8px 24px; margin-bottom:28px}
+  .hero .lede{font-size:18px}
+  .dir-grid{grid-template-columns:1fr}
+  .hyp-cols{grid-template-columns:1fr}
+  .qlist li{grid-template-columns:43px minmax(0,1fr); gap:0 8px}
+  .gate-list{grid-template-columns:1fr}
+  .gate{border-right:0; border-bottom:1px solid var(--line)}
+  .gate:last-child{border-bottom:0}
+  section{margin-bottom:48px}
+  .hyp{padding:15px 14px 13px}
+  .thesis{padding:17px 16px 14px}
+  .thesis p{font-size:18px}
+  .table-wrap{margin-left:0; margin-right:0}
+}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important; transition:none!important; animation:none!important}}
+html{scroll-behavior:smooth}
+</style>
+
+<div class="shell">
+  <aside class="side" aria-label="Report navigation">
+    <div class="brandmark"><span class="glyph" aria-hidden="true"></span><span>Harboria Labs<br>Research dossier</span></div>
+    <nav id="toc">
+      <a href="#summary">Summary</a>
+      <a href="#frame">Framing the comparison</a>
+      <a href="#survey">Eight directions</a>
+      <a href="#matrix">Comparison matrix</a>
+      <a href="#questions">Ten open questions</a>
+      <a href="#hypotheses">Five hypotheses</a>
+      <a href="#experiments">Minimal experiments</a>
+      <a href="#failures">Failure modes</a>
+      <a href="#assessment">Assessment</a>
+      <a href="#decision">90-day decision plan</a>
+      <a href="#references">References</a>
+    </nav>
+    <div class="meta">Deliverable set 1–7<br>Prepared 24 Dec 2026<br>Research only · no implementation</div>
+    <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch colour theme">Theme: auto</button>
+  </aside>
+
+  <main>
+    <div class="mobile-nav" aria-label="Report sections">
+      <a href="#summary">Summary</a><a href="#frame">Framing</a><a href="#survey">Directions</a><a href="#matrix">Matrix</a><a href="#questions">Questions</a><a href="#hypotheses">Hypotheses</a><a href="#experiments">Experiments</a><a href="#failures">Failure modes</a><a href="#assessment">Assessment</a><a href="#decision">90 days</a><a href="#references">References</a>
+    </div>
+
+    <header class="hero">
+      <p class="kicker">Foundational model research · Opening assignment</p>
+      <h1>The architecture question, before the architecture.</h1>
+      <p class="lede">The evidence does not support replacing the Transformer wholesale. It supports a <em>CPU-native factorized hybrid</em>: cheap recurrent state, sparse exact memory, and backpropagation as the default teacher.</p>
+      <div class="hero-meta">
+        <span><b>For</b> Harboria Labs</span>
+        <span><b>Status</b> Independent survey · no final architecture selected</span>
+        <span><b>Method</b> Primary literature, evidence-tiered</span>
+      </div>
+      <div class="count-strip" aria-label="Report scope">
+        <div><strong>8</strong><span>directions</span></div>
+        <div><strong>18</strong><span>candidate families</span></div>
+        <div><strong>10</strong><span>open questions</span></div>
+        <div><strong>5</strong><span>hypotheses</span></div>
+        <div><strong>8</strong><span>minimal experiments</span></div>
+        <div><strong>30</strong><span>failure modes</span></div>
+      </div>
+    </header>
+
+    <section id="summary">
+      <div class="sec-head"><span class="sec-num">00</span><h2>Executive summary</h2></div>
+      <p class="dek">What the survey concludes, stated as claims that later experiments can overturn.</p>
+      <div class="thesis">
+        <p>“Replace the Transformer” is the wrong first target. The Transformer is a composition of content-addressable memory, learned feature transforms, and end-to-end gradient training. A credible alternative must improve the Pareto frontier of quality, sample efficiency, memory and CPU wall-clock — not merely use different mathematics.</p>
+        <p class="attrib">Central judgement · <span class="tag s">S</span></p>
+      </div>
+
+      <div class="key" aria-label="Evidence key">
+        <span><span class="tag e">E</span> established</span>
+        <span><span class="tag p">P</span> published claim</span>
+        <span><span class="tag h">H</span> plausible hypothesis</span>
+        <span><span class="tag s">S</span> author speculation</span>
+      </div>
+
+      <div class="brief">
+        <div class="item"><span class="n">01</span><strong>Recall is the binding constraint.</strong><p>Fixed-state sequence models hit an information-theoretic copying wall. Pure SSMs and linear recurrent models lag on exact recall; hybrids with a little content-addressed memory are the credible non-Transformer backbones. <span class="tag e">E</span><span class="tag p">P</span></p></div>
+        <div class="item"><span class="n">02</span><strong>Memory is the unifying lens.</strong><p>Hopfield networks, sparse distributed memory, fast weights, linear attention and the delta rule are one family. Attention is a memory update; error-correcting writes improve capacity under correlated keys. <span class="tag e">E</span><span class="tag p">P</span></p></div>
+        <div class="item"><span class="n">03</span><strong>CPU economics favour factored capacity.</strong><p>Decode is bandwidth-bound. Low-bit dense weights, block-structured sparsity, product-key memory and a few routed experts can grow knowledge without growing active bytes. Unstructured sparsity is not a CPU win by itself. <span class="tag e">E</span><span class="tag p">P</span></p></div>
+        <div class="item"><span class="n">04</span><strong>Lookup is a component, not a mind.</strong><p>kNN-LM and RETRO prove nonparametric memory improves knowledge and adaptation. A table cannot compose or reason. Retrieval belongs beside a learned reasoner, not in place of one. <span class="tag p">P</span><span class="tag h">H</span></p></div>
+        <div class="item"><span class="n">05</span><strong>Backprop stays the default.</strong><p>Predictive coding, equilibrium propagation, feedback alignment, forward-forward and gradient-free search have no language-scale evidence. Their defensible roles are auxiliary objectives, memory writes and test-time adaptation. <span class="tag p">P</span><span class="tag h">H</span></p></div>
+        <div class="item"><span class="n">06</span><strong>Probe the exotic, do not build on it.</strong><p>HDC/VSA binding, attractor settling and sparse VSA are worth capacity-controlled falsification. Pure HDC, reservoir, lookup-only, NTM/DNC and rule systems are not foundation backbones. <span class="tag h">H</span><span class="tag s">S</span></p></div>
+      </div>
+
+      <div class="note">
+        <p><b>Limits of this pass.</b> Live web verification was unavailable. The bibliography is anchored in foundational and 2023–2025 primary literature and should be machine-checked against DOI/arXiv records before external circulation; 2026 literature is not systematically covered, though 2026 items from the programme register are noted separately in the framing section. No new experiments were run. ASI and Little Fig internals were not benchmarked.</p>
+      </div>
+    </section>
+
+    <section id="frame">
+      <div class="sec-head"><span class="sec-num">01</span><h2>Framing the comparison</h2></div>
+      <p class="dek">A fair benchmark is a tuned Transformer at equal bytes and wall-clock, not a strawman. The CPU-first constraint changes which costs matter.</p>
+
+      <h3>The incumbent, stated fairly</h3>
+      <p>A decoder-only Transformer layer combines causal softmax attention, an MLP, residual connections and normalisation. Attention is content-based associative memory: every query is compared with all prior keys and returns a weighted mixture of values. Teacher-forced training parallelises over sequence position, which is why it scaled. The cost is a KV cache that grows linearly with context and attention that grows quadratically during prefill. <span class="tag e">E</span></p>
+      <p>Three properties explain the incumbency: exact recall through the KV cache, parallel sequence training, and a decade of kernel and compiler co-design. A challenger must beat it on quality at matched bytes and latency, not merely on FLOP count. <span class="tag e">E</span><span class="tag s">S</span></p>
+
+      <h3>What CPU-first changes</h3>
+      <ul>
+        <li><b>Decode is memory-bandwidth-bound.</b> Each token streams active weights and state; a simple roofline is <span class="mono">tokens/s ≲ B / (W_active + W_state/token)</span>. Sparsity that saves FLOPs but causes random cache misses can be slower than dense int8. <span class="tag e">E</span></li>
+        <li><b>State bytes per token matter more than parameter count.</b> A growing KV cache becomes expensive at long context; a fixed-size recurrent state does not. But fixed state loses exact recall. <span class="tag e">E</span></li>
+        <li><b>Training is the bottleneck.</b> A CPU-first programme can prototype 1–20M parameter models; foundation-scale pretraining is not a CPU activity. Separate CPU-native inference research from offline training on accelerators. <span class="tag s">S</span></li>
+        <li><b>Embeddings can dominate small models.</b> A 32k × 768 FP16 embedding is roughly 49 MB; at small widths the output projection is a large share of active bytes. <span class="tag h">H</span></li>
+      </ul>
+
+      <h3>Three assumptions this report refuses</h3>
+      <p><b>Transformers are not assumed inferior.</b> <b>Gradient-free learning is not assumed better.</b> <b>Manually authored rules are not a general intelligence architecture.</b> Each direction is scored on evidence, CPU fit, language capability and falsifiability. Every architecture encodes inductive bias; the question is whether the bias matches language and the CPU's cost structure.</p>
+
+      <div class="note"><p><b>2026 programme-register items (not independently verified in this pass).</b> The existing Harboria package adds weight-space programming (Ok &amp; Lee 2026; Takehi et al. 2026 — narrow author-reported ARC results), Vec-LUT (Li et al. 2025/2026 — a lookup kernel and memory-layout contribution, not an architecture), and BitNet b1.58 2B (a ternary-weight Transformer baseline). None changes the top-line assessment: these are component-level results, not a general non-Transformer foundation model. See <b>CROSSWALK.md</b> in the research workspace.</p></div>
+    </section>
+
+    <section id="survey">
+      <div class="sec-head"><span class="sec-num">02</span><h2>Eight directions, one by one</h2></div>
+      <p class="dek">Each card states the mathematical core, demonstrated evidence, limits, general-intelligence potential, CPU fit, language route and the experiment that would falsify it. Full treatment with citations is in the workspace survey document.</p>
+
+      <article class="dir">
+        <div class="dir-head"><span class="dir-index">01</span><h3>Associative memory</h3></div>
+        <p class="verdict-line"><span class="pill">Tier 1 · core</span> &nbsp;The most productive unifying lens; the right substrate for a hybrid, not a complete mind.</p>
+        <div class="dir-grid">
+          <div class="cell"><span class="label">Mathematical foundation</span><p>Hebbian outer-product Hopfield networks converge to stored patterns with capacity <span class="mono">≈0.138N</span> <span class="tag e">E</span>. Modern continuous Hopfield updates <span class="mono">ξ ← X softmax(βXᵀξ)</span> are exactly attention <span class="tag e">E</span>. SDM reads approximate content-addressable softmax <span class="tag p">P</span>. Fast weights store pairs in a matrix; linear attention is additive storage, DeltaNet uses the error-correcting delta rule, RLS is exact least squares <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Demonstrated</span><p>Pattern completion and capacity theory; attention–Hopfield equivalence; kNN-LM reports WikiText-103 perplexity 18.65 → 16.12 without training; RETRO matches much larger models on the Pile with ~25× fewer parameters using a 2T-token retrieval database; product-key memory layers improve quality per FLOP <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Limits</span><p>Correlated keys cause interference; write salience and forgetting are unsolved; hard lookup is non-differentiable and soft lookup smears gradients; external stores shift cost to memory and latency; retrieval can encourage memorisation over generalisation <span class="tag h">H</span>.</p></div>
+          <div class="cell"><span class="label">GI potential &amp; CPU fit</span><p>Supplies episodic binding and durable knowledge; lacks composition and a retrieval policy by itself. CPU fit is high for fast-weight matrices and in-RAM product quantised stores; medium for learned product-key lookup; low for disk-backed retrieval at token rate.</p></div>
+          <div class="cell wide"><span class="label">Language route</span><p class="route">Fast-weight/linear-attention layers inside the decoder; product-key memory in the FFN; kNN interpolation at decode; retrieval-conditioned pretraining (RETRO/RAG); a learned episodic scratchpad for agents. <b>Falsifier:</b> fixed-state recall shows no capacity cliff, or memory gives no gain at matched state bytes and decode FLOPs.</p></div>
+        </div>
+      </article>
+
+      <article class="dir">
+        <div class="dir-head"><span class="dir-index">02</span><h3>Hyperdimensional computing &amp; VSA</h3></div>
+        <p class="verdict-line"><span class="pill med">Tier 2 · focused probe</span> &nbsp;A real binding algebra with real capacity limits; explore as a module, not a backbone.</p>
+        <div class="dir-grid">
+          <div class="cell"><span class="label">Mathematical foundation</span><p>High-dimensional random vectors are quasi-orthogonal: inner product has SD <span class="mono">~1/√D</span>. Three operators form an algebra: bundling (superposition), binding (elementwise product, XOR, circular convolution) and permutation for roles. Role–filler structures are bundles of bound pairs; decoding is noisy similarity search <span class="tag e">E</span>.</p></div>
+          <div class="cell"><span class="label">Demonstrated</span><p>One-pass HDC classifiers competitive on small sensor, EEG/EMG and some text tasks <span class="tag p">P</span>; random-indexing language geometry <span class="tag p">P</span>; semantic-pointer cognitive models; resonator networks factor composite vectors without brute force <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Limits</span><p>Bundle SNR falls as <span class="mono">√(D/n)</span>; deep binding accumulates noise; no peer-reviewed competitive open-vocabulary LM; Hebbian/ridge readouts do not learn deep features; cleanup over large codebooks is expensive inside a decoding loop <span class="tag p">P</span><span class="tag h">H</span>.</p></div>
+          <div class="cell"><span class="label">GI potential &amp; CPU fit</span><p>Most distinctive contribution is explicit variable binding and interpretable compositional working memory. CPU fit is excellent for XOR/popcount/Hamming; poor for repeated million-entry cleanup unless indexed. Memory footprint is edge-friendly.</p></div>
+          <div class="cell wide"><span class="label">Language route</span><p class="route">Random-indexing embeddings with position permutation and a linear next-token readout; VSA binding layer inside a gradient-trained LM with soft cleanup; resonator factorisation for structured outputs; byte-level VSA as an experiment. <b>Falsifier:</b> at fixed bits and decoder compute, sparse codes do not beat dense codes per bit, or depth-2 binding collapses before useful loads.</p></div>
+        </div>
+      </article>
+
+      <article class="dir">
+        <div class="dir-head"><span class="dir-index">03</span><h3>Attractor networks &amp; dynamical computation</h3></div>
+        <p class="verdict-line"><span class="pill med">Tier 2 · focused probe</span> &nbsp;Right language for working memory and iterative reasoning; weak foundation backbone.</p>
+        <div class="dir-grid">
+          <div class="cell"><span class="label">Mathematical foundation</span><p>State evolves as <span class="mono">dx/dt = f(x,u)</span> toward attractors. Classical Hopfield point attractors; continuous ring/line attractors for working memory; reservoirs fix random recurrent weights and train only a linear readout; liquid time-constant nets and neural ODEs extend continuous-depth dynamics <span class="tag e">E</span><span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Demonstrated</span><p>Pattern completion and denoising; reservoir computing on chaotic time series, speech and small grammar tasks; continuous attractors model cortical working memory; trained RNNs develop low-dimensional dynamics; looped Transformers improve algorithmic generalisation at small scale <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Limits</span><p>Low memory capacity and spurious states; continuous attractors need fine tuning; trained dynamics need BPTT/adjoint; settling multiplies inference cost; ODE solvers are stiff and slow on CPU; no evidence of language-scale capability <span class="tag p">P</span><span class="tag h">H</span>.</p></div>
+          <div class="cell"><span class="label">GI potential &amp; CPU fit</span><p>Best suited to iterative reasoning, working memory and adaptive computation. CPU: small recurrent state is cache-friendly; reservoirs are cheap; ODEs and long energy minimisation are poor; looped shared-weight blocks are practical.</p></div>
+          <div class="cell wide"><span class="label">Language route</span><p class="route">Reservoir plus linear next-token readout (unlikely to scale); modern-Hopfield cleanup layer in an LM; looped/recurrent-depth Transformer with adaptive halting; discrete diffusion/energy-based generation. <b>Falsifier:</b> at equal total FLOPs, iterative settling does not beat extra depth or extra tokens on OOD reasoning, or non-convergence grows with problem size.</p></div>
+        </div>
+      </article>
+
+      <article class="dir">
+        <div class="dir-head"><span class="dir-index">04</span><h3>Sparse &amp; structured weights</h3></div>
+        <p class="verdict-line"><span class="pill">Tier 1 · core</span> &nbsp;The surest CPU lever; orthogonal to the backbone choice.</p>
+        <div class="dir-grid">
+          <div class="cell"><span class="label">Mathematical foundation</span><p>Five distinct objects: sparse activations (top-k MoE routing); unstructured pruning masks; structured/factorised matrices (low-rank, block-sparse, butterfly, Monarch); sparse representations via dictionary learning; sparse attention patterns. Complexity scales with nonzero count or structured factor size, not dense size <span class="tag e">E</span>.</p></div>
+          <div class="cell"><span class="label">Demonstrated</span><p>MoE scales total parameters far beyond active parameters (Switch, DeepSeek-V3 671B total / 37B active) <span class="tag p">P</span>; Monarch/butterfly competitive on vision and some language tasks <span class="tag p">P</span>; one-shot pruning removes ~50% of LLM weights with modest loss <span class="tag p">P</span>; BitNet b1.58 shows ternary dense weights viable at small-to-medium scale <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Limits</span><p>Unstructured sparsity usually loses on CPU (branching, cache lines, no SIMD); sparse-from-scratch training is hard; MoE pays memory and routing costs; very restrictive structures underfit; sparse autoencoder features are descriptive, not yet proven causal <span class="tag h">H</span><span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">GI potential &amp; CPU fit</span><p>Does not change representability; changes the cost of representing long-tailed knowledge — exactly what a foundation programme needs. CPU: low-bit dense, block-sparse, structured factors and a few large experts are good; hundreds of small experts and unordered sparsity are poor.</p></div>
+          <div class="cell wide"><span class="label">Language route</span><p class="route">MoE FFNs; product-key memory FFNs; Monarch/low-rank projections in hybrid backbones; ternary/int4 QAT; local-plus-global sparse attention. <b>Falsifier:</b> at matched active bytes and measured CPU latency, dense int8 dominates every sparse/structured variant at three sizes and two data regimes, routing overhead included.</p></div>
+        </div>
+      </article>
+
+      <article class="dir">
+        <div class="dir-head"><span class="dir-index">05</span><h3>Lookup-based computation</h3></div>
+        <p class="verdict-line"><span class="pill">Tier 1 as module</span> &nbsp;Essential for editable knowledge and fast adaptation; cannot compose alone.</p>
+        <div class="dir-grid">
+          <div class="cell"><span class="label">Mathematical foundation</span><p>Represent a function extensionally as key–value pairs and evaluate by retrieval: exact hash, nearest neighbour with temperature, top-k with product keys, hashed n-grams. A lookup can represent any finite function with zero computation but needs memory proportional to distinctions and does not generalise to unseen addresses. A Transformer FFN is interpretable as a key–value memory <span class="tag e">E</span><span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Demonstrated</span><p>kNN-LM improves perplexity and domain adaptation without training; RETRO at multi-billion scale; Memorizing Transformers for long documents; product-key layers trained end-to-end; fastText as a strong hashed baseline; RAG as a standard grounding pattern <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Limits</span><p>No composition: a lookup returns what was stored. Retrieval quality is a ceiling; wrong context is worse than none. Storage, freshness, stale contradictions, privacy and verbatim leakage. Per-token index latency is fatal on CPU; most evidence compares chunks, not tokens <span class="tag p">P</span><span class="tag h">H</span>.</p></div>
+          <div class="cell"><span class="label">GI potential &amp; CPU fit</span><p>Supplies fast, editable long-tail knowledge and episodic memory; not abstraction. CPU fit is high for small exact/hashed tables and compact product keys; medium for HNSW/FAISS indexes; low for per-token disk-backed retrieval.</p></div>
+          <div class="cell wide"><span class="label">Language route</span><p class="route">Interpolate a compact LM with kNN next-token distributions; retrieval-conditioned pretraining; product-key lookup FFNs inside the network; learned scratchpad read/write for agents; hashed n-grams for spelling and rare tokens. <b>Falsifier:</b> retrieval gains vanish on entity/template-disjoint OOD and multi-hop splits at matched latency and bytes, or a dense model given equal extra bytes matches it.</p></div>
+        </div>
+      </article>
+
+      <article class="dir">
+        <div class="dir-head"><span class="dir-index">06</span><h3>Alternative learning beyond backprop</h3></div>
+        <p class="verdict-line"><span class="pill med">Tier 2 · one scaling probe</span> &nbsp;Backprop remains the default; local rules are promising for memory and adaptation, not for replacing global credit assignment.</p>
+        <div class="dir-grid">
+          <div class="cell"><span class="label">Mathematical foundation</span><p>Alternatives change error transport, the objective, or gradient use: local Hebbian/BCM/STDP plasticity; predictive coding minimising variational free energy; equilibrium propagation with free vs clamped energy states; feedback alignment with random feedback matrices; forward-forward layer-local goodness; evolution strategies / finite differences; random features and reservoirs with a trained linear readout <span class="tag e">E</span><span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Demonstrated</span><p>Hebbian/BCM explain shallow receptive fields; predictive coding approximates backprop in linear-Gaussian conditions and works on small classification; equilibrium propagation scales to small convnets; feedback alignment failed to scale to ImageNet in a careful 2018 comparison; local-loss ResNets scale further but still use backprop inside layers; forward-forward shines only on MNIST-like tasks <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Limits</span><p>Credit assignment through depth and time is noisy; energy methods pay 10–100× inner-loop cost for gradient accuracy; fixed-point stability under low precision is fragile; almost all evidence is small vision, not language; there is no scaling law comparable to backprop <span class="tag p">P</span><span class="tag h">H</span>.</p></div>
+          <div class="cell"><span class="label">GI potential &amp; CPU fit</span><p>Plausible roles: auxiliary objectives, local memory updates, test-time personalisation, layer-parallel training. Backprop is BLAS-optimised; Hebbian updates are cheap and need no activation graph; PC/EP are likely slower per effective gradient; ES is sample-inefficient at high dimension.</p></div>
+          <div class="cell wide"><span class="label">Language route</span><p class="route">Backprop-trained backbone with Hebbian/delta fast memory; per-layer auxiliary losses for gradient flow; small predictive-coding or forward-forward language probes at matched depth and width. <b>Falsifier:</b> in a depth/width sweep, the loss gap to backprop remains constant or grows, or wall-clock to target loss is always worse on CPU.</p></div>
+        </div>
+      </article>
+
+      <article class="dir">
+        <div class="dir-head"><span class="dir-index">07</span><h3>Hybrid architectures</h3></div>
+        <p class="verdict-line"><span class="pill">Tier 1 · highest priority</span> &nbsp;The most credible near-term non-Transformer-dominant backbone family.</p>
+        <div class="dir-grid">
+          <div class="cell"><span class="label">Mathematical foundation</span><p>Compose primitives with different cost profiles: interleave content-based attention with selective SSM/linear-recurrent layers; attach memory modules (fast weights, product keys, retrieval) to a parametric backbone; combine backprop with local/test-time updates; pair a learned model with a symbolic verifier. The allocation problem is how to split a fixed state/compute budget between lossy compression and exact content addressing <span class="tag h">H</span>.</p></div>
+          <div class="cell"><span class="label">Demonstrated</span><p>Jamba (52B total / 12B active, Transformer + Mamba + MoE); Griffin/Hawk at 7B; Samba (sliding window + Mamba); Zamba and Hymba at smaller scale; Based (linear + sliding-window attention). At 8B, Waleffe et al. find pure Mamba variants lag Transformer++ on copying/in-context learning, while Mamba-2 + attention + MLP matches or exceeds it <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Limits</span><p>Two kernels and two state formats; unknown optimal attention fraction; if attention is kept for recall, memory savings are limited; long-context claims often rely on synthetic retrieval; neural-symbolic hybrids only work where a verifier exists; scaling laws beyond ~14B are not public <span class="tag p">P</span><span class="tag h">H</span>.</p></div>
+          <div class="cell"><span class="label">GI potential &amp; CPU fit</span><p>Preserves exact recall while attacking quadratic attention and KV growth — the best current route to a general backbone. CPU fit is good: O(1) state per recurrent layer, few attention layers, bounded KV; key metric is state + active-weight bytes per token and cache locality.</p></div>
+          <div class="cell wide"><span class="label">Language route</span><p class="route">Interleaved attention + SSM/linear-recurrence pretraining with parallel scan; attention + product-key/MoE memory; parametric backbone + retrieval; delta-rule fast-weight layers; symbolic verifier only for arithmetic, code or logic subtasks. <b>Falsifier:</b> across ≥3 sizes, the optimal attention fraction trends to 100% and the hybrid–Transformer loss gap grows with scale.</p></div>
+        </div>
+      </article>
+
+      <article class="dir">
+        <div class="dir-head"><span class="dir-index">08</span><h3>Existing non-Transformer foundation research</h3></div>
+        <p class="verdict-line"><span class="pill med">Landscape</span> &nbsp;No pure non-attention architecture has matched frontier Transformer LLMs broadly; hybrids lead the credible alternatives.</p>
+        <div class="dir-grid">
+          <div class="cell"><span class="label">Mathematical foundation</span><p>Four main families: linear state-space models (S4, H3, Mamba, Mamba-2); linear attention and fast-weight/gated recurrences (RetNet, RWKV, DeltaNet, GLA, xLSTM); convolutional/Fourier mixers (Hyena, FNet); token-mixing MLPs (gMLP, MLP-Mixer). Each replaces softmax attention with a cheaper mixing operator <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Demonstrated</span><p>S4 on Long Range Arena; Mamba competitive perplexity at small-to-medium scale with fast long-context decode; RWKV trained to ~14B; RetNet throughput; xLSTM competitive at small scale; Hyena strong long-sequence results; FNet competitive at BERT scale; MLP-Mixer strong in vision <span class="tag p">P</span>.</p></div>
+          <div class="cell"><span class="label">Limits</span><p>The consistent gap is recall, copying and in-context learning, not local syntax. Fixed-state SSMs provably cannot copy arbitrary long sequences (Jelassi et al. 2024). Kernel maturity outside GPUs is limited. Benchmark results are often at ≤10B and selected tasks. Pure MLP/convolutional models have weaker input-dependent routing <span class="tag p">P</span><span class="tag e">E</span>.</p></div>
+          <div class="cell"><span class="label">GI potential &amp; CPU fit</span><p>SSMs and linear recurrences have the best CPU decode economics: O(1) state per layer and O(1) work per token. Training uses parallel scans, less mature in C11 than GEMM. Fixed state imposes a recall ceiling; hybridise.</p></div>
+          <div class="cell wide"><span class="label">Language route</span><p class="route">Pretrain with next-token prediction; selective scan or chunked linear attention; add a few attention or fast-weight recall layers; distil from a Transformer teacher to bootstrap small CPU models. <b>Falsifier:</b> a pure SSM/linear model matches Transformers at ≥3 scales on both loss and exact recall at equal bytes and wall-clock.</p></div>
+        </div>
+      </article>
+    </section>
+
+    <section id="matrix">
+      <div class="sec-head"><span class="sec-num">03</span><h2>Comparison matrix</h2></div>
+      <p class="dek">Eighteen candidate families scored for CPU decode, CPU training, evidence strength, general-intelligence potential and programme priority. Priority is analyst judgement, not a measurement.</p>
+      <div class="table-wrap compact">
+        <table>
+          <thead><tr><th class="num">#</th><th>Candidate family</th><th>CPU decode</th><th>CPU train</th><th>Evidence</th><th>GI potential</th><th class="num">Priority</th><th>One-line verdict</th></tr></thead>
+          <tbody>
+            <tr><td class="num">1</td><td class="dirname">Transformer++ <span class="sub">baseline</span></td><td>Med</td><td>Med</td><td>High</td><td>Very high</td><td class="num"><b>5</b>/5</td><td>Incumbent; every candidate must beat it at matched quality, bytes and wall-clock.</td></tr>
+            <tr><td class="num">2</td><td class="dirname">Sparse MoE <span class="sub">top-k experts</span></td><td>Med</td><td>Med</td><td>High</td><td>Very high</td><td class="num"><b>5</b>/5</td><td>Surest way to decouple capacity from active compute; watch CPU routing overhead.</td></tr>
+            <tr><td class="num">3</td><td class="dirname">Product-key memory <span class="sub">learned lookup FFN</span></td><td>Med</td><td>Med</td><td>Med</td><td>High</td><td class="num"><b>4</b>/5</td><td>Promising capacity-per-FLOP layer; needs cache measurements.</td></tr>
+            <tr><td class="num">4</td><td class="dirname">Linear attention / RetNet / RWKV</td><td>High</td><td>Med-High</td><td>Med-High</td><td>High</td><td class="num"><b>4</b>/5</td><td>Cheap decode; recall and interference are the limiting factors.</td></tr>
+            <tr><td class="num">5</td><td class="dirname">Delta-rule fast weights <span class="sub">DeltaNet / Gated DeltaNet</span></td><td>High</td><td>Med-High</td><td>Med</td><td>High</td><td class="num"><b>5</b>/5</td><td>Best bridge from associative-memory theory to CPU recurrence.</td></tr>
+            <tr><td class="num">6</td><td class="dirname">SSM <span class="sub">S4 / Mamba / Mamba-2</span></td><td>High</td><td>Med</td><td>Med-High</td><td>High</td><td class="num"><b>5</b>/5</td><td>Excellent long-context decode; copy/recall gap requires hybridisation.</td></tr>
+            <tr><td class="num">7</td><td class="dirname">Attention + SSM / linear hybrid</td><td>High-Med</td><td>Med</td><td>Med-High</td><td>Very high</td><td class="num"><b>5</b>/5</td><td>Most credible non-Transformer-dominant backbone family.</td></tr>
+            <tr><td class="num">8</td><td class="dirname">Modern Hopfield memory layer</td><td>Med-High</td><td>High</td><td>Med</td><td>High</td><td class="num"><b>4</b>/5</td><td>Strong theory; test as an inner layer, not a whole model.</td></tr>
+            <tr><td class="num">9</td><td class="dirname">kNN-LM / RETRO retrieval</td><td>Low tok / high chunk</td><td>n/a</td><td>Med-High</td><td>High</td><td class="num"><b>4</b>/5</td><td>Strong knowledge/adaptation module; cannot compose alone.</td></tr>
+            <tr><td class="num">10</td><td class="dirname">Dense HDC / VSA</td><td>Med-Low</td><td>High</td><td>Low-Med</td><td>Medium</td><td class="num"><b>2</b>/5</td><td>Binding algebra worth probing; no credible LM path.</td></tr>
+            <tr><td class="num">11</td><td class="dirname">Sparse VSA + resonators</td><td>Med</td><td>Med</td><td>Low</td><td>Medium</td><td class="num"><b>2</b>/5</td><td>Test capacity and depth with strict controls.</td></tr>
+            <tr><td class="num">12</td><td class="dirname">Attractor / reservoir computing</td><td>Med</td><td>Low</td><td>Med</td><td>Medium</td><td class="num"><b>2</b>/5</td><td>Useful equal-FLOP reasoning probe; weak backbone.</td></tr>
+            <tr><td class="num">13</td><td class="dirname">NTM / DNC</td><td>Low</td><td>Low</td><td>Low-Med</td><td>Medium</td><td class="num"><b>1</b>/5</td><td>Historically important; training and scaling problems unsolved.</td></tr>
+            <tr><td class="num">14</td><td class="dirname">Predictive coding / equilibrium prop.</td><td>Low unless small</td><td>Low</td><td>Low-Med</td><td>Medium</td><td class="num"><b>3</b>/5</td><td>One rigorous scaling probe; not the default.</td></tr>
+            <tr><td class="num">15</td><td class="dirname">Local losses / DFA / forward-forward</td><td>High <span class="sub">FF needs passes</span></td><td>Med</td><td>Low-Med</td><td>Low-Med</td><td class="num"><b>2</b>/5</td><td>Auxiliary objectives only unless the scaling gap closes.</td></tr>
+            <tr><td class="num">16</td><td class="dirname">Tsetlin machine / propositional rules</td><td>High</td><td>High</td><td>Med <span class="sub">small tasks</span></td><td>Low-Med</td><td class="num"><b>1</b>/5</td><td>Interpretable learner, not general intelligence.</td></tr>
+            <tr><td class="num">17</td><td class="dirname">Neural-symbolic hybrid</td><td>Low <span class="sub">search</span></td><td>High</td><td>Med <span class="sub">narrow</span></td><td>Medium</td><td class="num"><b>2</b>/5</td><td>Strong where a verifier exists; not a generative backbone.</td></tr>
+            <tr><td class="num">18</td><td class="dirname">Pure n-gram / hashed lookup</td><td>High</td><td>High</td><td>High <span class="sub">baseline</span></td><td>Low</td><td class="num"><b>1</b>/5</td><td>Essential cheap baseline; not a foundation architecture.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">Scores: High = structurally favourable; Medium = workable with careful kernels; Low = likely bottleneck. Full matrix with mechanism, learning rule, memory growth, blockers and evidence is in <b>02_comparison_matrix.csv</b> in the research workspace.</p>
+
+      <div class="warnbox">
+        <p><b>Reading the matrix.</b> The high-evidence, high-CPU-fit, high-potential quadrant is occupied by hybrids and sparse memory layers — not by any pure exotic paradigm. Each pure alternative has one structural liability that is architectural, not a tuning problem: recall (linear attention/SSM), capacity and language learning (HDC), scale and cost (attractors), composition (lookup), or credit assignment (local learning).</p>
+      </div>
+    </section>
+
+    <section id="questions">
+      <div class="sec-head"><span class="sec-num">04</span><h2>Ten unanswered questions</h2></div>
+      <p class="dek">Ordered by how much the answer would change the architecture decision. Full versions with evidence and resolution criteria are in <b>03_unanswered_questions.md</b>.</p>
+      <ol class="qlist">
+        <li><div><h4>What is the minimum state and memory for Transformer-level associative recall in a fixed-compute decoder?</h4><p><b>Known.</b> Transformers can copy arbitrary sequences; fixed-state SSMs cannot. Pure Mamba lags on copying at 8B; delta-rule memory improves additive recall. <b>Open.</b> The bound is worst-case; the empirical state-size/recall curve for real language is unknown. <span class="ans"><b>Resolve with:</b> a phase diagram over state bits, memory slots and attention layers across tasks and scales.</span></p></div></li>
+        <li><div><h4>Which online memory-write rule is optimal under correlated, non-stationary keys?</h4><p><b>Known.</b> Orthogonal keys make additive and delta rules exact; delta reduces interference on correlated keys; RLS is exact least squares; a KV cache is the explicit upper bound. <b>Open.</b> The trade-off among O(d²) state, update compute, forgetting and robustness; whether a cheap low-rank preconditioner captures RLS. <span class="ans"><b>Resolve with:</b> coherence-sweep and distribution-shift ablations at fixed state bytes (E2).</span></p></div></li>
+        <li><div><h4>Can sparse/structured knowledge memory beat dense scaling at matched CPU bytes and latency, not just matched FLOPs?</h4><p><b>Known.</b> MoE and product keys improve quality per active FLOP; low-bit and block-sparse kernels are CPU-friendly; unordered sparsity is not. <b>Open.</b> The full CPU Pareto frontier across dense int8/int4, block-sparse, small-expert MoE, product keys and RAM lookup has never been mapped in one harness. <span class="ans"><b>Resolve with:</b> C11 roofline (E0) plus small-LM curves at matched active bytes and wall-clock (E4).</span></p></div></li>
+        <li><div><h4>Does the optimal attention fraction in a hybrid shrink, stay constant, or grow with scale?</h4><p><b>Known.</b> Hybrids at ≤~14B are competitive with a minority of attention layers; at 8B, Mamba-2 + attention + MLP matches Transformer++ while pure Mamba lags. <b>Open.</b> No fitted scaling law for attention fraction; confounders of data, tokens and kernels. <span class="ans"><b>Resolve with:</b> a pre-registered sweep over 0, 8, 17, 33 and 100% attention at four sizes, fitting loss-vs-compute and recall-vs-scale.</span></p></div></li>
+        <li><div><h4>Can a local or energy-based learning rule match backpropagation's scaling exponent on sequence tasks?</h4><p><b>Known.</b> Predictive coding approximates backprop at equilibrium; equilibrium propagation approaches it with small steps; feedback alignment and forward-forward lag on deep vision. <b>Open.</b> Whether the gap is constant, a worse exponent, or an artefact of backprop-shaped architectures; wall-clock trade-offs on CPU. <span class="ans"><b>Resolve with:</b> depth/width scaling with gradient alignment and equal-target-loss timing (E7).</span></p></div></li>
+        <li><div><h4>Is there a compositional binding operator with both high capacity and trainable decoding?</h4><p><b>Known.</b> VSA/HRR binds roles and fillers at small scale; sparse codes and resonators help factoring; deep binding accumulates noise; no competitive LM exists. <b>Open.</b> Whether sparse codes improve capacity per bit, and whether gradient-trained fillers remain VSA-decodable. <span class="ans"><b>Resolve with:</b> bit-matched capacity and variable-binding OOD tests (E5).</span></p></div></li>
+        <li><div><h4>Can lookup/retrieval memory support composition and reasoning, not only recall?</h4><p><b>Known.</b> kNN-LM, RETRO and RAG improve factuality and domain shift; one-shot retrieval does not solve multi-hop composition. <b>Open.</b> How to learn when and how often to retrieve; per-token CPU latency; updating or deleting memories without retraining. <span class="ans"><b>Resolve with:</b> a multi-hop OOD benchmark with a learned retrieval policy and latency controls (E3).</span></p></div></li>
+        <li><div><h4>Are iterative attractor dynamics needed for reasoning, and can they be trained stably at scale?</h4><p><b>Known.</b> Looped Transformers improve algorithmic generalisation at small scale; trained RNNs develop attractor-like dynamics; modern Hopfield equals attention. <b>Open.</b> Whether settling beats extra depth or extra tokens at equal FLOPs; stability and convergence under low precision. <span class="ans"><b>Resolve with:</b> equal-FLOP comparisons on parity, reachability, arithmetic and constraint tasks with convergence diagnostics (E6).</span></p></div></li>
+        <li><div><h4>What tokenization and representation best fit a CPU-first foundation model?</h4><p><b>Known.</b> Subword tokenizers are standard; byte-level models avoid big embeddings but lengthen sequences; at small widths embeddings and LM heads dominate active bytes. <b>Open.</b> Optimal vocabulary size at fixed width; whether byte-level plus hierarchical state closes the gap; whether hash or VSA embeddings can replace dense tables. <span class="ans"><b>Resolve with:</b> vocabulary sweep at fixed parameter count and training bytes, measuring loss, tokens/s, embedding bytes and long-range tasks.</span></p></div></li>
+        <li><div><h4>What evaluation battery can reliably falsify an architecture at 1–10M parameters before scaling it?</h4><p><b>Known.</b> Synthetic diagnostics reveal mechanisms; small natural-language corpora reveal whether mechanisms compose; scaling fits across ≥3 sizes beat single-point wins. <b>Open.</b> Which small-scale metrics predict 100× scale; what margin over a tuned baseline justifies a larger run; how to detect contamination. <span class="ans"><b>Resolve with:</b> running the battery on 6–10 architectures and correlating rankings with later larger-scale outcomes (Q10).</span></p></div></li>
+      </ol>
+    </section>
+
+    <section id="hypotheses">
+      <div class="sec-head"><span class="sec-num">05</span><h2>Five promising mathematical hypotheses</h2></div>
+      <p class="dek">Each is stated to be falsified, not defended. H1–H3 concern architecture and memory; H4 concerns representation; H5 concerns learning.</p>
+
+      <div class="hyp">
+        <div class="hyp-top"><span class="hyp-id">H1</span><h4>State–Recall Complementarity</h4><span class="status">H · extends an established bound</span></div>
+        <p>A causal decoder with an <span class="mono">m</span>-bit fixed state cannot exactly recall an arbitrary <span class="mono">N</span>-symbol sequence once <span class="mono">N log₂|V| &gt; m</span>. Recall accuracy therefore turns on <b>state bits</b>, not parameter count. Adding <span class="mono">M</span> addressable memory slots removes the state bottleneck at O(1) per-token state, so a hybrid's recall capacity scales with <span class="mono">M</span> while compute stays bounded.</p>
+        <div class="formula">Copy task lower bound:   2^m ≥ |V|^(N−1)  ⇒  m ≥ (N−1) log₂|V|
+KV cache: Θ(N·d) bits stored     SSM / linear recurrence: O(d²) or O(d·N_head) fixed
+Hybrid: fixed m + M addressable slots; recall capacity governed by M and addressing quality</div>
+        <div class="hyp-cols">
+          <div><span class="label">Prediction</span><p>Fixed-state models show a sharp recall drop when N·log₂|V| exceeds a constant times m; a hybrid with fixed m and growing M improves recall as a power law in M, not in parameter count; the gap grows with N.</p></div>
+          <div><span class="label">Falsifier</span><p>Fixed-state models match memory hybrids on exact recall across the tested range and long context, or external memory gives no gain at matched state bytes and decode FLOPs.</p></div>
+        </div>
+      </div>
+
+      <div class="hyp">
+        <div class="hyp-top"><span class="hyp-id">H2</span><h4>Delta-Rule Interference</h4><span class="status">H · builds on DeltaNet</span></div>
+        <p>For online associative memory with correlated unit-norm keys, the error-correcting delta rule achieves a better capacity–interference frontier than additive Hebbian storage, and the advantage grows with key coherence <span class="mono">μ = max_{i≠j}|kᵢᵀkⱼ|</span>. A low-rank preconditioner may capture most of the remaining RLS gap at O(d·r) state instead of O(d²).</p>
+        <div class="formula">Delta:  W_t = W_{t−1} + η (v_t − W_{t−1}k_t) k_tᵀ / (ε + ‖k_t‖²)
+Additive error on key k_j:  Σ_{i≠j} v_i (k_iᵀ k_j)   → grows with coherence and load
+Predicted order at fixed d, N:   RLS  ≼  delta  ≼  additive linear attention</div>
+        <div class="hyp-cols">
+          <div><span class="label">Prediction</span><p>Across coherence μ ∈ [0, 0.9] at fixed d, N and per-token FLOPs, recall error orders RLS ≤ delta ≤ additive, with gaps increasing in μ and N/d; lower copy/induction perplexity and better retention under overwrites.</p></div>
+          <div><span class="label">Falsifier</span><p>Delta shows no recall advantage over additive memory on synthetic or language tasks at matched compute; or the RLS advantage cannot be approximated cheaply enough to matter.</p></div>
+        </div>
+      </div>
+
+      <div class="hyp">
+        <div class="hyp-top"><span class="hyp-id">H3</span><h4>Compute–Knowledge Factorisation</h4><span class="status">H/S · scaling economics</span></div>
+        <p>Language has separable demands: computation (composition, syntax, reasoning) and knowledge capacity (long-tail facts). A dense model ties them: every token touches every parameter. A factorised model with active compute <span class="mono">C</span> and addressable knowledge memory <span class="mono">K</span> can push <span class="mono">K/C ≫ 1</span>. On a bandwidth-bound CPU, the optimum at fixed RAM, latency and quality has a larger memory-to-compute ratio than a dense model.</p>
+        <div class="formula">Fit:   L(C, K) = A·C^(−α) + B·K^(−β) + L∞ + λ·E[bytes streamed per token]
+Dense:  C = α·K (all weights active)        Factorised:  C = g(K) ≪ K,  e.g. C ∝ √K or C ∝ k
+Relative gain predicted largest on rare-fact / entity-heavy tasks, smallest on algorithmic tasks</div>
+        <div class="hyp-cols">
+          <div><span class="label">Prediction</span><p>At matched CPU decode latency and RAM, a sparse model with 4–16× more stored parameters but similar active bytes beats a dense model after sufficient training; gain grows with scale until router error or random access dominates.</p></div>
+          <div><span class="label">Falsifier</span><p>At matched active bytes and measured latency, sparse models lose to dense low-bit models across ≥3 sizes and two data regimes; gains are uniform across token types rather than concentrated in long-tail knowledge.</p></div>
+        </div>
+      </div>
+
+      <div class="hyp">
+        <div class="hyp-top"><span class="hyp-id">H4</span><h4>Sparse-VSA Capacity</h4><span class="status">H/S · speculative</span></div>
+        <p>Sparse high-dimensional codes with activity <span class="mono">k = pD</span> offer a better bundle-capacity-per-bit than dense ±1 codes when decoding by thresholded inner product, for an activity window around <span class="mono">k ≈ √D</span> to <span class="mono">D/log D</span>. Binding via XOR/intersection preserves sparsity well enough that depth-2 role–filler structures remain decodable where dense codes are noise-dominated.</p>
+        <div class="formula">Dense bundle SNR:  mean D, noise √(n·D)  ⇒  margin √(D/n)
+Sparse supports:  C(D,k) ≈ exp(D·H(p));  pairwise overlap probability ≈ k²/D ≈ p²·D
+Prediction: interior optimum p*(D) minimising bits per stored binding at 99% reliability, beating dense ±1 at same D and decoder</div>
+        <div class="hyp-cols">
+          <div><span class="label">Prediction</span><p>Capacity sweep over D ∈ {2¹², 2¹⁴, 2¹⁶} and p ∈ {0.01, 0.05, 0.1, 0.2, 0.5} shows a sparse operating window that beats dense codes per bit for depth-2 binding and yields an OOD binding advantage in a hybrid LM.</p></div>
+          <div><span class="label">Falsifier</span><p>Dense codes match or beat sparse codes per bit at every activity and depth with equal decoder compute; depth-2 binding collapses before useful loads; any VSA advantage vanishes once the encoder is gradient-trained.</p></div>
+        </div>
+      </div>
+
+      <div class="hyp">
+        <div class="hyp-top"><span class="hyp-id">H5</span><h4>Local-Learning Scaling Gap</h4><span class="status">H · one probe, hard kill</span></div>
+        <p>For contractive energy-based / predictive-coding networks, the relative gradient error of local updates decays with inference steps <span class="mono">T</span>: <span class="mono">‖Δθ_local − Δθ_BP‖ / ‖Δθ_BP‖ ≤ C·ρ^T</span>. If each step costs less memory movement than backprop (no stored activation graph, layer-parallel updates), there is a memory-bound CPU regime where local learning reaches equal loss at lower wall-clock despite higher FLOPs. It does not claim parity at all scales.</p>
+        <div class="formula">Backprop:  1 forward + 1 backward, stored activations (memory traffic M_BP)
+Local PC:   T settling passes, no activation graph (memory traffic T · M_PC)
+Win condition:  T · M_PC &lt; M_BP  at equal loss      Falsifier:  T required grows with depth/width</div>
+        <div class="hyp-cols">
+          <div><span class="label">Prediction</span><p>Gradient cosine to backprop rises monotonically with T and approaches 1 for contractive nets; peak memory is lower; at matched loss on small CPU tasks PC can be faster for memory-bound widths, slower for compute-bound widths.</p></div>
+          <div><span class="label">Falsifier</span><p>In a depth (2–16) and width scaling sweep on token prediction, the loss gap to backprop is constant or grows, or wall-clock at equal loss is always worse on CPU.</p></div>
+        </div>
+      </div>
+
+      <p class="small"><b>Recommended order:</b> H1 → H2 → H3 → H5 → H4. The first three determine the backbone and memory layers. H5 has a high chance of a clean negative result. H4 is the most speculative and least connected to language evidence. Full statements, derivations and cheapest tests: <b>04_mathematical_hypotheses.md</b>.</p>
+    </section>
+
+    <section id="experiments">
+      <div class="sec-head"><span class="sec-num">06</span><h2>Proposed minimal experiments</h2></div>
+      <p class="dek">A falsification-first programme that fits on one CPU workstation before any foundation-scale commitment. Proposals only — none have been run for this report.</p>
+
+      <h3>Shared protocol</h3>
+      <ul>
+        <li><b>Four matched budgets:</b> parameters, training tokens, total model bytes, measured CPU wall-clock. A win at only one budget is not a win.</li>
+        <li><b>Strong baselines:</b> tuned Transformer++ (RoPE, RMSNorm, SwiGLU, GQA), dense low-bit, n-gram/retrieval and random/untrained controls. No strawman.</li>
+        <li><b>Three seeds minimum;</b> pre-register hypothesis, primary metric and kill criterion; log negative results; at least three sizes for any scaling claim.</li>
+        <li><b>Two test families:</b> synthetic diagnostics for mechanism and a small natural-language corpus for composition. Synthetic-only wins are not language evidence.</li>
+        <li><b>Two-stage engineering:</b> prototype training in PyTorch/NumPy for speed; reproduce every latency, memory and tokens/s claim in C11 on the target CPU.</li>
+        <li><b>Envelope:</b> one x86-64 CPU, 8 cores, AVX2, 32–64 GB RAM. Models 0.5–20M parameters, sequences 128–512, corpora 10–500M tokens. If a run exceeds 48 hours, shrink the model and keep the scaling grid.</li>
+      </ul>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Experiment</th><th>Tests</th><th>What is measured</th><th>Kill criterion / effort</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">E0</td><td class="dirname">CPU roofline and kernel harness</td><td>—</td><td>Dense int8/int4 GEMM, block-sparse, structured, product-key lookup, bit-packed Hamming search, KV attention, selective scan. Tokens/s, GB/s, RSS, bytes/token, cache behaviour at layer widths 512–4096.</td><td>No kill; drop any primitive &gt;3× slower than dense int8 at equal quality-relevant capacity. <b>1–2 weeks.</b></td></tr>
+            <tr><td class="mono">E1</td><td class="dirname">Associative recall phase diagram</td><td>H1</td><td>Key–value recall, copy with delay, induction, multi-query recall. Vary N = 8–512, state width 64–512, memory slots 10²–10⁵, attention layers. Exact-match accuracy, state bytes, decode latency.</td><td>Kill H1 if fixed-state models show no threshold and match memory hybrids at large N/context. <b>2–3 weeks.</b></td></tr>
+            <tr><td class="mono">E2</td><td class="dirname">Write rules under correlated keys</td><td>H2</td><td>Store, overwrite, non-stationary stream, deletion. d = 64–256, N = 32–1024, coherence μ swept. Compare additive, delta, RLS, gated delta, low-rank preconditioned delta, gradient-trained fast weights, KV cache bound.</td><td>Kill H2 if delta gives no gain across coherence at matched compute, or RLS gap is too large for a cheap preconditioner. <b>1–2 weeks.</b></td></tr>
+            <tr><td class="mono">E3</td><td class="dirname">Retrieval: memorisation vs composition</td><td>Q7</td><td>Random vs entity-disjoint and template-disjoint splits; synthetic two-hop facts where both facts are stored but never combined. kNN-LM at 10⁵–10⁷ entries, small retrieval-conditioned model, product-key layer, dense equal-byte baseline. Perplexity, exact match, recall@k, CPU latency, copying rate.</td><td>Kill "lookup as reasoning" if gains vanish on OOD/multi-hop at matched latency. <b>2 weeks.</b></td></tr>
+            <tr><td class="mono">E4</td><td class="dirname">Tiny-LM scaling: backbone and memory</td><td>H3, Q3, Q4, Q9</td><td>Transformer++, attention fractions 0/8/17/33/100%, delta-rule hybrid, hybrid + product-key or MoE memory, hybrid + int8/int4 QAT, byte-level variant. Sizes 1M, 4M, 16M; TinyStories + synthetic grammar; held-out generation scorecard; rare-fact probes; tokens/s and bytes/token.</td><td>Kill hybrid thesis if pure recurrent matches at ≥2 sizes on loss and recall; kill H3 if sparse loses to dense low-bit at matched bytes/latency at every size. <b>4–6 weeks.</b></td></tr>
+            <tr><td class="mono">E5</td><td class="dirname">VSA binding capacity and systematic generalisation</td><td>H4</td><td>Part A (no training): dense ±1, sparse binary, HRR; D = 4k/16k; p = 1–20%; bundle load, depth-2 binding, codebook cleanup; bits per stored binding at 99% reliability. Part B: role-swap, relational composition, Dyck-2, unseen fillers; MLP, Transformer, Transformer + VSA layer, product-key baseline. ID and OOD accuracy.</td><td>Kill H4 if dense matches sparse per bit at every load/depth, or VSA gives no OOD advantage over an equal-size learned memory. <b>2–3 weeks.</b></td></tr>
+            <tr><td class="mono">E6</td><td class="dirname">Iterative/dynamical computation at equal FLOPs</td><td>Q8</td><td>Parity, graph reachability, Sudoku-like CSP, arithmetic with carries, Dyck. Feedforward depth L vs looped shared block at equal total FLOPs vs energy/Hopfield refinement module vs extra chain-of-thought tokens. Accuracy vs T, 2× OOD length, convergence rate, int8 stability.</td><td>Kill dynamical hypothesis if it does not beat feedforward depth or extra tokens at equal FLOPs, or non-convergence grows with problem size. <b>2–3 weeks.</b></td></tr>
+            <tr><td class="mono">E7</td><td class="dirname">Local-learning scaling test</td><td>H5</td><td>Small MLP and 4-layer causal sequence model; predictive coding with T = 1–32 settling steps vs backprop; depth 2–16, width 64–512. Loss vs params, loss vs wall-clock to target, peak memory, gradient cosine, divergence rate.</td><td>Kill H5 if gap stays constant or grows with depth, or wall-clock is always worse at equal loss. <b>3–4 weeks.</b></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">Full protocols, data hygiene rules, optional follow-ups (tokenizer sweep, long-context stress, continual adaptation) are in <b>05_minimal_experiments.md</b>.</p>
+
+      <h3>Decision gates</h3>
+      <div class="gate-list">
+        <div class="gate"><span class="g">G0 · after E0</span><h4>CPU-viable primitives</h4><p><b>Go if</b> at least one sparse/structured primitive is within ~1.5× of dense int8 per useful unit at target layer sizes. <b>Pivot if</b> all are &gt;3× slower.</p></div>
+        <div class="gate"><span class="g">G1 · after E1–E2</span><h4>Memory is necessary and writable</h4><p><b>Go if</b> recall scales with external memory as predicted and delta beats additive at meaningful coherence. <b>Pivot if</b> fixed state matches hybrids or write-rule gains are negligible.</p></div>
+        <div class="gate"><span class="g">G2 · after E4 first sizes</span><h4>A family beats the incumbent</h4><p><b>Go if</b> a hybrid or sparse-memory model beats dense Transformer++ at matched bytes and wall-clock at ≥2 sizes. <b>Reframe if</b> dense wins everywhere: pivot to efficiency and systems, not replacement.</p></div>
+        <div class="gate"><span class="g">G3 · after E5–E7</span><h4>Speculative modules earn a place</h4><p><b>Keep</b> any module (VSA binding, iterative compute, local learning) showing a scaling-compatible gain. <b>Drop</b> all that fail their kill criteria.</p></div>
+      </div>
+      <div class="note"><p><b>What justifies a larger GPU run:</b> passing G2 with a clear margin and a plausible scaling fit, plus a C11 prototype that reproduces the CPU latency advantage. Until then, CPU-only experiments can falsify most directions.</p></div>
+    </section>
+
+    <section id="failures">
+      <div class="sec-head"><span class="sec-num">07</span><h2>Potential architectural failure modes</h2></div>
+      <p class="dek">Thirty ways the programme can be wrong, grouped by layer. The purpose is to make failure cheap and detectable. Full descriptions are in <b>06_failure_modes.md</b>.</p>
+      <div class="table-wrap compact">
+        <table>
+          <thead><tr><th>ID</th><th>Failure mode</th><th>Mechanism in one line</th><th>Early warning</th><th>Test or mitigation</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">F1</td><td class="dirname">Category error</td><td>A component (memory, VSA, lookup) is called a foundation model.</td><td>Synthetic-only evidence; no full-system LM loss or generation.</td><td>Full-system language evaluation; name capability gained and sacrificed.</td></tr>
+            <tr><td class="mono">F2</td><td class="dirname">Architecture by negation</td><td>"No attention" or "no backprop" becomes the goal.</td><td>Success defined by purity; untuned baselines.</td><td>Pareto target against tuned Transformer++ and MoE; allow attention/backprop where they win.</td></tr>
+            <tr><td class="mono">F3</td><td class="dirname">Rules mistaken for intelligence</td><td>Manual rule layer grows without bound; only known cases work.</td><td>Accuracy reported on covered templates; failures are "missing rule".</td><td>OOD open-ended evaluation; count authoring cost; require learned or verified symbolic parts.</td></tr>
+            <tr><td class="mono">F4</td><td class="dirname">Biology as evidence</td><td>Plausibility is offered instead of compute or capability.</td><td>Neuroscience citations; MNIST/CIFAR only; no wall-clock.</td><td>Compute/quality comparison on a language task.</td></tr>
+            <tr><td class="mono">F5</td><td class="dirname">Associative interference</td><td>Correlated keys cause cross-talk; retrieval returns mixtures.</td><td>Accuracy falls with load; facts blend; small key shifts hurt.</td><td>Delta/RLS writes, sparsity, deletion, coherence sweeps (E2).</td></tr>
+            <tr><td class="mono">F6</td><td class="dirname">Fixed-state bottleneck</td><td>State cannot hold arbitrary long context.</td><td>Length gap at ~2× training length; copying collapse; needle-in-haystack fails.</td><td>Hybridise with attention or memory (H1); report state bytes; test far beyond training.</td></tr>
+            <tr><td class="mono">F7</td><td class="dirname">VSA binding noise</td><td>Each binding multiplies noise; deep structures undecodable.</td><td>Fast decay from depth 2 to 3; cleanup sensitive to codebook size.</td><td>Limit depth; resonator factorisation; test depth-2 capacity first (E5).</td></tr>
+            <tr><td class="mono">F8</td><td class="dirname">Attractor non-convergence</td><td>Mixtures, limit cycles, or stiffness make settling unreliable.</td><td>Non-trivial fraction fails to converge; output depends on step size.</td><td>Damping/temperature, contractive constraints, convergence-aware halting (E6).</td></tr>
+            <tr><td class="mono">F9</td><td class="dirname">Over-structuring</td><td>Restrictive low-rank/lookup layers underfit token interactions.</td><td>Gap to dense grows with scale; one dense layer closes it.</td><td>Sweep structure strength; keep dense capacity where needed.</td></tr>
+            <tr><td class="mono">F10</td><td class="dirname">FLOPs vs bytes confusion</td><td>Memory bytes, cache misses, activations ignored in cost claims.</td><td>Estimated speedups; batch/sequence mismatch; no memory report.</td><td>Four matched budgets; C11 measured latency; roofline first (E0).</td></tr>
+            <tr><td class="mono">F11</td><td class="dirname">Train–inference mismatch</td><td>Parallel training state differs from sequential decode.</td><td>Parallel vs sequential eval differ; long generations drift; cache reuse changes logits.</td><td>Bit-exact parity tests, state round-trips; separate generation evaluation.</td></tr>
+            <tr><td class="mono">F12</td><td class="dirname">Gradient pathology</td><td>Vanishing/exploding gradients; local updates misaligned.</td><td>Loss spikes with depth; gradient cosine near zero; seed instability.</td><td>Normalisation, gating, spectral constraints, length curriculum; hard kill for local learning (E7).</td></tr>
+            <tr><td class="mono">F13</td><td class="dirname">Router collapse</td><td>MoE sends most tokens to few experts; keys get starved.</td><td>Near-zero expert usage; balance loss dominates; router entropy collapses.</td><td>Load-balancing and router z-loss; small number of large experts on CPU.</td></tr>
+            <tr><td class="mono">F14</td><td class="dirname">Low-precision state drift</td><td>Rounding accumulates over thousands of recurrence steps.</td><td>Error grows with length; state norm drifts; quantised parity fails after 1k tokens.</td><td>Higher precision for sensitive state; QAT; renormalisation; long-horizon drift tests.</td></tr>
+            <tr><td class="mono">F15</td><td class="dirname">Catastrophic forgetting</td><td>Continual writes overwrite old knowledge; stores go stale.</td><td>Old-fact recall drops per new block; contradictory answers.</td><td>Deletion/negation, confidence-weighted writes, versioning, rehearsal (E2/E10).</td></tr>
+            <tr><td class="mono">F16</td><td class="dirname">Memory-bandwidth wall</td><td>FLOP-efficient model streams too many bytes or random-accesses DRAM.</td><td>Low achieved bandwidth; cache misses; tokens/s far below roofline; latency spikes at cache boundary.</td><td>Design around bytes/token; quantise; block-sparse; hot state in cache; benchmark in C11.</td></tr>
+            <tr><td class="mono">F17</td><td class="dirname">Embedding dominance</td><td>Embedding and LM head dominate small-model bytes and softmax time.</td><td>Active bytes dominated by embedding/head; tokenizer changes latency more than architecture.</td><td>Tie embeddings; quantise head; sweep vocabulary and byte-level models (E4).</td></tr>
+            <tr><td class="mono">F18</td><td class="dirname">State-management bugs</td><td>Multiple state types (KV, scan, conv, memory) corrupt silently.</td><td>Prefix/suffix mismatch; thread count changes output; checkpoint round-trip fails.</td><td>Unified state API; determinism and round-trip tests; small reference kernels.</td></tr>
+            <tr><td class="mono">F19</td><td class="dirname">Kernel immaturity</td><td>Mathematically cheap primitive falls back to scalar code.</td><td>Profiling shows one primitive dominates; no SIMD path; speedup vanishes at real sizes.</td><td>E0 roofline first; prototype critical kernel before scale-up; dense fallback.</td></tr>
+            <tr><td class="mono">F20</td><td class="dirname">CPU training infeasible</td><td>Pretraining plan on CPUs collapses iteration speed and token budgets.</td><td>Days for tiny models; far below compute-optimal tokens; one seed only.</td><td>Separate CPU runtime research from accelerator pretraining; gates before GPU spend.</td></tr>
+            <tr><td class="mono">F21</td><td class="dirname">Benchmark illusion</td><td>Synthetic task rewards the inductive bias but does not transfer.</td><td>Large synthetic gain, negligible language-loss gain; task-specific tuning.</td><td>Pair every synthetic probe with small natural-language evaluation; validate battery (Q10).</td></tr>
+            <tr><td class="mono">F22</td><td class="dirname">Leakage / memorisation</td><td>Datastore or corpus contains near-duplicates of test items.</td><td>Unusually low perplexity on names/passages; retrieval returns test-adjacent text.</td><td>Deduplicate; entity/template-disjoint splits; report copying rate; retrieval-only baseline.</td></tr>
+            <tr><td class="mono">F23</td><td class="dirname">Weak baselines</td><td>Baseline gets less tuning, worse tokenizer, less data.</td><td>Baseline hyperparameters copied across scales; no LR sweep; no modern components.</td><td>Tune baseline first; equal tuning budget; public reference implementation; median and best runs.</td></tr>
+            <tr><td class="mono">F24</td><td class="dirname">Single-seed overclaiming</td><td>One size, one seed becomes a "scaling law".</td><td>No error bars; small differences called wins; one parameter count.</td><td>≥3 seeds, ≥3 sizes for scaling claims, pre-registered primary metric.</td></tr>
+            <tr><td class="mono">F25</td><td class="dirname">Metric narrowness</td><td>Perplexity improves while recall, calibration or generation degrades.</td><td>Only loss reported; no held-out generations; no long-context or OOD test.</td><td>Scorecard: loss, recall/induction, OOD binding, long context, coherence, calibration, latency, memory.</td></tr>
+            <tr><td class="mono">F26</td><td class="dirname">Premature commitment</td><td>Direction becomes identity before falsification; contrary evidence reinterpreted.</td><td>Architecture named publicly before G2; one direction has all experiments; vague kill criteria.</td><td>Pre-registration, gates, explicit "what would change our mind"; keep two families alive to G2.</td></tr>
+            <tr><td class="mono">F27</td><td class="dirname">Building before knowing</td><td>Months of infrastructure before the core hypothesis is tested.</td><td>Roadmap starts with "build C11 framework"; no falsification experiment first.</td><td>E0 → E1/E2 → E4 order; prototype in smallest harness; build production only after E0.</td></tr>
+            <tr><td class="mono">F28</td><td class="dirname">Copying without advantages</td><td>Transformer engineering borrowed, attention removed, none of the benefit kept.</td><td>Large loss gaps blamed on scale; instability treated as tuning; no parity tests.</td><td>Shared harness discipline; borrow numerical care, test architectural differences cleanly.</td></tr>
+            <tr><td class="mono">F29</td><td class="dirname">Deployment ignored</td><td>Designed for a cluster, retrofitted to CPU.</td><td>Assumes batch ≫ 1, multi-GB indexes, GPU-only kernels; no bytes/token budget.</td><td>Bytes/token and single-stream latency as constraints from the first sketch; early C11 prototype.</td></tr>
+            <tr><td class="mono">F30</td><td class="dirname">Activity without decisions</td><td>Many shallow threads; no completed pre-registered test or gate decision.</td><td>Dozens of open threads; no gate reviews; directions never explicitly killed.</td><td>Three priorities; run gate experiments; write the decision; kill explicitly.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="assessment">
+      <div class="sec-head"><span class="sec-num">08</span><h2>Assessment: where to dig</h2></div>
+      <p class="dek">A portfolio of three deep investigations, three focused probes, and a short list to monitor or defer. This is a prioritisation, not a final architecture selection.</p>
+
+      <div class="thesis">
+        <p>The most rational path is neither a Transformer clone nor an exotic replacement in isolation. Attack the two structural costs that matter on a CPU — growing exact-recall memory and knowledge capacity per active byte — while keeping backpropagation and the Transformer era's engineering discipline.</p>
+        <p class="attrib">Programme thesis · <span class="tag s">S</span></p>
+      </div>
+
+      <div class="tier">
+        <h3>Deep investigation</h3>
+        <ul>
+          <li><b>Hybrid sequence backbones (attention + SSM/linear recurrence/delta-rule fast weights).</b> The only family with both a credible scaling story and public evidence at 7–8B that a hybrid matches a Transformer-class baseline while changing long-context and CPU decode economics. Fund the attention-fraction sweep, state-vs-recall study and C11 decode prototype.</li>
+          <li><b>Sparse and structured weight/knowledge representations.</b> Highest near-term certainty and directly aligned with CPU-first: MoE, product keys, block-sparse/structured matrices and low-bit dense weights. Mostly orthogonal to backbone choice; test at matched bytes and measured latency, not FLOPs.</li>
+          <li><b>Associative-memory theory and write rules.</b> The most fertile source of genuine originality: low-rank preconditioned delta rules, learned salience, sparse cache-local addressing, deletion/negation, capacity under non-stationarity. This is where a new architecture can be more than a recombination.</li>
+        </ul>
+      </div>
+
+      <div class="tier t2">
+        <h3>Focused falsification probes</h3>
+        <ul>
+          <li><b>Retrieval and nonparametric lookup.</b> Essential as editable knowledge and adaptation; not a backbone. Run E3 to see whether it helps composition at acceptable CPU latency.</li>
+          <li><b>Alternative learning mechanisms.</b> One rigorous probe of predictive coding, with a hard kill if the scaling gap grows or wall-clock never wins. Forward-forward, feedback alignment and gradient-free search are lower priority. A clean negative result is valuable.</li>
+          <li><b>HDC/VSA and attractor/dynamical computation.</b> VSA's binding algebra targets variable binding and systematic generalisation; capacity and learning are severe limits. Attractor settling is worth one equal-FLOP reasoning test. Neither is a backbone candidate.</li>
+        </ul>
+      </div>
+
+      <div class="tier t3">
+        <h3>Monitor or defer</h3>
+        <ul>
+          <li><b>NTM/DNC, Tsetlin machines, clause learners, pure n-gram models, neural-symbolic hybrids without a verifier, and pure Hyena/FNet/MLP-mixer variants.</b> Historical or narrow value; no credible route to general-purpose foundation capability. Neural-symbolic hybrids matter only where a formal verifier exists (code, arithmetic, logic).</li>
+        </ul>
+      </div>
+
+      <h3>Where genuine originality is possible</h3>
+      <p>Originality is more achievable at the level of mechanism and composition than at the level of a single new primitive. In rough order of defensibility: (1) memory write and addressing rules; (2) CPU-aware layer topology with a fitted scaling law; (3) factorised knowledge memory with a measured quality-per-byte win; (4) sparse structured representations that train from scratch; (5) a VSA/resonator binding module validated on systematic-generalisation OOD; (6) a self-supervised objective that makes memory writes salient. Less defensible: a small tweak to Mamba, a pure HDC classifier, a manually curated rule engine.</p>
+
+      <h3>Relationship to ASI and Little Fig</h3>
+      <p>ASI is an inference engine, not a model architecture. Its documented support for hybrid state-space/attention models (Gated DeltaNet + grouped-query attention) and prefix-state checkpointing is engineering evidence that a CPU-first hybrid runtime is feasible; it does not validate any architecture's quality. Little Fig is a related memory-efficient computation initiative and may be a useful sandbox for memory-layer or adapter experiments, but it should not constrain the architecture search. Neither was independently benchmarked for this report. The new core model should define a clean tensor/state interface and leave harness, tools and personality outside it.</p>
+
+      <h3>What would change this assessment</h3>
+      <ul>
+        <li>A pure SSM or linear-recurrent model matching Transformers at ≥3 scales on both language loss and exact recall would remove the main argument for attention hybrids.</li>
+        <li>A fixed-state model avoiding the recall cliff through a clever output mechanism would weaken H1 and the external-memory priority.</li>
+        <li>A local learning rule matching backprop's scaling exponent on a language task would move H5 into Tier 1 and reshape the CPU training story.</li>
+        <li>A sparse VSA system producing coherent open-vocabulary text at competitive loss with an OOD binding advantage would move VSA into Tier 1; none exists today.</li>
+        <li>A CPU kernel breakthrough for unordered sparsity or product-key lookup would reorder the sparse and lookup priorities.</li>
+        <li>2026 literature overtaking the 2025 snapshot — new hybrid scaling laws, non-backprop training results, state-space recall fixes — must be incorporated before the plan is finalised.</li>
+      </ul>
+    </section>
+
+    <section id="decision">
+      <div class="sec-head"><span class="sec-num">09</span><h2>Recommended 90-day research plan</h2></div>
+      <p class="dek">Time-boxed, CPU-only, decision-oriented. No model implementation beyond experiment harnesses. No architecture selected at day 90.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Weeks</th><th>Work</th><th>Decision / output</th></tr></thead>
+          <tbody>
+            <tr><td class="num">1–2</td><td>E0 CPU roofline and kernel harness; finalise evaluation harness and data pipeline.</td><td>Gate G0: which primitives are CPU-viable.</td></tr>
+            <tr><td class="num">2–4</td><td>E1 recall phase diagram and E2 write-rule sweep in parallel.</td><td>Gate G1: is addressable memory necessary, and which write rule wins.</td></tr>
+            <tr><td class="num">4–6</td><td>E3 retrieval/OOD probe alongside E4 setup.</td><td>Is external memory a component worth carrying forward.</td></tr>
+            <tr><td class="num">5–9</td><td>E4 tiny-LM scaling: attention fractions, dense vs sparse memory, byte vs subword.</td><td>Gate G2: does any family beat Transformer++ at matched bytes/wall-clock at ≥2 sizes.</td></tr>
+            <tr><td class="num">6–9</td><td>E5 VSA capacity/binding and E7 local-learning scaling, time-boxed.</td><td>Gate G3: keep or kill the speculative modules.</td></tr>
+            <tr><td class="num">9–10</td><td>E6 equal-FLOP iterative module probe.</td><td>Keep or kill dynamical computation.</td></tr>
+            <tr><td class="num">11–12</td><td>Synthesis, pre-registration of the next phase, decision on a GPU confirmation run.</td><td>Shortlist of two component families; still not a final architecture.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note"><p><b>Day-90 deliverables:</b> a C11 roofline table; recall and write-rule curves; at least one small-language scaling plot with three sizes; a clear keep/kill decision for VSA, iterative compute and local learning; a ranked shortlist of two component families. <b>What justifies a GPU phase:</b> passing G2 with a clear margin and a plausible scaling fit, plus a C11 prototype showing the CPU latency advantage is real.</p></div>
+
+      <div class="thesis">
+        <p>No final architecture is selected here. The next decision belongs to data: run E0–E2 first, then E4. Let the scaling curves, the CPU roofline and the falsification results choose the architecture.</p>
+        <p class="attrib">Final judgement</p>
+      </div>
+    </section>
+
+    <section id="references">
+      <div class="sec-head"><span class="sec-num">10</span><h2>Selected references</h2></div>
+      <p class="dek">Primary sources for the claims in this dossier. The full bibliography with venues and identifiers is in <b>references.md</b>; verify details before external publication.</p>
+      <ul class="refs">
+        <li><b>Amit, Gutfreund &amp; Sompolinsky (1985).</b> Storing infinite numbers of patterns in a spin-glass model of neural networks. <i>PRL</i> 55(14).</li>
+        <li><b>Arora et al. (2024).</b> Simple linear attention language models balance the recall-throughput tradeoff. <i>ICML</i>.</li>
+        <li><b>Bartunov et al. (2018).</b> Assessing the scalability of biologically-motivated deep learning algorithms. <i>NeurIPS</i>.</li>
+        <li><b>Baydin et al. (2022).</b> Gradients without backpropagation. arXiv:2202.08587.</li>
+        <li><b>Beck et al. (2024).</b> xLSTM: Extended long short-term memory. arXiv:2405.04517.</li>
+        <li><b>Borgeaud et al. (2022).</b> Improving language models by retrieving from trillions of tokens. <i>ICML</i>.</li>
+        <li><b>Bricken &amp; Pehlevan (2021).</b> Attention approximates sparse distributed memory. <i>NeurIPS</i>.</li>
+        <li><b>Brown et al. (2020).</b> Language models are few-shot learners. <i>NeurIPS</i>.</li>
+        <li><b>Dao &amp; Gu (2024).</b> Transformers are SSMs: structured state space duality. <i>ICML</i>.</li>
+        <li><b>Dao et al. (2022).</b> Monarch: expressive structured matrices for efficient and accurate training. <i>ICML</i>.</li>
+        <li><b>DeepSeek-AI (2024).</b> DeepSeek-V3 technical report. arXiv:2412.19437.</li>
+        <li><b>De et al. (2024).</b> Griffin: mixing gated linear recurrences with local attention. arXiv:2402.19427.</li>
+        <li><b>Eldan &amp; Li (2023).</b> TinyStories: how small can language models be and still speak coherent English? arXiv:2305.07759.</li>
+        <li><b>Feldman (2020).</b> Does learning require memorization? A short tale about a long tail. <i>STOC</i>.</li>
+        <li><b>Frady et al. (2020).</b> Resonator networks, 1: factoring high-dimensional distributed representations. <i>Neural Computation</i> 32(12).</li>
+        <li><b>Frantar &amp; Alistarh (2023).</b> SparseGPT: massive language models can be accurately pruned in one-shot. <i>ICML</i>.</li>
+        <li><b>Fu et al. (2023).</b> Hungry Hungry Hippos: towards language modeling with state space models. <i>ICLR</i>.</li>
+        <li><b>Gayler (2003).</b> Vector symbolic architectures answer Jackendoff's questions for cognitive science. <i>ICCS/ASCS</i>.</li>
+        <li><b>Geva et al. (2021).</b> Transformer feed-forward layers are key-value memories. <i>EMNLP</i>.</li>
+        <li><b>Giannou et al. (2023).</b> Looped transformers as programmable computers. <i>ICML</i>.</li>
+        <li><b>Graves et al. (2016).</b> Hybrid computing using a neural network with dynamic external memory. <i>Nature</i> 538.</li>
+        <li><b>Gu, Goel &amp; Ré (2022).</b> Efficiently modeling long sequences with structured state spaces. <i>ICLR</i>.</li>
+        <li><b>Gu &amp; Dao (2023).</b> Mamba: linear-time sequence modeling with selective state spaces. arXiv:2312.00752.</li>
+        <li><b>Hinton (2022).</b> The forward-forward algorithm: some preliminary investigations. arXiv:2212.13345.</li>
+        <li><b>Hoffmann et al. (2022).</b> Training compute-optimal large language models. <i>NeurIPS</i>.</li>
+        <li><b>Hopfield (1982).</b> Neural networks and physical systems with emergent collective computational abilities. <i>PNAS</i> 79(8).</li>
+        <li><b>Jaeger (2001).</b> The "echo state" approach to analysing and training recurrent neural networks. GMD Report 148.</li>
+        <li><b>Jelassi, Brandstetter &amp; Li (2024).</b> Repeat after me: transformers are better than state space models at copying. <i>ICML</i>.</li>
+        <li><b>Kanerva (1988).</b> <i>Sparse Distributed Memory</i>. MIT Press.</li>
+        <li><b>Kanerva (2009).</b> Hyperdimensional computing. <i>Cognitive Computation</i> 1(2).</li>
+        <li><b>Katharopoulos et al. (2020).</b> Transformers are RNNs: fast autoregressive transformers with linear attention. <i>ICML</i>.</li>
+        <li><b>Khandelwal et al. (2020).</b> Generalization through memorization: nearest neighbor language models. <i>ICLR</i>.</li>
+        <li><b>Lample et al. (2019).</b> Large memory layers with product keys. <i>NeurIPS</i>.</li>
+        <li><b>Lee-Thorp et al. (2022).</b> FNet: mixing tokens with Fourier transforms. <i>NAACL</i>.</li>
+        <li><b>Lieber et al. (2024).</b> Jamba: a hybrid Transformer-Mamba language model. arXiv:2403.19887.</li>
+        <li><b>Lillicrap et al. (2016).</b> Random synaptic feedback weights support error backpropagation. <i>Nature Communications</i> 7.</li>
+        <li><b>Ma et al. (2024).</b> The era of 1-bit LLMs: all large language models are in 1.58 bits. arXiv:2402.17764.</li>
+        <li><b>Maass, Natschläger &amp; Markram (2002).</b> Real-time computing without stable states. <i>Neural Computation</i> 14(11).</li>
+        <li><b>Millidge, Seth &amp; Buckley (2022).</b> Predictive coding: a theoretical and experimental review. arXiv:2107.12979.</li>
+        <li><b>Nøkland &amp; Eidnes (2019).</b> Training neural networks with local error signals. <i>ICML</i>.</li>
+        <li><b>Olsson et al. (2022).</b> In-context learning and induction heads. <i>Transformer Circuits Thread</i>.</li>
+        <li><b>Oja (1982).</b> Simplified neuron model as a principal component analyzer. <i>J. Math. Biology</i> 15.</li>
+        <li><b>Peng et al. (2023).</b> RWKV: reinventing RNNs for the Transformer era. <i>Findings of EMNLP</i>.</li>
+        <li><b>Plate (1995).</b> Holographic reduced representations. <i>IEEE Trans. Neural Networks</i> 6(3).</li>
+        <li><b>Poli et al. (2023).</b> Hyena hierarchy: towards larger convolutional language models. <i>ICML</i>.</li>
+        <li><b>Ramsauer et al. (2021).</b> Hopfield networks is all you need. <i>ICLR</i>.</li>
+        <li><b>Rao &amp; Ballard (1999).</b> Predictive coding in the visual cortex. <i>Nature Neuroscience</i> 2(1).</li>
+        <li><b>Scellier &amp; Bengio (2017).</b> Equilibrium propagation. <i>Frontiers in Computational Neuroscience</i> 11:24.</li>
+        <li><b>Schlag, Irie &amp; Schmidhuber (2021).</b> Linear transformers are secretly fast weight programmers. <i>ICML</i>.</li>
+        <li><b>Schlegel, Neubert &amp; Protzel (2022–2023).</b> A survey on hyperdimensional computing aka VSA, Parts I–II. <i>ACM Computing Surveys</i> 55.</li>
+        <li><b>Shazeer et al. (2017).</b> Outrageously large neural networks: the sparsely-gated mixture-of-experts layer. <i>ICLR</i>.</li>
+        <li><b>Sun et al. (2023).</b> Retentive network: a successor to Transformer for large language models. arXiv:2307.08621.</li>
+        <li><b>Tong et al. (2007).</b> Learning grammatical structure with echo state networks. <i>Neural Networks</i> 20(3).</li>
+        <li><b>Trinh et al. (2024).</b> Solving olympiad geometry without human demonstrations. <i>Nature</i> 625.</li>
+        <li><b>Vaswani et al. (2017).</b> Attention is all you need. <i>NeurIPS</i>.</li>
+        <li><b>Waleffe et al. (2024).</b> An empirical study of Mamba-inspired language models. arXiv:2408.14960.</li>
+        <li><b>Whittington &amp; Bogacz (2017).</b> An approximation of backpropagation in a predictive coding network. <i>Neural Computation</i> 29(5).</li>
+        <li><b>Yang et al. (2024a).</b> Parallelizing linear transformers with the delta rule over sequence length. <i>NeurIPS</i>.</li>
+        <li><b>Yang, Kautz &amp; Hatamizadeh (2024b).</b> Gated delta networks: improving Mamba2 with delta rule. arXiv:2412.06464.</li>
+        <li><b>Yun et al. (2020).</b> Are transformers universal approximators of sequence-to-sequence functions? <i>ICLR</i>.</li>
+      </ul>
+      <p class="table-note">Full bibliography: <b>references.md</b> (research workspace). Includes additional sources on memory layers, structured sparsity, reservoir computing, retrieval, sparse autoencoders and evaluation.</p>
+    </section>
+
+    <footer>
+      <span>Harboria Labs · Foundational model research · Research only</span>
+      <span>Deliverables 1–7 · 24 Dec 2026 · No architecture selected</span>
+    </footer>
+
+  </main>
+</div>
+
+<script>
+(function(){
+  var root = document.documentElement;
+  var btn = document.getElementById('themeBtn');
+  var modes = ['auto','light','dark'];
+  var mode = 'auto';
+  try { mode = localStorage.getItem('harboria-theme') || 'auto'; } catch (e) {}
+  if (modes.indexOf(mode) === -1) mode = 'auto';
+  function apply(){
+    if (mode === 'auto') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', mode);
+    if (btn) btn.textContent = 'Theme: ' + mode;
+  }
+  apply();
+  if (btn) btn.addEventListener('click', function(){
+    mode = modes[(modes.indexOf(mode) + 1) % 3];
+    try { localStorage.setItem('harboria-theme', mode); } catch (e) {}
+    apply();
+  });
+  var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+  var map = {};
+  links.forEach(function(a){ map[a.getAttribute('href').slice(1)] = a; });
+  if ('IntersectionObserver' in window) {
+    var obs = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (en.isIntersecting) {
+          links.forEach(function(a){ a.classList.remove('active'); });
+          var a = map[en.target.id];
+          if (a) a.classList.add('active');
+        }
+      });
+    }, { rootMargin: '-8% 0px -82% 0px', threshold: 0 });
+    Object.keys(map).forEach(function(id){
+      var el = document.getElementById(id);
+      if (el) obs.observe(el);
+    });
+  }
+})();
+</script>

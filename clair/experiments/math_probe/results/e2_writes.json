@@ -1,0 +1,18 @@
+{
+  "write_rules": {"d": 128, "N": 256, "reps": 200,
+    "results": [
+      {"coherence_alpha": 0.0, "additive": 0.531, "delta": 0.374, "rls": 0.558, "additive_exact": 0.586, "delta_exact": 0.449, "rls_exact": 0.714},
+      {"coherence_alpha": 0.3, "additive": 0.359, "delta": 0.371, "rls": 0.537, "additive_exact": 0.375, "delta_exact": 0.389, "rls_exact": 0.709},
+      {"coherence_alpha": 0.6, "additive": 0.084, "delta": 0.212, "rls": 0.410, "additive_exact": 0.086, "delta_exact": 0.224, "rls_exact": 0.697},
+      {"coherence_alpha": 0.8, "additive": 0.076, "delta": 0.062, "rls": 0.236, "additive_exact": 0.079, "delta_exact": 0.074, "rls_exact": 0.702}
+    ]
+  },
+  "hopfield_iter_capacity": {"D": 2048, "reps": 50, "results": [
+      {"M": 64, "iters_1": 0.920, "iters_8": 1.000},
+      {"M": 128, "iters_1": 0.100, "iters_8": 0.920},
+      {"M": 256, "iters_1": 0.000, "iters_8": 0.000},
+      {"M": 512, "iters_1": 0.000, "iters_8": 0.000},
+      {"M": 1024, "iters_1": 0.000, "iters_8": 0.000}
+    ]
+  }
+}
