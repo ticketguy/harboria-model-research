@@ -1,0 +1,16 @@
+{
+  "task": "diffusion field fabric: 6 entities, 4 keys, 5 facts with supersession; query key owner",
+  "field_N": 256, "pattern_width": 16, "trials": 200,
+  "results": [
+    {"eta": 0.10, "diffusion_steps": 0, "accuracy_with_erase": 0.790, "accuracy_no_erase": 0.620},
+    {"eta": 0.10, "diffusion_steps": 1, "accuracy_with_erase": 0.780, "accuracy_no_erase": 0.625},
+    {"eta": 0.10, "diffusion_steps": 2, "accuracy_with_erase": 0.770, "accuracy_no_erase": 0.575},
+    {"eta": 0.10, "diffusion_steps": 4, "accuracy_with_erase": 0.750, "accuracy_no_erase": 0.560},
+    {"eta": 0.10, "diffusion_steps": 8, "accuracy_with_erase": 0.770, "accuracy_no_erase": 0.600},
+    {"eta": 0.25, "diffusion_steps": 0, "accuracy_with_erase": 0.785, "accuracy_no_erase": 0.640},
+    {"eta": 0.25, "diffusion_steps": 1, "accuracy_with_erase": 0.720, "accuracy_no_erase": 0.600},
+    {"eta": 0.25, "diffusion_steps": 2, "accuracy_with_erase": 0.715, "accuracy_no_erase": 0.570},
+    {"eta": 0.25, "diffusion_steps": 4, "accuracy_with_erase": 0.760, "accuracy_no_erase": 0.550},
+    {"eta": 0.25, "diffusion_steps": 8, "accuracy_with_erase": 0.775, "accuracy_no_erase": 0.600}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "dim": 128, "steps": 400, "offdiag": 0.03, "spectral_radius": 0.98,
+  "results": [
+    {"variant": "normal_contractive", "horizon_1pct": 227, "direction_horizon_cos50": 399, "cos_final": 0.978, "max_amplitude": 0.980, "t_peak": 0, "final": 0.0003},
+    {"variant": "jordan_unbounded", "horizon_1pct": 399, "direction_horizon_cos50": 44, "cos_final": 0.000, "max_amplitude": 15.463, "t_peak": 399, "final": 15.4634},
+    {"variant": "jordan_clip", "horizon_1pct": 399, "direction_horizon_cos50": 44, "cos_final": 0.000, "max_amplitude": 1.000, "t_peak": 328, "final": 1.0000},
+    {"variant": "jordan_damped", "horizon_1pct": 399, "direction_horizon_cos50": 44, "cos_final": 0.000, "max_amplitude": 2.082, "t_peak": 399, "final": 2.0823},
+    {"variant": "jordan_clip_damped", "horizon_1pct": 399, "direction_horizon_cos50": 44, "cos_final": 0.000, "max_amplitude": 1.000, "t_peak": 232, "final": 1.0000}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "task": "permutation binding (rotate) vs XOR binding for sparse VSA",
+  "results": [
+    {"N": 4096, "k": 64, "M": 8, "perm_union_acc": 1.000, "xor_bundle_acc": 1.000},
+    {"N": 4096, "k": 64, "M": 16, "perm_union_acc": 1.000, "xor_bundle_acc": 1.000},
+    {"N": 4096, "k": 64, "M": 32, "perm_union_acc": 1.000, "xor_bundle_acc": 1.000},
+    {"N": 4096, "k": 64, "M": 64, "perm_union_acc": 1.000, "xor_bundle_acc": 0.370},
+    {"N": 4096, "k": 64, "M": 128, "perm_union_acc": 0.980, "xor_bundle_acc": 0.020},
+    {"N": 8192, "k": 64, "M": 8, "perm_union_acc": 1.000, "xor_bundle_acc": 1.000},
+    {"N": 8192, "k": 64, "M": 16, "perm_union_acc": 1.000, "xor_bundle_acc": 1.000},
+    {"N": 8192, "k": 64, "M": 32, "perm_union_acc": 1.000, "xor_bundle_acc": 1.000},
+    {"N": 8192, "k": 64, "M": 64, "perm_union_acc": 1.000, "xor_bundle_acc": 1.000},
+    {"N": 8192, "k": 64, "M": 128, "perm_union_acc": 1.000, "xor_bundle_acc": 0.320}
+  ]
+}

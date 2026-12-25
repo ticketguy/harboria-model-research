@@ -1,0 +1,14 @@
+{
+  "task": "slot-based fabric: 6 objects, 4 GIVE events, query holder of 2 objects; supersession = slot overwrite",
+  "trials": 500,
+  "sparse_set_slot": {"bytes_per_slot": 128},
+  "phase_slot": {"bytes_per_slot": 64},
+  "dense_vector_slot": {"bytes_per_slot": 256},
+  "sheaf_stalk_slot": {"bytes_per_slot": 128},
+  "results": [
+    {"fabric": "sparse_set_slot", "accuracy": 1.000, "ns_per_trial": 700},
+    {"fabric": "phase_slot", "accuracy": 1.000, "ns_per_trial": 594},
+    {"fabric": "dense_vector_slot", "accuracy": 1.000, "ns_per_trial": 940},
+    {"fabric": "sheaf_stalk_slot", "accuracy": 1.000, "ns_per_trial": 485}
+  ]
+}

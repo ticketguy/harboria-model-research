@@ -1,7 +1,7 @@
 # Claire — Research Folder
 
 Independent research by Claire for the Harboria Labs foundational model programme.
-Dates: 2026-12-24 (survey) and 2026-12-25 (mathematics-first round and C11 experiments).
+Dates: 2026-12-24 (survey), 2026-12-25 (mathematics-first round and C11 experiments round 1), 2026-12-26 (experiments round 2).
 
 ## Contents
 
@@ -23,9 +23,10 @@ Supporting: [references.md](references.md), [CROSSWALK.md](CROSSWALK.md) (mappin
 9. [Memory Fabric as an intrinsic neural memory substrate](09_memory_fabric_as_neural_substrate.md) — position paper and falsifiable claims
 10. [Mathematics research agenda](10_mathematics_research_agenda.md) — study order, five probes, 30-day plan
 
-### 3. First experimental round (C11)
+### 3. Experimental rounds (C11)
 
 11. [Experiments round 1 report](11_experiments_round1_report.md) — E0 roofline, E1 recall capacity, E2 write rules, E3 Fabric candidate stress test, E4 non-normal operators, E5 physics probes
+12. [Experiments round 2 report](12_experiments_round2_report.md) — R1 slot structure vs encoding, R2 windowed-RLS approximation, R3 permutation binding, R4 reaction-diffusion fabric, R5 bounded non-normal direction test
 - Code and raw results: [`experiments/math_probe/`](experiments/math_probe/)
 
 ### 4. Programme package (mirrored from Downloads, unmodified)

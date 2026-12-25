@@ -1,0 +1,9 @@
+{
+  "d": 128, "N": 256, "reps": 200,
+  "results": [
+    {"alpha": 0.0, "additive": 0.517, "additive_exact": 0.576, "delta": 0.383, "delta_exact": 0.452, "rls": 0.544, "rls_exact": 0.702, "rls4": 0.481, "rls16": 0.472, "rls64": 0.510, "rls128": 0.548, "rls4_exact": 0.541, "rls16_exact": 0.557, "rls64_exact": 0.595, "rls128_exact": 0.641},
+    {"alpha": 0.3, "additive": 0.345, "additive_exact": 0.351, "delta": 0.373, "delta_exact": 0.432, "rls": 0.543, "rls_exact": 0.711, "rls4": 0.466, "rls16": 0.472, "rls64": 0.522, "rls128": 0.534, "rls4_exact": 0.504, "rls16_exact": 0.510, "rls64_exact": 0.568, "rls128_exact": 0.636},
+    {"alpha": 0.6, "additive": 0.087, "additive_exact": 0.093, "delta": 0.206, "delta_exact": 0.230, "rls": 0.393, "rls_exact": 0.706, "rls4": 0.357, "rls16": 0.410, "rls64": 0.415, "rls128": 0.438, "rls4_exact": 0.454, "rls16_exact": 0.560, "rls64_exact": 0.605, "rls128_exact": 0.629},
+    {"alpha": 0.8, "additive": 0.067, "additive_exact": 0.059, "delta": 0.055, "delta_exact": 0.060, "rls": 0.211, "rls_exact": 0.699, "rls4": 0.173, "rls16": 0.229, "rls64": 0.256, "rls128": 0.253, "rls4_exact": 0.214, "rls16_exact": 0.385, "rls64_exact": 0.513, "rls128_exact": 0.564}
+  ]
+}
