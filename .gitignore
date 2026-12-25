@@ -1,6 +1,8 @@
 *.o
 *.out
 *.exe
+corpus/
+checkpoints/
 fabric_exp
 fabric_exp_run2
 fabric_exp_iter5
@@ -9,3 +11,4 @@ fabric_multiblock_exp
 harboria_gate2_lm
 harboria_gate2b_phase
 harboria_gate2c_organb
+harboria_v01_real_1m
