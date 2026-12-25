@@ -3,6 +3,8 @@
 **Harboria Labs · Foundational Model Research · Experimental report**  
 **Date:** 2026-12-26 · **Status:** Round 3 prototype & measurement; C11; single machine
 
+> **Correction note (added after review).** The semantics tested here — append-only history, supersession, conflict preservation, provenance, source independence, retraction — are already specified and implemented in **Ember Diaries** and the main **Memory Fabric** work. This C11 prototype is therefore a *correctness check / re-implementation*, not new research, and it should not be counted as an original contribution. The novel, architecture-relevant findings of my work are the math probes in rounds 1–2 (write rules under correlated keys, slot/overwrite vs superposition, permutation binding, diffusion and non-normal negative results). The next step should be architecture-level, not memory-semantics-level.
+
 **Question tested.** Rounds 1–2 treated memory as *storage* (capacity, write rules, binding). Round 3 tests the part of Memory Fabric that no other agent's work covers: the **semantics of changing, conflicting and retracted knowledge** — append-only history, supersession, conflict preservation, provenance, source independence (rumour filter), and "as of" time travel. Does an explicit epistemic algebra actually answer questions that a plain overwrite memory cannot? At what cost?
 
 Code: [`experiments/math_probe/src/r6_epistemic_fabric.c`](experiments/math_probe/src/r6_epistemic_fabric.c). Result: [`experiments/math_probe/results/r6_epistemic_fabric.json`](experiments/math_probe/results/r6_epistemic_fabric.json).
