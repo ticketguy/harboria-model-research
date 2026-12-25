@@ -1,0 +1,18 @@
+{
+  "task": "epistemic/versioned Memory Fabric semantics: 300 streams x 40 events, 60 queries each",
+  "trials": 300,
+  "results_by_query_type": [
+    {"query": "CURRENT", "fabric_accuracy": 1.000, "overwrite_accuracy": 0.952, "queries": 2963},
+    {"query": "AS_OF", "fabric_accuracy": 1.000, "overwrite_accuracy": 0.479, "queries": 3066},
+    {"query": "STATUS", "fabric_accuracy": 1.000, "overwrite_accuracy": 0.244, "queries": 2982},
+    {"query": "CONFLICT", "fabric_accuracy": 1.000, "overwrite_accuracy": 0.862, "queries": 3003},
+    {"query": "PROVENANCE", "fabric_accuracy": 1.000, "overwrite_accuracy": 0.135, "queries": 3053},
+    {"query": "HISTORY", "fabric_accuracy": 1.000, "overwrite_accuracy": 0.149, "queries": 2933}
+  ],
+  "fabric_bytes": 1996,
+  "overwrite_bytes": 48,
+  "fabric_ns_per_query": 94,
+  "overwrite_ns_per_query": 27,
+  "semantic_walkthrough": ["provisional", "provisional", "verified", "disputed", "verified", "provisional"],
+  "walkthrough_expected": ["provisional", "provisional", "verified", "disputed", "verified", "provisional"]
+}
