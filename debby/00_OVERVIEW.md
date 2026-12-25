@@ -55,8 +55,14 @@ We put all five through **three tough exams**:
 
 ---
 
-## 5. What Comes Next (Phase 2)
+## 5. Phase 2 Breakthrough — Our Unified Zero-Attention Brain (`KHL-v2`)
 
-We derived a single, stable formula called **`KHL` (Kalman–Householder–Laplace)** that merges the two Phase 1 winners into **one unified zero-attention brain**—aiming to get *both* the shell-game superpower and the 99.9% look-alike memory superpower at constant CPU speed.
+In Phase 2, we merged the two Phase 1 winners into **`KHL-v2`**—including a crucial fix so that whenever items swap places, the memory's "confidence map" ($P$) swaps right along with them ($H P H^T$), plus a selective forgetting dial for natural language.
 
-In Phase 2, we are building **`KHL`**, adding an even stronger standard Transformer measuring stick (**`NoPE-Transformer`**, with no artificial distance penalty), fixing Exam 3, and adding **Exam 4: reading real English text from scratch on CPU**.
+We also audited our Transformer measuring stick (confirming `RoPE-Transformer` scores **100%** on 3-swap games so we know the code is bug-free) and ran a brand-new **Real Natural English** test (100,000 training characters, 24,000 completely unseen test characters):
+
+* **Real Natural English (`3×` longer unseen text):** **`KHL-v2`** finished **1st overall (`2.238` bits/char)**—beating the same-sized modern `RoPE-Transformer` (`2.728`) and even beating a **4-layer `RoPE-Transformer` with 56% more parameters (`2.530`)**, while running **3.5× faster on CPU at 512 characters** (`37.0` vs. `129.3 µs/char`).
+* **Look-Alike Memory (`5×` distractions):** **`KHL-v2`** finished **1st overall (`99.6% / 99.8%` short, `96.4% / 100.0%` under 5× distractions)**, and jumped from `70.5%` to **`92.0%`** on updates made *after* 6 live swaps.
+* **Shell Game:** With a neutral swap-gate start, 2 of 3 `KHL-v2` seeds hit **`100%` at 12 swaps, `99%` at 32 swaps, and `75%–83%` at 64 swaps** (average `82% / 73% / 59%`).
+
+Full plain-English breakdown (including honest remaining weaknesses): **[03_phase2_layman_report.md](03_phase2_layman_report.md)**.

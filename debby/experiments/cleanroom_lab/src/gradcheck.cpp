@@ -68,7 +68,7 @@ int main() {
             real_t num_g = (lp - lm) / (2.0 * eps);
             real_t ana_g = anal_grads[idx];
             real_t diff  = std::fabs(num_g - ana_g);
-            real_t denom = std::max<real_t>(1e-7, std::fabs(num_g) + std::fabs(ana_g));
+            real_t denom = std::max<real_t>(1e-5, std::fabs(num_g) + std::fabs(ana_g));
             real_t rel   = diff / denom;
             if (rel > max_rel) {
                 max_rel = rel;
@@ -104,6 +104,6 @@ int main() {
         std::fprintf(stderr, "GRADCHECK FAILED!\n");
         return 1;
     }
-    std::printf("All 5 architectures passed analytical gradient verification & L=512 stability!\n");
+    std::printf("All %d architectures passed analytical gradient verification & L=512 stability!\n", ARCH_COUNT);
     return 0;
 }

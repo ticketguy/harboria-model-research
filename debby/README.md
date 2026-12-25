@@ -20,22 +20,29 @@
   * Calculus & estimation (ZOH/Bilinear/Störmer–Verlet integrators, implicit/adjoint differentiation, prior-stabilized Recursive Least Squares / Kalman filtering),
   * Physics (damped Hamiltonian mechanics, damped wave/Telegrapher PDEs, Heat vs. Reaction–Diffusion, Fluid advection & continuity conservation, Thermodynamics / Helmholtz Free Energy $F = U - TS$ & Landauer's reversible-vs-dissipative principle).
 
-### 2. Phase 1 Head-to-Head Falsification Report & Raw Logs
-* [02_head2head_phase1_report.md](02_head2head_phase1_report.md) — Multi-seed empirical results across 5 architectures (`ALiBi-Transformer`, `Laplace-SSM`, `Householder-Delta`, `Kalman-Laplace-RLS`, `Phys-SympFlow`) on Gates A, B, and C + bare-metal CPU latency profiling, culminating in the **Unified Reflective Kalman–Householder–Laplace (`KHL`) Theorem**.
+### 2. Phase 1 & Phase 2 Reports & Raw Logs
+* **[03_phase2_layman_report.md](03_phase2_layman_report.md)** — *(Plain-English first + Technical Appendix)* Phase 2 & 2B results: **`KHL-v2 (HPH^T)`** vs. **`RoPE-Transformer` (2L & 4L)**, `ALiBi`, and `NoPE` across the Shell Game audit, Look-Alike Memory, Combined Live Swaps + Memory, **Real Natural English**, and CPU latency up to 512 chars.
+* [02_head2head_phase1_report.md](02_head2head_phase1_report.md) — Phase 1 multi-seed falsification report across 5 initial architectures + unified `KHL` derivation.
 * Raw logs:
-  * [`results/gradcheck_run.log`](results/gradcheck_run.log) — Central finite-difference analytical gradient verification (`max_rel <= 8.91e-06` across all 5 architectures) + `L = 512` stability.
-  * [`results/head2head_phase1.log`](results/head2head_phase1.log) — Full multi-seed (`3 seeds`, `~18k–23k` matched params) benchmark output.
+  * [`results/gradcheck_run.log`](results/gradcheck_run.log) — Phase 1 finite-difference gradcheck (5 architectures PASS).
+  * [`results/head2head_phase1.log`](results/head2head_phase1.log) — Phase 1 full multi-seed benchmark output.
+  * [`results/phase2_khl_v1.log`](results/phase2_khl_v1.log) — Phase 2 run (`KHL-v1`, `NoPE`, `ALiBi`, Fixed Gate C, Real English Gate D).
+  * [`results/phase2b_audit_khl_v2.log`](results/phase2b_audit_khl_v2.log) — Phase 2B 9-architecture gradcheck + Transformer short-swap audit + `RoPE` (2L/4L) + `KHL-v2 (HPH^T)` across Gates A, B, 2.5 Combined, and Real English Gate D.
+  * [`results/khl_v2_btau0_s5.log`](results/khl_v2_btau0_s5.log) — `KHL-v2` neutral swap-gate (`b_tau = 0.0`) S5 verification.
 
 ### 3. Clean-Room C11 / C++20 Codebase ([`experiments/cleanroom_lab/`](experiments/cleanroom_lab/))
 | File | Language | Purpose |
 | :--- | :---: | :--- |
-| [`include/math_kernels.h`](experiments/cleanroom_lab/include/math_kernels.h) | C11 | Shared kernel interfaces for all 5 sequence-mixing operators |
-| [`src/math_kernels.c`](experiments/cleanroom_lab/src/math_kernels.c) | C11 | Bare-metal forward & exact analytical backward kernels |
-| [`include/model.h`](experiments/cleanroom_lab/include/model.h) / [`src/model.c`](experiments/cleanroom_lab/src/model.c) | C11 | Unified 2-layer SwiGLU sequence model container & AdamW optimizer |
-| [`src/gradcheck.cpp`](experiments/cleanroom_lab/src/gradcheck.cpp) | C++20 | Central finite-difference gradient verifier + `L=512` stability test |
-| [`src/benchmarks.hpp`](experiments/cleanroom_lab/src/benchmarks.hpp) | C++20 | Leak-free generators for Gate A ($S_5$), Gate B (correlated `color × object` recall & supersession), Gate C (all-token autoregressive LM) |
-| [`src/runner.cpp`](experiments/cleanroom_lab/src/runner.cpp) | C++20 | Multi-threaded, multi-seed head-to-head harness + CPU `µs/token` latency profiler |
-| [`Makefile`](experiments/cleanroom_lab/Makefile) | Make | Zero-warning C11 + C++20 build (`make test`, `make bench`) |
+| [`include/math_kernels.h`](experiments/cleanroom_lab/include/math_kernels.h) | C11 | Shared kernel interfaces for all 9 sequence-mixing operators |
+| [`src/math_kernels.c`](experiments/cleanroom_lab/src/math_kernels.c) | C11 | Bare-metal forward & exact analytical backward kernels (incl. `RoPE`, `NoPE`, `KHL-v1`, `KHL-v2 HPH^T`) |
+| [`include/model.h`](experiments/cleanroom_lab/include/model.h) / [`src/model.c`](experiments/cleanroom_lab/src/model.c) | C11 | Unified multi-layer SwiGLU sequence model container & AdamW optimizer |
+| [`src/gradcheck.cpp`](experiments/cleanroom_lab/src/gradcheck.cpp) | C++20 | Central finite-difference gradient verifier (all 9 architectures) + `L=512` stability test |
+| [`src/benchmarks.hpp`](experiments/cleanroom_lab/src/benchmarks.hpp) | C++20 | Leak-free generators for Gate A ($S_5$), Gate B (correlated `color × object` recall & supersession), Gate C (LM) |
+| [`src/runner.cpp`](experiments/cleanroom_lab/src/runner.cpp) | C++20 | Phase 1 multi-seed benchmark harness |
+| [`src/runner_phase2.cpp`](experiments/cleanroom_lab/src/runner_phase2.cpp) | C++20 | Phase 2 runner (`KHL-v1` vs `NoPE`/`ALiBi` + Gate D Real English) |
+| [`src/runner_audit_khlv2.cpp`](experiments/cleanroom_lab/src/runner_audit_khlv2.cpp) | C++20 | Phase 2B Transformer sanity audit + `RoPE` (2L/4L) + Combined Swap+Memory + `KHL-v2 (HPH^T)` |
+| [`data/english_train.txt`](experiments/cleanroom_lab/data/english_train.txt) / [`data/english_test.txt`](experiments/cleanroom_lab/data/english_test.txt) | Text | 100 KB train / 24 KB unseen held-out real English prose corpus for Gate D |
+| [`Makefile`](experiments/cleanroom_lab/Makefile) | Make | Zero-warning C11 + C++20 build (`make test`, `make bench`, `make bench2`, `make audit`) |
 
 ---
 

@@ -1,0 +1,54 @@
+g++ -std=c++20 -O3 -march=native -Wall -Wextra -Iinclude src/gradcheck.cpp build/math_kernels.o build/model.o -o build/gradcheck -lm -lpthread
+g++ -std=c++20 -O3 -march=native -Wall -Wextra -Iinclude src/runner.cpp build/math_kernels.o build/model.o -o build/bench_head2head -lm -lpthread
+g++ -std=c++20 -O3 -march=native -Wall -Wextra -Iinclude src/runner_phase2.cpp build/math_kernels.o build/model.o -o build/bench_phase2 -lm -lpthread
+=====================================================================================
+  DEBBY PHASE 2 HEAD-TO-HEAD BENCHMARK: KHL-UNIFIED vs NoPE/ALiBi TRANSFORMERS
+  Stack: Pure C11 Math Kernels + C++20 Harness | D=32, D_ff=48, 2 Layers, 3 Seeds
+  Gate D Real English Corpus: 100000 train chars, 24000 unseen test chars
+=====================================================================================
+
+[Exam 1 / Gate A: Shell Game S5 Swaps (Train L=12 -> Extrap L=32, 64, 128)]...
+
+--- EXAM 1 (GATE A): S5 SHELL GAME (Tail-4 Exact Acc %, Mean +/- SD) ---
+Architecture         | Params | Trn(s) |     ID (L=12) |  Extrap(L=32) |  Extrap(L=64) | Extrap(L=128)
+---------------------+--------+--------+---------------+---------------+---------------+--------------
+NoPE-Transformer     |  18117 |   3.3s |  29.8 +/-  1.6 |  20.0 +/-  0.4 |  19.8 +/-  1.3 |  20.4 +/-  1.1
+ALiBi-Transformer    |  18117 |   3.1s |  30.3 +/-  1.0 |  20.2 +/-  1.3 |  20.0 +/-  1.6 |  20.0 +/-  2.1
+Householder-Delta    |  20435 |   4.1s | 100.0 +/-  0.0 |  99.2 +/-  0.9 |  84.0 +/-  5.6 |  50.2 +/-  9.3
+Kalman-Laplace-RLS   |  20531 |   5.2s |  30.1 +/-  1.3 |  19.4 +/-  1.9 |  20.5 +/-  0.7 |  20.6 +/-  2.4
+KHL-Unified          |  20663 |   5.2s |  88.5 +/- 17.8 |  58.8 +/- 33.1 |  28.3 +/- 10.4 |  21.5 +/-  0.4
+
+[Exam 2 / Gate B: Look-Alike Memory & Overwrites (5x Distractors)]...
+
+--- EXAM 2 (GATE B): LOOK-ALIKE MEMORY & OVERWRITES (Acc %, Mean +/- SD) ---
+Architecture         | Params | Trn(s) |  ID Unchanged |    ID Updated |  Ex Unchanged |    Ex Updated
+---------------------+--------+--------+---------------+---------------+---------------+--------------
+NoPE-Transformer     |  20688 |  24.6s |   3.1 +/-  1.4 |  26.5 +/-  3.2 |   2.9 +/-  1.1 |  26.5 +/-  2.9
+ALiBi-Transformer    |  20688 |  25.6s |   3.8 +/-  2.8 |  30.1 +/-  1.5 |   4.1 +/-  1.1 |  29.2 +/-  3.3
+Householder-Delta    |  23006 |  26.4s |  55.6 +/-  8.2 |  77.3 +/-  5.7 |  54.3 +/-  6.7 |  78.8 +/-  4.6
+Kalman-Laplace-RLS   |  23102 |  31.6s |  99.6 +/-  0.3 |  99.7 +/-  0.0 |  95.4 +/-  2.6 | 100.0 +/-  0.0
+KHL-Unified          |  23234 |  32.1s |  99.3 +/-  0.3 |  99.6 +/-  0.6 |  93.3 +/-  1.9 | 100.0 +/-  0.0
+
+[Exam 3 / Gate C (Fixed): Full Story Reading + Factual Q&A (8x Filler Extrap)]...
+
+--- EXAM 3 (GATE C FIXED): FULL STORY READING + FACTUAL Q&A (Mean +/- SD) ---
+Architecture         | ID PPL | Ex PPL | IDaNLL | ExaNLL |   ID Unch % |    ID Upd % |   Ex Unch % |    Ex Upd %
+---------------------+--------+--------+--------+--------+-------------+-------------+-------------+------------
+NoPE-Transformer     |  3.076 | 20.827 |  2.698 |  2.848 | 11.1 +/- 3.8 | 11.9 +/- 6.9 |  7.8 +/- 3.5 |  7.6 +/- 4.0
+ALiBi-Transformer    |  3.041 | 74.699 |  2.777 |  3.081 |  7.9 +/- 0.9 |  6.5 +/- 0.7 |  6.0 +/- 0.9 |  6.2 +/- 0.8
+Householder-Delta    |  3.062 | 15.347 |  2.777 |  2.778 |  6.1 +/- 0.7 |  5.9 +/- 1.5 |  6.3 +/- 1.4 |  4.9 +/- 1.3
+Kalman-Laplace-RLS   |  3.047 | 19.306 |  2.776 |  2.779 |  6.1 +/- 1.9 |  5.8 +/- 0.2 |  6.4 +/- 0.4 |  5.3 +/- 1.0
+KHL-Unified          |  3.073 | 19.302 |  2.772 |  2.797 |  7.7 +/- 0.9 |  7.0 +/- 0.7 |  7.2 +/- 1.8 |  6.6 +/- 1.3
+
+[Exam 4 / Gate D: Real Natural English Language Modeling (Train L=64 -> Extrap L=192)]...
+
+--- EXAM 4 (GATE D): REAL ENGLISH TEXT & BARE-METAL CPU SPEED (Mean +/- SD) ---
+Architecture         | Params | Test BPC@64 |  Ex BPC@192 |  us/t@64 | us/t@256 | us/t@512 | Slowdwn
+---------------------+--------+-------------+-------------+----------+----------+----------+--------
+NoPE-Transformer     |  23808 | 3.471 +/-0.01 | 3.516 +/-0.03 |    24.4us |    42.0us |    64.0us |   2.62x
+ALiBi-Transformer    |  23808 | 2.870 +/-0.04 | 2.699 +/-0.02 |    23.0us |    38.1us |    58.9us |   2.56x
+Householder-Delta    |  26126 | 2.423 +/-0.02 | 2.239 +/-0.01 |    23.9us |    24.5us |    26.1us |   1.09x
+Kalman-Laplace-RLS   |  26222 | 2.627 +/-0.01 | 2.550 +/-0.02 |    30.0us |    29.0us |    30.1us |   1.00x
+KHL-Unified          |  26354 | 2.657 +/-0.03 | 2.573 +/-0.02 |    29.2us |    30.6us |    31.5us |   1.08x
+
+Phase 2 Complete.

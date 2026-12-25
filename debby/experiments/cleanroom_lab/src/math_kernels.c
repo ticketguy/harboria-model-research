@@ -11,6 +11,10 @@ const char *arch_name(ArchType arch) {
         case ARCH_HOUSEHOLDER_DELTA: return "Householder-Delta";
         case ARCH_KALMAN_LAPLACE:    return "Kalman-Laplace-RLS";
         case ARCH_PHYS_SYMP_FLOW:    return "Phys-SympFlow";
+        case ARCH_NOPE_TRANSFORMER:  return "NoPE-Transformer";
+        case ARCH_KHL_UNIFIED:       return "KHL-v1";
+        case ARCH_ROPE_TRANSFORMER:  return "RoPE-Transformer";
+        case ARCH_KHL_V2:            return "KHL-v2 (HPH^T)";
         default:                     return "Unknown";
     }
 }
@@ -128,6 +132,8 @@ size_t seq_layer_param_count(ArchType arch, int D, int H, int M_slots) {
     int C = D / 2;
     switch (arch) {
         case ARCH_ALIBI_TRANSFORMER:
+        case ARCH_NOPE_TRANSFORMER:
+        case ARCH_ROPE_TRANSFORMER:
             /* Wq, Wk, Wv, Wo */
             return (size_t)4 * D * D;
         case ARCH_LAPLACE_SSM:
@@ -143,6 +149,12 @@ size_t seq_layer_param_count(ArchType arch, int D, int H, int M_slots) {
                W_w(H*D), b_w(H), phys_scalars(1 + H + 3*C: rho_c, s0[H],
                lap_alpha[C], lap_omega[C], lap_mix[C]) */
             return (size_t)5 * D * D + (size_t)2 * H * D + (size_t)2 * H + (size_t)(1 + H + 3 * C);
+        case ARCH_KHL_UNIFIED:
+            /* Same as Kalman-Laplace + W_beta(H*D) + b_beta(H) */
+            return (size_t)5 * D * D + (size_t)3 * H * D + (size_t)3 * H + (size_t)(1 + H + 3 * C);
+        case ARCH_KHL_V2:
+            /* Same as Kalman-Laplace + W_gam(H*D)+b_gam(H) + W_tau(H*D)+b_tau(H) */
+            return (size_t)5 * D * D + (size_t)4 * H * D + (size_t)4 * H + (size_t)(1 + H + 3 * C);
         case ARCH_PHYS_SYMP_FLOW:
             /* Wf(Wq), Wk, Wv, Wo (4*D*D),
                W_phys(3*D), b_phys(3), W_thermo(2*D), b_thermo(2),
@@ -169,11 +181,14 @@ void seq_layer_bind_params(SeqLayer *layer, real_t *params, real_t *grads) {
     layer->W_gate1 = layer->b_gate1 = NULL;
     layer->W_gate2 = layer->b_gate2 = NULL;
     layer->W_gate3 = layer->b_gate3 = NULL;
+    layer->W_gate4 = layer->b_gate4 = NULL;
     layer->phys_scalars = NULL;
     layer->slot_centroids = NULL;
 
     switch (layer->arch) {
         case ARCH_ALIBI_TRANSFORMER:
+        case ARCH_NOPE_TRANSFORMER:
+        case ARCH_ROPE_TRANSFORMER:
             layer->Wq = p; p += (size_t)D * D;
             layer->Wk = p; p += (size_t)D * D;
             layer->Wv = p; p += (size_t)D * D;
@@ -213,6 +228,36 @@ void seq_layer_bind_params(SeqLayer *layer, real_t *params, real_t *grads) {
             layer->b_gate2   = p; p += (size_t)H;     /* b_w */
             layer->phys_scalars = p; p += (size_t)(1 + H + 3 * C);
             break;
+        case ARCH_KHL_UNIFIED:
+            layer->Wq        = p; p += (size_t)D * D;
+            layer->Wk        = p; p += (size_t)D * D;
+            layer->Wv        = p; p += (size_t)D * D;
+            layer->Wo        = p; p += (size_t)D * D;
+            layer->Wk_bind_a = p; p += (size_t)D * D; /* W_bind */
+            layer->W_gate1   = p; p += (size_t)H * D; /* W_lam */
+            layer->b_gate1   = p; p += (size_t)H;     /* b_lam */
+            layer->W_gate2   = p; p += (size_t)H * D; /* W_w (log-precision) */
+            layer->b_gate2   = p; p += (size_t)H;     /* b_w */
+            layer->W_gate3   = p; p += (size_t)H * D; /* W_beta (Landauer regime) */
+            layer->b_gate3   = p; p += (size_t)H;     /* b_beta */
+            layer->phys_scalars = p; p += (size_t)(1 + H + 3 * C);
+            break;
+        case ARCH_KHL_V2:
+            layer->Wq        = p; p += (size_t)D * D;
+            layer->Wk        = p; p += (size_t)D * D;
+            layer->Wv        = p; p += (size_t)D * D;
+            layer->Wo        = p; p += (size_t)D * D;
+            layer->Wk_bind_a = p; p += (size_t)D * D; /* W_bind */
+            layer->W_gate1   = p; p += (size_t)H * D; /* W_lam (P prior retention) */
+            layer->b_gate1   = p; p += (size_t)H;
+            layer->W_gate2   = p; p += (size_t)H * D; /* W_w (Kalman write gate) */
+            layer->b_gate2   = p; p += (size_t)H;
+            layer->W_gate3   = p; p += (size_t)H * D; /* W_gam (S selective decay) */
+            layer->b_gate3   = p; p += (size_t)H;
+            layer->W_gate4   = p; p += (size_t)H * D; /* W_tau (Householder swap strength) */
+            layer->b_gate4   = p; p += (size_t)H;
+            layer->phys_scalars = p; p += (size_t)(1 + H + 3 * C);
+            break;
         case ARCH_PHYS_SYMP_FLOW:
             layer->Wq             = p; p += (size_t)D * D; /* Wf */
             layer->Wk             = p; p += (size_t)D * D;
@@ -240,6 +285,8 @@ void seq_layer_init_params(SeqLayer *layer, uint64_t *rng) {
 
     switch (layer->arch) {
         case ARCH_ALIBI_TRANSFORMER:
+        case ARCH_NOPE_TRANSFORMER:
+        case ARCH_ROPE_TRANSFORMER:
             init_matrix(layer->Wq, D, D, rng, s);
             init_matrix(layer->Wk, D, D, rng, s);
             init_matrix(layer->Wv, D, D, rng, s);
@@ -251,10 +298,8 @@ void seq_layer_init_params(SeqLayer *layer, uint64_t *rng) {
             init_matrix(layer->W_gate2, C, D, rng, s * 0.5);
             init_matrix(layer->W_gate3, D, D, rng, s * 0.5);
             init_matrix(layer->Wo, D, D, rng, s * 0.7);
-            /* Multi-scale Laplace pole initialization: log-spaced decay rates & frequencies */
             for (int c = 0; c < C; ++c) {
                 real_t frac = (real_t)c / (real_t)(C > 1 ? C - 1 : 1);
-                /* softplus(-3.5) ~ 0.03 (long memory), softplus(0.5) ~ 0.97 (fast local) */
                 layer->b_gate1[c] = -3.5 + 4.0 * frac;
                 layer->b_gate2[c] = 0.05 + 1.5 * frac;
             }
@@ -269,11 +314,11 @@ void seq_layer_init_params(SeqLayer *layer, uint64_t *rng) {
             init_matrix(layer->W_gate1, H, D, rng, s * 0.5);
             init_matrix(layer->W_gate2, H, D, rng, s * 0.5);
             for (int h = 0; h < H; ++h) {
-                layer->b_gate1[h] = 0.0;  /* beta = 2*sigmoid(0) = 1.0 (Delta start; can rise to 2.0) */
-                layer->b_gate2[h] = 3.0;  /* lambda ~ 0.953 (high retention) */
+                layer->b_gate1[h] = 0.0;
+                layer->b_gate2[h] = 3.0;
             }
-            layer->phys_scalars[0] = 0.0; /* rho_c = sigmoid(0) = 0.5 */
-            for (int h = 0; h < H; ++h) layer->phys_scalars[1 + h] = 0.25; /* initial s0 * I */
+            layer->phys_scalars[0] = 0.0;
+            for (int h = 0; h < H; ++h) layer->phys_scalars[1 + h] = 0.25;
             break;
         case ARCH_KALMAN_LAPLACE:
             init_matrix(layer->Wq, D, D, rng, s);
@@ -284,30 +329,78 @@ void seq_layer_init_params(SeqLayer *layer, uint64_t *rng) {
             init_matrix(layer->W_gate1, H, D, rng, s * 0.5);
             init_matrix(layer->W_gate2, H, D, rng, s * 0.5);
             for (int h = 0; h < H; ++h) {
-                layer->b_gate1[h] = 3.0;  /* lambda ~ 0.953 */
-                layer->b_gate2[h] = 0.5;  /* w ~ 0.62 */
+                layer->b_gate1[h] = 3.0;
+                layer->b_gate2[h] = 0.5;
             }
-            layer->phys_scalars[0] = 0.0; /* rho_c = 0.5 */
+            layer->phys_scalars[0] = 0.0;
             for (int h = 0; h < H; ++h) layer->phys_scalars[1 + h] = 0.1;
             for (int c = 0; c < C; ++c) {
                 real_t frac = (real_t)c / (real_t)(C > 1 ? C - 1 : 1);
-                layer->phys_scalars[1 + H + c]         = -3.0 + 3.5 * frac; /* lap_alpha raw */
-                layer->phys_scalars[1 + H + C + c]     = 0.1 + 1.2 * frac;  /* lap_omega */
-                layer->phys_scalars[1 + H + 2 * C + c] = 0.3;               /* lap_mix */
+                layer->phys_scalars[1 + H + c]         = -3.0 + 3.5 * frac;
+                layer->phys_scalars[1 + H + C + c]     = 0.1 + 1.2 * frac;
+                layer->phys_scalars[1 + H + 2 * C + c] = 0.3;
+            }
+            break;
+        case ARCH_KHL_UNIFIED:
+            init_matrix(layer->Wq, D, D, rng, s);
+            init_matrix(layer->Wk, D, D, rng, s);
+            init_matrix(layer->Wv, D, D, rng, s);
+            init_matrix(layer->Wo, D, D, rng, s * 0.7);
+            init_matrix(layer->Wk_bind_a, D, D, rng, s * 0.5);
+            init_matrix(layer->W_gate1, H, D, rng, s * 0.5);
+            init_matrix(layer->W_gate2, H, D, rng, s * 0.5);
+            init_matrix(layer->W_gate3, H, D, rng, s * 0.5);
+            for (int h = 0; h < H; ++h) {
+                layer->b_gate1[h] = 1.5;
+                layer->b_gate2[h] = 0.0;
+                layer->b_gate3[h] = 0.0;
+            }
+            layer->phys_scalars[0] = 0.0;
+            for (int h = 0; h < H; ++h) layer->phys_scalars[1 + h] = 0.25;
+            for (int c = 0; c < C; ++c) {
+                real_t frac = (real_t)c / (real_t)(C > 1 ? C - 1 : 1);
+                layer->phys_scalars[1 + H + c]         = -3.0 + 3.5 * frac;
+                layer->phys_scalars[1 + H + C + c]     = 0.1 + 1.2 * frac;
+                layer->phys_scalars[1 + H + 2 * C + c] = 0.3;
+            }
+            break;
+        case ARCH_KHL_V2:
+            init_matrix(layer->Wq, D, D, rng, s);
+            init_matrix(layer->Wk, D, D, rng, s);
+            init_matrix(layer->Wv, D, D, rng, s);
+            init_matrix(layer->Wo, D, D, rng, s * 0.7);
+            init_matrix(layer->Wk_bind_a, D, D, rng, s * 0.5);
+            init_matrix(layer->W_gate1, H, D, rng, s * 0.5);
+            init_matrix(layer->W_gate2, H, D, rng, s * 0.5);
+            init_matrix(layer->W_gate3, H, D, rng, s * 0.5);
+            init_matrix(layer->W_gate4, H, D, rng, s * 0.5);
+            for (int h = 0; h < H; ++h) {
+                layer->b_gate1[h] = 2.5;  /* lam ~ 0.92 (strong Kalman covariance memory) */
+                layer->b_gate2[h] = 0.0;  /* w ~ 0.50 (balanced write gate) */
+                layer->b_gate3[h] = 3.0;  /* gam ~ 0.953 (high S retention; can decay on English) */
+                layer->b_gate4[h] = 0.0;  /* tau = 1.0 (neutral: rises cleanly to 2.0 on swaps or 0.0 on writes) */
+            }
+            layer->phys_scalars[0] = 0.0;
+            for (int h = 0; h < H; ++h) layer->phys_scalars[1 + h] = 0.25;
+            for (int c = 0; c < C; ++c) {
+                real_t frac = (real_t)c / (real_t)(C > 1 ? C - 1 : 1);
+                layer->phys_scalars[1 + H + c]         = -3.0 + 3.5 * frac;
+                layer->phys_scalars[1 + H + C + c]     = 0.1 + 1.2 * frac;
+                layer->phys_scalars[1 + H + 2 * C + c] = 0.3;
             }
             break;
         case ARCH_PHYS_SYMP_FLOW:
-            init_matrix(layer->Wq, D, D, rng, s * 0.6); /* Wf */
+            init_matrix(layer->Wq, D, D, rng, s * 0.6);
             init_matrix(layer->Wk, D, D, rng, s);
             init_matrix(layer->Wv, D, D, rng, s);
             init_matrix(layer->Wo, D, D, rng, s * 0.7);
             init_matrix(layer->W_gate1, 3, D, rng, s * 0.3);
-            layer->b_gate1[0] = -1.0; /* gamma ~ 0.27 */
-            layer->b_gate1[1] = 0.0;  /* advection vel ~ 0 */
-            layer->b_gate1[2] = -0.5; /* reaction strength */
+            layer->b_gate1[0] = -1.0;
+            layer->b_gate1[1] = 0.0;
+            layer->b_gate1[2] = -0.5;
             init_matrix(layer->W_gate2, 2, D, rng, s * 0.3);
-            layer->b_gate2[0] = 0.0;  /* T ~ 0.2 + 0.69 = 0.89 */
-            layer->b_gate2[1] = 0.0;  /* eta ~ 0.5 */
+            layer->b_gate2[0] = 0.0;
+            layer->b_gate2[1] = 0.0;
             init_matrix(layer->slot_centroids, M, D, rng, s * 1.2);
             break;
         default:
@@ -322,28 +415,25 @@ static size_t workspace_needed(ArchType arch, int L, int D, int H, int M_slots) 
     int C = D / 2;
     switch (arch) {
         case ARCH_ALIBI_TRANSFORMER:
-            /* Q, K, V, O (4*L*D) + attn(H*L*L) */
+        case ARCH_NOPE_TRANSFORMER:
+        case ARCH_ROPE_TRANSFORMER:
             return (size_t)4 * L * D + (size_t)H * L * L + 64;
         case ARCH_LAPLACE_SSM:
-            /* u(L*D), raw_a(L*C), alpha(L*C), omega(L*C), raw_g(L*D), g(L*D),
-               h_re((L+1)*C), h_im((L+1)*C), z(L*D) */
             return (size_t)4 * L * D + (size_t)(5 * L + 2) * C + 64;
         case ARCH_HOUSEHOLDER_DELTA:
-            /* c((L+1)*D), m(L*D), q0(L*D), k0(L*D), q_tilde(L*D), k_tilde(L*D),
-               q(L*D), k(L*D), q_invn(L*H), k_invn(L*H), v(L*D),
-               beta(L*H), lam(L*H), S((L+1)*H*d*d), p(L*D), o(L*D) */
             return (size_t)(11 * L + 1) * D + (size_t)4 * L * H +
                    (size_t)(L + 1) * H * d * d + 64;
         case ARCH_KALMAN_LAPLACE:
-            /* Same as HDelta + P((L+1)*H*d*d) + Ptilde(L*H*d*d) + u(L*D) +
-               eta(L*H) + s_den(L*H) + lap_h_re((L+1)*C) + lap_h_im((L+1)*C) +
-               o_kal(L*D) */
             return (size_t)(13 * L + 1) * D + (size_t)6 * L * H +
                    (size_t)(3 * L + 2) * H * d * d + (size_t)2 * (L + 1) * C + 64;
+        case ARCH_KHL_UNIFIED:
+            return (size_t)(13 * L + 1) * D + (size_t)8 * L * H +
+                   (size_t)(3 * L + 2) * H * d * d + (size_t)2 * (L + 1) * C + 64;
+        case ARCH_KHL_V2:
+            /* 15L+1 D + 9LH + (5L+2)Hdd + 2(L+1)C */
+            return (size_t)(15 * L + 1) * D + (size_t)9 * L * H +
+                   (size_t)(5 * L + 2) * H * d * d + (size_t)2 * (L + 1) * C + 64;
         case ARCH_PHYS_SYMP_FLOW:
-            /* F(L*D), gamma(L), vel(L), kappa(L), q((L+1)*D), p((L+1)*D),
-               p_half(L*D), k(L*D), v(L*D), T(L), eta(L), w(L*M),
-               M_mem((L+1)*M*D), r(L*D), comb(L*D), w_bar(M) */
             return (size_t)(9 * L + 2) * D + (size_t)5 * L +
                    (size_t)(L + 1) * M_slots + (size_t)(L + 1) * M_slots * D + 64;
         default:
@@ -359,8 +449,7 @@ void seq_workspace_init(SeqWorkspace *ws, ArchType arch, int max_L, int D, int H
     ws->M_slots = M_slots;
     ws->buf_cap = workspace_needed(arch, max_L, D, H, M_slots);
     ws->buf      = (real_t *)calloc(ws->buf_cap, sizeof(real_t));
-    /* grad_buf needs scratch space for backward passes */
-    size_t gcap = (size_t)8 * max_L * D + (size_t)4 * H * (D / H) * (D / H) +
+    size_t gcap = (size_t)8 * max_L * D + (size_t)6 * H * (D / H) * (D / H) +
                   (size_t)2 * M_slots * D + (size_t)2 * max_L + 1024;
     ws->grad_buf = (real_t *)calloc(gcap, sizeof(real_t));
 }
@@ -380,6 +469,22 @@ static inline real_t *grad_ptr(const SeqLayer *layer, const real_t *param_ptr) {
  *  ARCH 0: ALiBi Causal Transformer (Honest Length-Extrapolating Reference)
  * ========================================================================= */
 
+static void apply_rope_inplace(real_t *vec, int t, int H, int d, int inverse) {
+    for (int h = 0; h < H; ++h) {
+        real_t *vh = vec + h * d;
+        for (int p = 0; p < d / 2; ++p) {
+            real_t freq  = pow(10000.0, -2.0 * (real_t)p / (real_t)d);
+            real_t theta = (real_t)t * freq;
+            real_t co = cos(theta);
+            real_t si = inverse ? -sin(theta) : sin(theta);
+            real_t x0 = vh[2 * p];
+            real_t x1 = vh[2 * p + 1];
+            vh[2 * p]     = co * x0 - si * x1;
+            vh[2 * p + 1] = si * x0 + co * x1;
+        }
+    }
+}
+
 static real_t alibi_forward(const SeqLayer *layer, const real_t *restrict X,
                             real_t *restrict Y, int L, SeqWorkspace *ws) {
     int D = layer->D, H = layer->H, d = layer->d_head;
@@ -395,10 +500,16 @@ static real_t alibi_forward(const SeqLayer *layer, const real_t *restrict X,
         matvec_fwd(layer->Wq, xt, NULL, Q + (size_t)t * D, D, D);
         matvec_fwd(layer->Wk, xt, NULL, K + (size_t)t * D, D, D);
         matvec_fwd(layer->Wv, xt, NULL, V + (size_t)t * D, D, D);
+        if (layer->arch == ARCH_ROPE_TRANSFORMER) {
+            apply_rope_inplace(Q + (size_t)t * D, t, H, d, 0);
+            apply_rope_inplace(K + (size_t)t * D, t, H, d, 0);
+        }
     }
 
     for (int h = 0; h < H; ++h) {
-        real_t slope = pow(2.0, -8.0 * (real_t)(h + 1) / (real_t)H);
+        real_t slope = (layer->arch == ARCH_ALIBI_TRANSFORMER)
+                       ? pow(2.0, -8.0 * (real_t)(h + 1) / (real_t)H)
+                       : 0.0;
         real_t *ah = attn + (size_t)h * L * L;
         for (int t = 0; t < L; ++t) {
             const real_t *qt = Q + (size_t)t * D + h * d;
@@ -499,6 +610,10 @@ static void alibi_backward(const SeqLayer *layer, const real_t *restrict X,
     for (int t = 0; t < L; ++t) {
         const real_t *xt = X + (size_t)t * D;
         real_t *dxt = dX + (size_t)t * D;
+        if (layer->arch == ARCH_ROPE_TRANSFORMER) {
+            apply_rope_inplace(dQ + (size_t)t * D, t, H, d, 1);
+            apply_rope_inplace(dK + (size_t)t * D, t, H, d, 1);
+        }
         matvec_bwd(layer->Wq, xt, dQ + (size_t)t * D, dxt, dWq, NULL, D, D);
         matvec_bwd(layer->Wk, xt, dK + (size_t)t * D, dxt, dWk, NULL, D, D);
         matvec_bwd(layer->Wv, xt, dV + (size_t)t * D, dxt, dWv, NULL, D, D);
@@ -1734,16 +1849,1025 @@ static void phys_backward(const SeqLayer *layer, const real_t *restrict X,
     }
 }
 
+/* =========================================================================
+ *  ARCH 6: Unified Reflective Kalman-Householder-Laplace (KHL)
+ *    - Prior-stabilized SPD precision P_t (eigenvalues strictly in (0, 1])
+ *    - Log-precision w_t = exp(6 * tanh(raw_w / 6)) in (0.0025, 403.4)
+ *    - Landauer regime gate beta_t = 2 * sigmoid(raw_beta) in (0, 2)
+ *    - Transition eigenvalues provably bounded in (-1, +1] for all t
+ *    - Parallel multi-scale Selective Laplace complex-pole bank
+ * ========================================================================= */
+
+static real_t khl_forward(const SeqLayer *layer, const real_t *restrict X,
+                          real_t *restrict Y, int L, SeqWorkspace *ws) {
+    int D = layer->D, H = layer->H, d = layer->d_head, C = D / 2;
+    int dd = d * d;
+
+    real_t *c        = ws->buf;
+    real_t *m        = c + (size_t)(L + 1) * D;
+    real_t *q0       = m + (size_t)L * D;
+    real_t *k0       = q0 + (size_t)L * D;
+    real_t *q_tilde  = k0 + (size_t)L * D;
+    real_t *k_tilde  = q_tilde + (size_t)L * D;
+    real_t *q        = k_tilde + (size_t)L * D;
+    real_t *k        = q + (size_t)L * D;
+    real_t *v        = k + (size_t)L * D;
+    real_t *u_vec    = v + (size_t)L * D;
+    real_t *p_vec    = u_vec + (size_t)L * D;
+    real_t *o_khl    = p_vec + (size_t)L * D;
+    real_t *o_tot    = o_khl + (size_t)L * D;
+    real_t *q_invn   = o_tot + (size_t)L * D;
+    real_t *k_invn   = q_invn + (size_t)L * H;
+    real_t *lam      = k_invn + (size_t)L * H;
+    real_t *raw_w_sv = lam + (size_t)L * H;
+    real_t *w_gate   = raw_w_sv + (size_t)L * H;
+    real_t *beta     = w_gate + (size_t)L * H;
+    real_t *eta_sc   = beta + (size_t)L * H;
+    real_t *s_den    = eta_sc + (size_t)L * H;
+    real_t *S        = s_den + (size_t)L * H;
+    real_t *P        = S + (size_t)(L + 1) * H * dd;
+    real_t *Ptilde   = P + (size_t)(L + 1) * H * dd;
+    real_t *lap_re   = Ptilde + (size_t)L * H * dd;
+    real_t *lap_im   = lap_re + (size_t)(L + 1) * C;
+
+    real_t rho_c = sigmoid_f(layer->phys_scalars[0]);
+    const real_t *lap_a_raw = layer->phys_scalars + 1 + H;
+    const real_t *lap_w     = lap_a_raw + C;
+    const real_t *lap_mix   = lap_w + C;
+
+    memset(c, 0, (size_t)D * sizeof(real_t));
+    memset(S, 0, (size_t)H * dd * sizeof(real_t));
+    memset(P, 0, (size_t)H * dd * sizeof(real_t));
+    memset(lap_re, 0, (size_t)C * sizeof(real_t));
+    memset(lap_im, 0, (size_t)C * sizeof(real_t));
+
+    for (int h = 0; h < H; ++h) {
+        real_t s0 = layer->phys_scalars[1 + h];
+        real_t *Sh = S + (size_t)h * dd;
+        real_t *Ph = P + (size_t)h * dd;
+        for (int i = 0; i < d; ++i) {
+            Sh[i * d + i] = s0;
+            Ph[i * d + i] = 1.0;
+        }
+    }
+
+    real_t raw_l[16], raw_w[16], raw_b[16];
+    for (int t = 0; t < L; ++t) {
+        const real_t *xt = X + (size_t)t * D;
+        const real_t *cp = c + (size_t)t * D;
+        real_t *cc = c + (size_t)(t + 1) * D;
+        real_t *mt = m + (size_t)t * D;
+
+        for (int i = 0; i < D; ++i) cc[i] = rho_c * cp[i] + (1.0 - rho_c) * xt[i];
+        matvec_fwd(layer->Wk_bind_a, cp, NULL, mt, D, D);
+        for (int i = 0; i < D; ++i) mt[i] = tanh(mt[i]);
+
+        matvec_fwd(layer->Wq, xt, NULL, q0 + (size_t)t * D, D, D);
+        matvec_fwd(layer->Wk, xt, NULL, k0 + (size_t)t * D, D, D);
+        matvec_fwd(layer->Wv, xt, NULL, v  + (size_t)t * D, D, D);
+
+        bind_and_norm_fwd(q0 + (size_t)t * D, mt, q_tilde + (size_t)t * D,
+                          q + (size_t)t * D, q_invn + (size_t)t * H, D, H, d);
+        bind_and_norm_fwd(k0 + (size_t)t * D, mt, k_tilde + (size_t)t * D,
+                          k + (size_t)t * D, k_invn + (size_t)t * H, D, H, d);
+
+        matvec_fwd(layer->W_gate1, xt, layer->b_gate1, raw_l, H, D);
+        matvec_fwd(layer->W_gate2, xt, layer->b_gate2, raw_w, H, D);
+        matvec_fwd(layer->W_gate3, xt, layer->b_gate3, raw_b, H, D);
+
+        /* Parallel Selective-Pole Laplace Context */
+        const real_t *lre_p = lap_re + (size_t)t * C;
+        const real_t *lim_p = lap_im + (size_t)t * C;
+        real_t *lre_c = lap_re + (size_t)(t + 1) * C;
+        real_t *lim_c = lap_im + (size_t)(t + 1) * C;
+        for (int ci = 0; ci < C; ++ci) {
+            real_t r = exp(-(softplus_f(lap_a_raw[ci]) + 1e-4));
+            real_t a_re = r * cos(lap_w[ci]);
+            real_t a_im = r * sin(lap_w[ci]);
+            real_t b_sc = 1.0 - r;
+            lre_c[ci] = a_re * lre_p[ci] - a_im * lim_p[ci] + b_sc * xt[2 * ci];
+            lim_c[ci] = a_im * lre_p[ci] + a_re * lim_p[ci] + b_sc * xt[2 * ci + 1];
+        }
+
+        /* Reflective Kalman-Householder Update per head */
+        for (int h = 0; h < H; ++h) {
+            real_t lt = sigmoid_f(raw_l[h]);
+            real_t wt = exp(6.0 * tanh(raw_w[h] / 6.0));
+            real_t bt = 2.0 * sigmoid_f(raw_b[h]);
+            lam[(size_t)t * H + h]      = lt;
+            raw_w_sv[(size_t)t * H + h] = raw_w[h];
+            w_gate[(size_t)t * H + h]   = wt;
+            beta[(size_t)t * H + h]     = bt;
+
+            const real_t *Sp = S + (size_t)t * H * dd + (size_t)h * dd;
+            real_t *Sc       = S + (size_t)(t + 1) * H * dd + (size_t)h * dd;
+            const real_t *Pp = P + (size_t)t * H * dd + (size_t)h * dd;
+            real_t *Pc       = P + (size_t)(t + 1) * H * dd + (size_t)h * dd;
+            real_t *Pt       = Ptilde + (size_t)t * H * dd + (size_t)h * dd;
+
+            const real_t *kt = k + (size_t)t * D + h * d;
+            const real_t *qt = q + (size_t)t * D + h * d;
+            const real_t *vt = v + (size_t)t * D + h * d;
+            real_t *ut       = u_vec + (size_t)t * D + h * d;
+            real_t *pt       = p_vec + (size_t)t * D + h * d;
+            real_t *ok       = o_khl + (size_t)t * D + h * d;
+
+            for (int i = 0; i < d; ++i) {
+                for (int j = 0; j < d; ++j) {
+                    Pt[i * d + j] = lt * Pp[i * d + j] + (i == j ? (1.0 - lt) : 0.0);
+                }
+            }
+            real_t alpha = 0.0;
+            for (int i = 0; i < d; ++i) {
+                const real_t *pt_row = Pt + i * d;
+                const real_t *sp_row = Sp + i * d;
+                real_t ua = 0.0, pa = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    ua += pt_row[j] * kt[j];
+                    pa += sp_row[j] * kt[j];
+                }
+                ut[i] = ua;
+                pt[i] = pa;
+                alpha += kt[i] * ua;
+            }
+            real_t sd = 1.0 + wt * alpha;
+            real_t et = wt / sd;
+            real_t gm = bt * et; /* reflective Kalman gain scalar */
+            s_den[(size_t)t * H + h]  = sd;
+            eta_sc[(size_t)t * H + h] = et;
+
+            for (int i = 0; i < d; ++i) {
+                real_t ei   = vt[i] - pt[i];
+                real_t e_gm = ei * gm;
+                real_t u_et = ut[i] * et;
+                const real_t *sp_row = Sp + i * d;
+                const real_t *pt_row = Pt + i * d;
+                real_t *sc_row = Sc + i * d;
+                real_t *pc_row = Pc + i * d;
+                real_t o_acc = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    real_t sv = sp_row[j] + e_gm * ut[j];
+                    sc_row[j] = sv;
+                    pc_row[j] = pt_row[j] - u_et * ut[j];
+                    o_acc += sv * qt[j];
+                }
+                ok[i] = o_acc;
+            }
+        }
+
+        real_t *ot = o_tot + (size_t)t * D;
+        const real_t *ok = o_khl + (size_t)t * D;
+        for (int ci = 0; ci < C; ++ci) {
+            ot[2 * ci]     = ok[2 * ci]     + lap_mix[ci] * lre_c[ci];
+            ot[2 * ci + 1] = ok[2 * ci + 1] + lap_mix[ci] * lim_c[ci];
+        }
+        matvec_fwd(layer->Wo, ot, NULL, Y + (size_t)t * D, D, D);
+    }
+    return 0.0;
+}
+
+static void khl_backward(const SeqLayer *layer, const real_t *restrict X,
+                         const real_t *restrict dY, real_t *restrict dX,
+                         int L, SeqWorkspace *ws) {
+    int D = layer->D, H = layer->H, d = layer->d_head, C = D / 2;
+    int dd = d * d;
+
+    const real_t *c        = ws->buf;
+    const real_t *m        = c + (size_t)(L + 1) * D;
+    const real_t *q0       = m + (size_t)L * D;
+    const real_t *k0       = q0 + (size_t)L * D;
+    const real_t *q_tilde  = k0 + (size_t)L * D;
+    const real_t *k_tilde  = q_tilde + (size_t)L * D;
+    const real_t *q        = k_tilde + (size_t)L * D;
+    const real_t *k        = q + (size_t)L * D;
+    const real_t *v        = k + (size_t)L * D;
+    const real_t *u_vec    = v + (size_t)L * D;
+    const real_t *p_vec    = u_vec + (size_t)L * D;
+    const real_t *o_khl    = p_vec + (size_t)L * D;
+    const real_t *o_tot    = o_khl + (size_t)L * D;
+    const real_t *q_invn   = o_tot + (size_t)L * D;
+    const real_t *k_invn   = q_invn + (size_t)L * H;
+    const real_t *lam      = k_invn + (size_t)L * H;
+    const real_t *raw_w_sv = lam + (size_t)L * H;
+    const real_t *w_gate   = raw_w_sv + (size_t)L * H;
+    const real_t *beta     = w_gate + (size_t)L * H;
+    const real_t *eta_sc   = beta + (size_t)L * H;
+    const real_t *s_den    = eta_sc + (size_t)L * H;
+    const real_t *S        = s_den + (size_t)L * H;
+    const real_t *P        = S + (size_t)(L + 1) * H * dd;
+    const real_t *Ptilde   = P + (size_t)(L + 1) * H * dd;
+    const real_t *lap_re   = Ptilde + (size_t)L * H * dd;
+    const real_t *lap_im   = lap_re + (size_t)(L + 1) * C;
+
+    real_t *dS     = ws->grad_buf;
+    real_t *dP     = dS + (size_t)H * dd;
+    real_t *dPt    = dP + (size_t)H * dd;
+    real_t *dc     = dPt + (size_t)dd;
+    real_t *do_t   = dc + D;
+    real_t *dq     = do_t + D;
+    real_t *dk     = dq + D;
+    real_t *dv     = dk + D;
+    real_t *dq0    = dv + D;
+    real_t *dk0    = dq0 + D;
+    real_t *dm     = dk0 + D;
+    real_t *dm_r   = dm + D;
+    real_t *dl_re  = dm_r + D;
+    real_t *dl_im  = dl_re + C;
+
+    memset(dS, 0, (size_t)H * dd * sizeof(real_t));
+    memset(dP, 0, (size_t)H * dd * sizeof(real_t));
+    memset(dc, 0, (size_t)D * sizeof(real_t));
+    memset(dl_re, 0, (size_t)2 * C * sizeof(real_t));
+
+    real_t rho_c = sigmoid_f(layer->phys_scalars[0]);
+    real_t drho_c = 0.0;
+    const real_t *lap_a_raw = layer->phys_scalars + 1 + H;
+    const real_t *lap_w     = lap_a_raw + C;
+    const real_t *lap_mix   = lap_w + C;
+
+    real_t *dWo  = grad_ptr(layer, layer->Wo);
+    real_t *dWq  = grad_ptr(layer, layer->Wq);
+    real_t *dWk  = grad_ptr(layer, layer->Wk);
+    real_t *dWv  = grad_ptr(layer, layer->Wv);
+    real_t *dWb  = grad_ptr(layer, layer->Wk_bind_a);
+    real_t *dWlm = grad_ptr(layer, layer->W_gate1);
+    real_t *dblm = grad_ptr(layer, layer->b_gate1);
+    real_t *dWwg = grad_ptr(layer, layer->W_gate2);
+    real_t *dbwg = grad_ptr(layer, layer->b_gate2);
+    real_t *dWbt = grad_ptr(layer, layer->W_gate3);
+    real_t *dbbt = grad_ptr(layer, layer->b_gate3);
+    real_t *dphys = grad_ptr(layer, layer->phys_scalars);
+    real_t *dlap_a = dphys + 1 + H;
+    real_t *dlap_w = dlap_a + C;
+    real_t *dlap_m = dlap_w + C;
+
+    real_t draw_l[16], draw_w[16], draw_b[16], de_v[64], dg_v[64], du_v[64], e_v[64];
+
+    for (int t = L - 1; t >= 0; --t) {
+        const real_t *xt = X + (size_t)t * D;
+        real_t *dxt = dX + (size_t)t * D;
+
+        memset(do_t, 0, (size_t)D * sizeof(real_t));
+        matvec_bwd(layer->Wo, o_tot + (size_t)t * D, dY + (size_t)t * D, do_t, dWo, NULL, D, D);
+
+        /* Backprop Laplace branch */
+        const real_t *lre_p = lap_re + (size_t)t * C;
+        const real_t *lim_p = lap_im + (size_t)t * C;
+        const real_t *lre_c = lap_re + (size_t)(t + 1) * C;
+        const real_t *lim_c = lap_im + (size_t)(t + 1) * C;
+        for (int ci = 0; ci < C; ++ci) {
+            dlap_m[ci] += do_t[2 * ci] * lre_c[ci] + do_t[2 * ci + 1] * lim_c[ci];
+            real_t dhr = dl_re[ci] + do_t[2 * ci] * lap_mix[ci];
+            real_t dhi = dl_im[ci] + do_t[2 * ci + 1] * lap_mix[ci];
+
+            real_t r  = exp(-(softplus_f(lap_a_raw[ci]) + 1e-4));
+            real_t co = cos(lap_w[ci]);
+            real_t si = sin(lap_w[ci]);
+            real_t a_re = r * co;
+            real_t a_im = r * si;
+            real_t b_sc = 1.0 - r;
+
+            dxt[2 * ci]     += dhr * b_sc;
+            dxt[2 * ci + 1] += dhi * b_sc;
+
+            real_t da_re = dhr * lre_p[ci] + dhi * lim_p[ci];
+            real_t da_im = -dhr * lim_p[ci] + dhi * lre_p[ci];
+            real_t dr = da_re * co + da_im * si - (dhr * xt[2 * ci] + dhi * xt[2 * ci + 1]);
+            dlap_a[ci] += dr * (-r) * sigmoid_f(lap_a_raw[ci]);
+            dlap_w[ci] += da_re * (-r * si) + da_im * (r * co);
+
+            dl_re[ci] = a_re * dhr + a_im * dhi;
+            dl_im[ci] = -a_im * dhr + a_re * dhi;
+        }
+
+        /* Backprop Reflective Kalman-Householder per head */
+        for (int h = 0; h < H; ++h) {
+            real_t lt = lam[(size_t)t * H + h];
+            real_t rw = raw_w_sv[(size_t)t * H + h];
+            real_t wt = w_gate[(size_t)t * H + h];
+            real_t bt = beta[(size_t)t * H + h];
+            real_t et = eta_sc[(size_t)t * H + h];
+            real_t sd = s_den[(size_t)t * H + h];
+            real_t gm = bt * et;
+
+            const real_t *Sp = S + (size_t)t * H * dd + (size_t)h * dd;
+            const real_t *Sc = S + (size_t)(t + 1) * H * dd + (size_t)h * dd;
+            const real_t *Pp = P + (size_t)t * H * dd + (size_t)h * dd;
+            const real_t *Pt = Ptilde + (size_t)t * H * dd + (size_t)h * dd;
+
+            real_t *dSh = dS + (size_t)h * dd;
+            real_t *dPh = dP + (size_t)h * dd;
+
+            const real_t *kt = k + (size_t)t * D + h * d;
+            const real_t *qt = q + (size_t)t * D + h * d;
+            const real_t *vt = v + (size_t)t * D + h * d;
+            const real_t *ut = u_vec + (size_t)t * D + h * d;
+            const real_t *pt = p_vec + (size_t)t * D + h * d;
+            const real_t *ot_g = do_t + h * d;
+
+            real_t *dqt = dq + h * d;
+            real_t *dkt = dk + h * d;
+            real_t *dvt = dv + h * d;
+
+            /* 1. o_khl = Sc * q */
+            for (int j = 0; j < d; ++j) dqt[j] = 0.0;
+            for (int i = 0; i < d; ++i) {
+                real_t gi = ot_g[i];
+                const real_t *sc_row = Sc + i * d;
+                real_t *ds_row = dSh + i * d;
+                for (int j = 0; j < d; ++j) {
+                    dqt[j]    += sc_row[j] * gi;
+                    ds_row[j] += gi * qt[j];
+                }
+            }
+
+            /* 2. S_curr = S_prev + e * (gm * u)^T */
+            for (int j = 0; j < d; ++j) dg_v[j] = 0.0;
+            for (int i = 0; i < d; ++i) {
+                e_v[i] = vt[i] - pt[i];
+                const real_t *ds_row = dSh + i * d;
+                real_t de = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    de      += ds_row[j] * (gm * ut[j]);
+                    dg_v[j] += ds_row[j] * e_v[i];
+                }
+                de_v[i] = de;
+                dvt[i]  = de;
+            }
+
+            for (int j = 0; j < d; ++j) dkt[j] = 0.0;
+            for (int i = 0; i < d; ++i) {
+                real_t dpi = -de_v[i];
+                const real_t *sp_row = Sp + i * d;
+                real_t *ds_row = dSh + i * d;
+                for (int j = 0; j < d; ++j) {
+                    dkt[j]    += sp_row[j] * dpi;
+                    ds_row[j] += dpi * kt[j];
+                }
+            }
+
+            /* 3. gm = bt * et and P_curr = P_tilde - et * u * u^T */
+            real_t dgm = 0.0;
+            real_t deta_P = 0.0;
+            for (int i = 0; i < d; ++i) {
+                dgm += dg_v[i] * ut[i];
+                real_t dp_u = 0.0, dpt_u = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    dp_u  += dPh[i * d + j] * ut[j];
+                    dpt_u += dPh[j * d + i] * ut[j];
+                }
+                deta_P -= ut[i] * dp_u;
+                du_v[i] = gm * dg_v[i] - et * (dp_u + dpt_u);
+            }
+            real_t dbeta = dgm * et;
+            real_t deta  = dgm * bt + deta_P;
+
+            /* 4. eta = w / (1 + w * alpha), w = exp(6 * tanh(rw / 6)), beta = 2 * sig(rb) */
+            real_t dw     = deta / (sd * sd);
+            real_t dalpha = -deta * et * et;
+            real_t th_w   = tanh(rw / 6.0);
+            draw_w[h]     = dw * wt * (1.0 - th_w * th_w);
+            draw_b[h]     = dbeta * bt * (1.0 - 0.5 * bt);
+
+            for (int i = 0; i < d; ++i) {
+                dkt[i]  += dalpha * ut[i];
+                du_v[i] += dalpha * kt[i];
+            }
+
+            /* 5. u = P_tilde * k */
+            for (int i = 0; i < d; ++i) {
+                real_t dui = du_v[i];
+                const real_t *pt_row = Pt + i * d;
+                const real_t *dp_row = dPh + i * d;
+                real_t *dpt_row = dPt + i * d;
+                for (int j = 0; j < d; ++j) {
+                    dpt_row[j] = dp_row[j] + dui * kt[j];
+                    dkt[j]    += pt_row[j] * dui;
+                }
+            }
+
+            /* 6. P_tilde = lam * P_prev + (1 - lam) * I */
+            real_t dlam = 0.0;
+            for (int i = 0; i < d; ++i) {
+                for (int j = 0; j < d; ++j) {
+                    real_t v_dpt = dPt[i * d + j];
+                    dlam += v_dpt * (Pp[i * d + j] - (i == j ? 1.0 : 0.0));
+                    dPh[i * d + j] = lt * v_dpt;
+                }
+            }
+            draw_l[h] = dlam * lt * (1.0 - lt);
+        }
+
+        /* Backprop through bilinear binding & norm */
+        memset(dm, 0, (size_t)D * sizeof(real_t));
+        bind_and_norm_bwd(q0 + (size_t)t * D, m + (size_t)t * D, q + (size_t)t * D,
+                          q_invn + (size_t)t * H, dq, dq0, dm, D, H, d);
+        bind_and_norm_bwd(k0 + (size_t)t * D, m + (size_t)t * D, k + (size_t)t * D,
+                          k_invn + (size_t)t * H, dk, dk0, dm, D, H, d);
+
+        matvec_bwd(layer->Wq, xt, dq0, dxt, dWq, NULL, D, D);
+        matvec_bwd(layer->Wk, xt, dk0, dxt, dWk, NULL, D, D);
+        matvec_bwd(layer->Wv, xt, dv,  dxt, dWv, NULL, D, D);
+        matvec_bwd(layer->W_gate1, xt, draw_l, dxt, dWlm, dblm, H, D);
+        matvec_bwd(layer->W_gate2, xt, draw_w, dxt, dWwg, dbwg, H, D);
+        matvec_bwd(layer->W_gate3, xt, draw_b, dxt, dWbt, dbbt, H, D);
+
+        const real_t *cp = c + (size_t)t * D;
+        for (int i = 0; i < D; ++i) {
+            real_t dci = dc[i];
+            drho_c += dci * (cp[i] - xt[i]);
+            dxt[i] += dci * (1.0 - rho_c);
+            dc[i]   = dci * rho_c;
+        }
+        const real_t *mt = m + (size_t)t * D;
+        for (int i = 0; i < D; ++i) dm_r[i] = dm[i] * (1.0 - mt[i] * mt[i]);
+        matvec_bwd(layer->Wk_bind_a, cp, dm_r, dc, dWb, NULL, D, D);
+    }
+
+    dphys[0] += drho_c * rho_c * (1.0 - rho_c);
+    for (int h = 0; h < H; ++h) {
+        const real_t *dSh = dS + (size_t)h * dd;
+        real_t tr = 0.0;
+        for (int i = 0; i < d; ++i) tr += dSh[i * d + i];
+        dphys[1 + h] += tr;
+    }
+}
+
+/* =========================================================================
+ *  ARCH 8: KHL-v2 (Congruence-Consistent Kalman-Householder-Laplace)
+ *    Substep A: Prior-stabilized Kalman/RLS write with selective S decay gamma_t
+ *      P_tilde = lam * P_prev + (1 - lam) * I
+ *      u = P_tilde * k,  s = 1 + w * (k^T u),  eta = w / s
+ *      S_mid = gam * S_prev + (v - gam * S_prev * k) * (eta * u)^T
+ *      P_mid = P_tilde - eta * u * u^T
+ *    Substep B: Exact O(d^2) Householder Congruence on BOTH S and P (H = I - tau * k k^T):
+ *      S_curr = S_mid * H = S_mid - tau * (S_mid * k) * k^T
+ *      P_curr = H * P_mid * H^T = P_mid - tau * (z k^T + k z^T) + tau^2 * (k^T z) * k k^T
+ *        where z = P_mid * k
+ *    Guarantees:
+ *      - Swapping memory keys swaps the Kalman confidence ellipsoid P in lockstep!
+ *      - Selective decay gam_t allows forgetting stale n-grams on natural language!
+ *      - Zero matrix inversions, strictly O(d^2) per step, provably PSD P_t!
+ * ========================================================================= */
+
+static real_t khl_v2_forward(const SeqLayer *layer, const real_t *restrict X,
+                             real_t *restrict Y, int L, SeqWorkspace *ws) {
+    int D = layer->D, H = layer->H, d = layer->d_head, C = D / 2;
+    int dd = d * d;
+
+    real_t *c       = ws->buf;
+    real_t *m       = c + (size_t)(L + 1) * D;
+    real_t *q0      = m + (size_t)L * D;
+    real_t *k0      = q0 + (size_t)L * D;
+    real_t *q_tilde = k0 + (size_t)L * D;
+    real_t *k_tilde = q_tilde + (size_t)L * D;
+    real_t *q       = k_tilde + (size_t)L * D;
+    real_t *k       = q + (size_t)L * D;
+    real_t *v       = k + (size_t)L * D;
+    real_t *u_vec   = v + (size_t)L * D;
+    real_t *p_vec   = u_vec + (size_t)L * D;
+    real_t *qS_vec  = p_vec + (size_t)L * D;
+    real_t *z_vec   = qS_vec + (size_t)L * D;
+    real_t *o_khl   = z_vec + (size_t)L * D;
+    real_t *o_tot   = o_khl + (size_t)L * D;
+    real_t *q_invn  = o_tot + (size_t)L * D;
+    real_t *k_invn  = q_invn + (size_t)L * H;
+    real_t *lam     = k_invn + (size_t)L * H;
+    real_t *w_gate  = lam + (size_t)L * H;
+    real_t *gam     = w_gate + (size_t)L * H;
+    real_t *tau     = gam + (size_t)L * H;
+    real_t *eta_sc  = tau + (size_t)L * H;
+    real_t *s_den   = eta_sc + (size_t)L * H;
+    real_t *zeta_sv = s_den + (size_t)L * H;
+    real_t *S       = zeta_sv + (size_t)L * H;
+    real_t *S_mid   = S + (size_t)(L + 1) * H * dd;
+    real_t *P       = S_mid + (size_t)L * H * dd;
+    real_t *Ptilde  = P + (size_t)(L + 1) * H * dd;
+    real_t *P_mid   = Ptilde + (size_t)L * H * dd;
+    real_t *lap_re  = P_mid + (size_t)L * H * dd;
+    real_t *lap_im  = lap_re + (size_t)(L + 1) * C;
+
+    real_t rho_c = sigmoid_f(layer->phys_scalars[0]);
+    const real_t *lap_a_raw = layer->phys_scalars + 1 + H;
+    const real_t *lap_w     = lap_a_raw + C;
+    const real_t *lap_mix   = lap_w + C;
+
+    memset(c, 0, (size_t)D * sizeof(real_t));
+    memset(S, 0, (size_t)H * dd * sizeof(real_t));
+    memset(P, 0, (size_t)H * dd * sizeof(real_t));
+    memset(lap_re, 0, (size_t)C * sizeof(real_t));
+    memset(lap_im, 0, (size_t)C * sizeof(real_t));
+
+    for (int h = 0; h < H; ++h) {
+        real_t s0 = layer->phys_scalars[1 + h];
+        real_t *Sh = S + (size_t)h * dd;
+        real_t *Ph = P + (size_t)h * dd;
+        for (int i = 0; i < d; ++i) {
+            Sh[i * d + i] = s0;
+            Ph[i * d + i] = 1.0;
+        }
+    }
+
+    real_t raw_l[16], raw_w[16], raw_g[16], raw_t[16];
+    for (int t = 0; t < L; ++t) {
+        const real_t *xt = X + (size_t)t * D;
+        const real_t *cp = c + (size_t)t * D;
+        real_t *cc = c + (size_t)(t + 1) * D;
+        real_t *mt = m + (size_t)t * D;
+
+        for (int i = 0; i < D; ++i) cc[i] = rho_c * cp[i] + (1.0 - rho_c) * xt[i];
+        matvec_fwd(layer->Wk_bind_a, cp, NULL, mt, D, D);
+        for (int i = 0; i < D; ++i) mt[i] = tanh(mt[i]);
+
+        matvec_fwd(layer->Wq, xt, NULL, q0 + (size_t)t * D, D, D);
+        matvec_fwd(layer->Wk, xt, NULL, k0 + (size_t)t * D, D, D);
+        matvec_fwd(layer->Wv, xt, NULL, v  + (size_t)t * D, D, D);
+
+        bind_and_norm_fwd(q0 + (size_t)t * D, mt, q_tilde + (size_t)t * D,
+                          q + (size_t)t * D, q_invn + (size_t)t * H, D, H, d);
+        bind_and_norm_fwd(k0 + (size_t)t * D, mt, k_tilde + (size_t)t * D,
+                          k + (size_t)t * D, k_invn + (size_t)t * H, D, H, d);
+
+        matvec_fwd(layer->W_gate1, xt, layer->b_gate1, raw_l, H, D);
+        matvec_fwd(layer->W_gate2, xt, layer->b_gate2, raw_w, H, D);
+        matvec_fwd(layer->W_gate3, xt, layer->b_gate3, raw_g, H, D);
+        matvec_fwd(layer->W_gate4, xt, layer->b_gate4, raw_t, H, D);
+
+        /* Parallel Selective-Pole Laplace Context */
+        const real_t *lre_p = lap_re + (size_t)t * C;
+        const real_t *lim_p = lap_im + (size_t)t * C;
+        real_t *lre_c = lap_re + (size_t)(t + 1) * C;
+        real_t *lim_c = lap_im + (size_t)(t + 1) * C;
+        for (int ci = 0; ci < C; ++ci) {
+            real_t r = exp(-(softplus_f(lap_a_raw[ci]) + 1e-4));
+            real_t a_re = r * cos(lap_w[ci]);
+            real_t a_im = r * sin(lap_w[ci]);
+            real_t b_sc = 1.0 - r;
+            lre_c[ci] = a_re * lre_p[ci] - a_im * lim_p[ci] + b_sc * xt[2 * ci];
+            lim_c[ci] = a_im * lre_p[ci] + a_re * lim_p[ci] + b_sc * xt[2 * ci + 1];
+        }
+
+        for (int h = 0; h < H; ++h) {
+            real_t lt = sigmoid_f(raw_l[h]);
+            real_t wt = sigmoid_f(raw_w[h]);
+            real_t gt = sigmoid_f(raw_g[h]);
+            real_t tt = 2.0 * sigmoid_f(raw_t[h]);
+            lam[(size_t)t * H + h]    = lt;
+            w_gate[(size_t)t * H + h] = wt;
+            gam[(size_t)t * H + h]    = gt;
+            tau[(size_t)t * H + h]    = tt;
+
+            const real_t *Sp = S + (size_t)t * H * dd + (size_t)h * dd;
+            real_t *Sm       = S_mid + (size_t)t * H * dd + (size_t)h * dd;
+            real_t *Sc       = S + (size_t)(t + 1) * H * dd + (size_t)h * dd;
+            const real_t *Pp = P + (size_t)t * H * dd + (size_t)h * dd;
+            real_t *Pt       = Ptilde + (size_t)t * H * dd + (size_t)h * dd;
+            real_t *Pm       = P_mid + (size_t)t * H * dd + (size_t)h * dd;
+            real_t *Pc       = P + (size_t)(t + 1) * H * dd + (size_t)h * dd;
+
+            const real_t *kt = k + (size_t)t * D + h * d;
+            const real_t *qt = q + (size_t)t * D + h * d;
+            const real_t *vt = v + (size_t)t * D + h * d;
+            real_t *ut       = u_vec + (size_t)t * D + h * d;
+            real_t *pt       = p_vec + (size_t)t * D + h * d;
+            real_t *qst      = qS_vec + (size_t)t * D + h * d;
+            real_t *zt       = z_vec + (size_t)t * D + h * d;
+            real_t *ok       = o_khl + (size_t)t * D + h * d;
+
+            /* Substep A: Kalman Write with selective S decay gam_t */
+            for (int i = 0; i < d; ++i) {
+                for (int j = 0; j < d; ++j) {
+                    Pt[i * d + j] = lt * Pp[i * d + j] + (i == j ? (1.0 - lt) : 0.0);
+                }
+            }
+            real_t alpha = 0.0;
+            for (int i = 0; i < d; ++i) {
+                const real_t *pt_row = Pt + i * d;
+                const real_t *sp_row = Sp + i * d;
+                real_t ua = 0.0, pa = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    ua += pt_row[j] * kt[j];
+                    pa += sp_row[j] * kt[j];
+                }
+                ut[i] = ua;
+                pt[i] = pa;
+                alpha += kt[i] * ua;
+            }
+            real_t sd = 1.0 + wt * alpha;
+            real_t et = wt / sd;
+            s_den[(size_t)t * H + h]  = sd;
+            eta_sc[(size_t)t * H + h] = et;
+
+            for (int i = 0; i < d; ++i) {
+                real_t ei = vt[i] - gt * pt[i];
+                real_t e_et = ei * et;
+                real_t u_et = ut[i] * et;
+                const real_t *sp_row = Sp + i * d;
+                const real_t *pt_row = Pt + i * d;
+                real_t *sm_row = Sm + i * d;
+                real_t *pm_row = Pm + i * d;
+                real_t qsa = 0.0, za = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    real_t smv = gt * sp_row[j] + e_et * ut[j];
+                    real_t pmv = pt_row[j] - u_et * ut[j];
+                    sm_row[j] = smv;
+                    pm_row[j] = pmv;
+                    qsa += smv * kt[j];
+                    za  += pmv * kt[j];
+                }
+                qst[i] = qsa;
+                zt[i]  = za;
+            }
+
+            /* Substep B: Exact O(d^2) Householder Congruence H = I - tau * k k^T on BOTH S and P */
+            real_t zeta = 0.0;
+            for (int i = 0; i < d; ++i) zeta += kt[i] * zt[i];
+            zeta_sv[(size_t)t * H + h] = zeta;
+            real_t t2_zeta = tt * tt * zeta;
+
+            for (int i = 0; i < d; ++i) {
+                const real_t *sm_row = Sm + i * d;
+                const real_t *pm_row = Pm + i * d;
+                real_t *sc_row = Sc + i * d;
+                real_t *pc_row = Pc + i * d;
+                real_t o_acc = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    real_t scv = sm_row[j] - tt * qst[i] * kt[j];
+                    real_t pcv = pm_row[j] - tt * (zt[i] * kt[j] + kt[i] * zt[j])
+                                           + t2_zeta * kt[i] * kt[j];
+                    sc_row[j] = scv;
+                    pc_row[j] = pcv;
+                    o_acc += scv * qt[j];
+                }
+                ok[i] = o_acc;
+            }
+        }
+
+        real_t *ot = o_tot + (size_t)t * D;
+        const real_t *ok = o_khl + (size_t)t * D;
+        for (int ci = 0; ci < C; ++ci) {
+            ot[2 * ci]     = ok[2 * ci]     + lap_mix[ci] * lre_c[ci];
+            ot[2 * ci + 1] = ok[2 * ci + 1] + lap_mix[ci] * lim_c[ci];
+        }
+        matvec_fwd(layer->Wo, ot, NULL, Y + (size_t)t * D, D, D);
+    }
+    return 0.0;
+}
+
+static void khl_v2_backward(const SeqLayer *layer, const real_t *restrict X,
+                            const real_t *restrict dY, real_t *restrict dX,
+                            int L, SeqWorkspace *ws) {
+    int D = layer->D, H = layer->H, d = layer->d_head, C = D / 2;
+    int dd = d * d;
+
+    const real_t *c       = ws->buf;
+    const real_t *m       = c + (size_t)(L + 1) * D;
+    const real_t *q0      = m + (size_t)L * D;
+    const real_t *k0      = q0 + (size_t)L * D;
+    const real_t *q_tilde = k0 + (size_t)L * D;
+    const real_t *k_tilde = q_tilde + (size_t)L * D;
+    const real_t *q       = k_tilde + (size_t)L * D;
+    const real_t *k       = q + (size_t)L * D;
+    const real_t *v       = k + (size_t)L * D;
+    const real_t *u_vec   = v + (size_t)L * D;
+    const real_t *p_vec   = u_vec + (size_t)L * D;
+    const real_t *qS_vec  = p_vec + (size_t)L * D;
+    const real_t *z_vec   = qS_vec + (size_t)L * D;
+    const real_t *o_khl   = z_vec + (size_t)L * D;
+    const real_t *o_tot   = o_khl + (size_t)L * D;
+    const real_t *q_invn  = o_tot + (size_t)L * D;
+    const real_t *k_invn  = q_invn + (size_t)L * H;
+    const real_t *lam     = k_invn + (size_t)L * H;
+    const real_t *w_gate  = lam + (size_t)L * H;
+    const real_t *gam     = w_gate + (size_t)L * H;
+    const real_t *tau     = gam + (size_t)L * H;
+    const real_t *eta_sc  = tau + (size_t)L * H;
+    const real_t *s_den   = eta_sc + (size_t)L * H;
+    const real_t *zeta_sv = s_den + (size_t)L * H;
+    const real_t *S       = zeta_sv + (size_t)L * H;
+    const real_t *S_mid   = S + (size_t)(L + 1) * H * dd;
+    const real_t *P       = S_mid + (size_t)L * H * dd;
+    const real_t *Ptilde  = P + (size_t)(L + 1) * H * dd;
+    const real_t *P_mid   = Ptilde + (size_t)L * H * dd;
+    const real_t *lap_re  = P_mid + (size_t)L * H * dd;
+    const real_t *lap_im  = lap_re + (size_t)(L + 1) * C;
+
+    real_t *dS     = ws->grad_buf;
+    real_t *dP     = dS + (size_t)H * dd;
+    real_t *dPt    = dP + (size_t)H * dd;
+    real_t *dSm    = dPt + (size_t)dd;
+    real_t *dPm    = dSm + (size_t)dd;
+    real_t *dc     = dPm + (size_t)dd;
+    real_t *do_t   = dc + D;
+    real_t *dq     = do_t + D;
+    real_t *dk     = dq + D;
+    real_t *dv     = dk + D;
+    real_t *dq0    = dv + D;
+    real_t *dk0    = dq0 + D;
+    real_t *dm     = dk0 + D;
+    real_t *dm_r   = dm + D;
+    real_t *dl_re  = dm_r + D;
+    real_t *dl_im  = dl_re + C;
+
+    memset(dS, 0, (size_t)H * dd * sizeof(real_t));
+    memset(dP, 0, (size_t)H * dd * sizeof(real_t));
+    memset(dc, 0, (size_t)D * sizeof(real_t));
+    memset(dl_re, 0, (size_t)2 * C * sizeof(real_t));
+
+    real_t rho_c = sigmoid_f(layer->phys_scalars[0]);
+    real_t drho_c = 0.0;
+    const real_t *lap_a_raw = layer->phys_scalars + 1 + H;
+    const real_t *lap_w     = lap_a_raw + C;
+    const real_t *lap_mix   = lap_w + C;
+
+    real_t *dWo  = grad_ptr(layer, layer->Wo);
+    real_t *dWq  = grad_ptr(layer, layer->Wq);
+    real_t *dWk  = grad_ptr(layer, layer->Wk);
+    real_t *dWv  = grad_ptr(layer, layer->Wv);
+    real_t *dWb  = grad_ptr(layer, layer->Wk_bind_a);
+    real_t *dWlm = grad_ptr(layer, layer->W_gate1);
+    real_t *dblm = grad_ptr(layer, layer->b_gate1);
+    real_t *dWwg = grad_ptr(layer, layer->W_gate2);
+    real_t *dbwg = grad_ptr(layer, layer->b_gate2);
+    real_t *dWgm = grad_ptr(layer, layer->W_gate3);
+    real_t *dbgm = grad_ptr(layer, layer->b_gate3);
+    real_t *dWtu = grad_ptr(layer, layer->W_gate4);
+    real_t *dbtu = grad_ptr(layer, layer->b_gate4);
+    real_t *dphys = grad_ptr(layer, layer->phys_scalars);
+    real_t *dlap_a = dphys + 1 + H;
+    real_t *dlap_w = dlap_a + C;
+    real_t *dlap_m = dlap_w + C;
+
+    real_t draw_l[16], draw_w[16], draw_g[16], draw_t[16];
+    real_t de_v[64], dg_v[64], du_v[64], e_v[64], ak_v[64], az_v[64], dz_v[64], dqS_v[64];
+
+    for (int t = L - 1; t >= 0; --t) {
+        const real_t *xt = X + (size_t)t * D;
+        real_t *dxt = dX + (size_t)t * D;
+
+        memset(do_t, 0, (size_t)D * sizeof(real_t));
+        matvec_bwd(layer->Wo, o_tot + (size_t)t * D, dY + (size_t)t * D, do_t, dWo, NULL, D, D);
+
+        /* Backprop Laplace branch */
+        const real_t *lre_p = lap_re + (size_t)t * C;
+        const real_t *lim_p = lap_im + (size_t)t * C;
+        const real_t *lre_c = lap_re + (size_t)(t + 1) * C;
+        const real_t *lim_c = lap_im + (size_t)(t + 1) * C;
+        for (int ci = 0; ci < C; ++ci) {
+            dlap_m[ci] += do_t[2 * ci] * lre_c[ci] + do_t[2 * ci + 1] * lim_c[ci];
+            real_t dhr = dl_re[ci] + do_t[2 * ci] * lap_mix[ci];
+            real_t dhi = dl_im[ci] + do_t[2 * ci + 1] * lap_mix[ci];
+
+            real_t r  = exp(-(softplus_f(lap_a_raw[ci]) + 1e-4));
+            real_t co = cos(lap_w[ci]);
+            real_t si = sin(lap_w[ci]);
+            real_t a_re = r * co;
+            real_t a_im = r * si;
+            real_t b_sc = 1.0 - r;
+
+            dxt[2 * ci]     += dhr * b_sc;
+            dxt[2 * ci + 1] += dhi * b_sc;
+
+            real_t da_re = dhr * lre_p[ci] + dhi * lim_p[ci];
+            real_t da_im = -dhr * lim_p[ci] + dhi * lre_p[ci];
+            real_t dr = da_re * co + da_im * si - (dhr * xt[2 * ci] + dhi * xt[2 * ci + 1]);
+            dlap_a[ci] += dr * (-r) * sigmoid_f(lap_a_raw[ci]);
+            dlap_w[ci] += da_re * (-r * si) + da_im * (r * co);
+
+            dl_re[ci] = a_re * dhr + a_im * dhi;
+            dl_im[ci] = -a_im * dhr + a_re * dhi;
+        }
+
+        /* Backprop KHL-v2 per head */
+        for (int h = 0; h < H; ++h) {
+            real_t lt   = lam[(size_t)t * H + h];
+            real_t wt   = w_gate[(size_t)t * H + h];
+            real_t gt   = gam[(size_t)t * H + h];
+            real_t tt   = tau[(size_t)t * H + h];
+            real_t et   = eta_sc[(size_t)t * H + h];
+            real_t sd   = s_den[(size_t)t * H + h];
+            real_t zeta = zeta_sv[(size_t)t * H + h];
+
+            const real_t *Sp = S + (size_t)t * H * dd + (size_t)h * dd;
+            const real_t *Sm = S_mid + (size_t)t * H * dd + (size_t)h * dd;
+            const real_t *Sc = S + (size_t)(t + 1) * H * dd + (size_t)h * dd;
+            const real_t *Pp = P + (size_t)t * H * dd + (size_t)h * dd;
+            const real_t *Pt = Ptilde + (size_t)t * H * dd + (size_t)h * dd;
+            const real_t *Pm = P_mid + (size_t)t * H * dd + (size_t)h * dd;
+
+            real_t *dSh = dS + (size_t)h * dd;
+            real_t *dPh = dP + (size_t)h * dd;
+
+            const real_t *kt  = k + (size_t)t * D + h * d;
+            const real_t *qt  = q + (size_t)t * D + h * d;
+            const real_t *vt  = v + (size_t)t * D + h * d;
+            const real_t *ut  = u_vec + (size_t)t * D + h * d;
+            const real_t *pt  = p_vec + (size_t)t * D + h * d;
+            const real_t *qst = qS_vec + (size_t)t * D + h * d;
+            const real_t *zt  = z_vec + (size_t)t * D + h * d;
+            const real_t *ot_g = do_t + h * d;
+
+            real_t *dqt = dq + h * d;
+            real_t *dkt = dk + h * d;
+            real_t *dvt = dv + h * d;
+
+            /* 1. Readout o_khl = Sc * q */
+            for (int j = 0; j < d; ++j) { dqt[j] = 0.0; dkt[j] = 0.0; }
+            for (int i = 0; i < d; ++i) {
+                real_t gi = ot_g[i];
+                const real_t *sc_row = Sc + i * d;
+                real_t *ds_row = dSh + i * d;
+                for (int j = 0; j < d; ++j) {
+                    dqt[j]    += sc_row[j] * gi;
+                    ds_row[j] += gi * qt[j];
+                }
+            }
+
+            /* 2. Backprop Substep B (Householder Congruence on S_mid and P_mid) */
+            /* 2a. S_curr = S_mid - tau * qS * k^T, qS = S_mid * k */
+            real_t dtau = 0.0;
+            for (int i = 0; i < d; ++i) {
+                const real_t *ds_row = dSh + i * d;
+                real_t rs = 0.0;
+                for (int j = 0; j < d; ++j) rs += ds_row[j] * kt[j];
+                dtau    -= qst[i] * rs;
+                dqS_v[i] = -tt * rs;
+            }
+            for (int i = 0; i < d; ++i) {
+                real_t t_qsi = -tt * qst[i];
+                real_t dqsi  = dqS_v[i];
+                const real_t *ds_row = dSh + i * d;
+                const real_t *sm_row = Sm + i * d;
+                real_t *dsm_row      = dSm + i * d;
+                for (int j = 0; j < d; ++j) {
+                    dkt[j]    += t_qsi * ds_row[j] + dqsi * sm_row[j];
+                    dsm_row[j] = ds_row[j] + dqsi * kt[j];
+                }
+            }
+
+            /* 2b. P_curr = P_mid - tau*(z k^T + k z^T) + tau^2 * zeta * k k^T, z = P_mid*k, zeta = k^T z */
+            /* Let A = dP + dP^T; ak = A * k; az = A * z; c_kk = k^T dP k */
+            real_t c_kk = 0.0;
+            for (int i = 0; i < d; ++i) {
+                real_t ak = 0.0, az = 0.0, dpk = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    real_t aij = dPh[i * d + j] + dPh[j * d + i];
+                    ak  += aij * kt[j];
+                    az  += aij * zt[j];
+                    dpk += dPh[i * d + j] * kt[j];
+                }
+                ak_v[i] = ak;
+                az_v[i] = az;
+                c_kk   += kt[i] * dpk;
+            }
+            real_t dzeta = tt * tt * c_kk;
+            for (int i = 0; i < d; ++i) {
+                dtau   += -zt[i] * ak_v[i];
+                dz_v[i] = -tt * ak_v[i] + dzeta * kt[i];
+                dkt[i] += -tt * az_v[i] + tt * tt * zeta * ak_v[i] + dzeta * zt[i];
+            }
+            dtau += 2.0 * tt * zeta * c_kk;
+            draw_t[h] = dtau * tt * (1.0 - 0.5 * tt);
+
+            /* z = P_mid * k => dP_mid = dP + dz * k^T, dk += P_mid^T * dz */
+            for (int i = 0; i < d; ++i) {
+                real_t dzi = dz_v[i];
+                const real_t *pm_row = Pm + i * d;
+                const real_t *dp_row = dPh + i * d;
+                real_t *dpm_row      = dPm + i * d;
+                for (int j = 0; j < d; ++j) {
+                    dpm_row[j] = dp_row[j] + dzi * kt[j];
+                    dkt[j]    += pm_row[j] * dzi;
+                }
+            }
+
+            /* 3. Backprop Substep A (Kalman Write with selective S decay gam_t) */
+            /* S_mid = gam * S_prev + (v - gam * p) * (et * u)^T */
+            for (int j = 0; j < d; ++j) dg_v[j] = 0.0;
+            real_t dgam_p = 0.0;
+            for (int i = 0; i < d; ++i) {
+                e_v[i] = vt[i] - gt * pt[i];
+                const real_t *dsm_row = dSm + i * d;
+                real_t de = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    de      += dsm_row[j] * (et * ut[j]);
+                    dg_v[j] += dsm_row[j] * e_v[i];
+                }
+                de_v[i] = de;
+                dvt[i]  = de;
+                dgam_p += pt[i] * de;
+            }
+            real_t tr_dsm_sp = 0.0;
+            for (int i = 0; i < d; ++i) {
+                real_t dpi = -gt * de_v[i];
+                const real_t *sp_row  = Sp + i * d;
+                const real_t *dsm_row = dSm + i * d;
+                real_t *ds_row        = dSh + i * d;
+                for (int j = 0; j < d; ++j) {
+                    tr_dsm_sp += dsm_row[j] * sp_row[j];
+                    dkt[j]    += sp_row[j] * dpi;
+                    ds_row[j]  = gt * dsm_row[j] + dpi * kt[j];
+                }
+            }
+            real_t dgam = tr_dsm_sp - dgam_p;
+            draw_g[h] = dgam * gt * (1.0 - gt);
+
+            /* P_mid = P_tilde - et * u * u^T and g = et * u */
+            real_t deta = 0.0;
+            for (int i = 0; i < d; ++i) {
+                deta += dg_v[i] * ut[i];
+                real_t dp_u = 0.0, dpt_u = 0.0;
+                for (int j = 0; j < d; ++j) {
+                    dp_u  += dPm[i * d + j] * ut[j];
+                    dpt_u += dPm[j * d + i] * ut[j];
+                }
+                deta   -= ut[i] * dp_u;
+                du_v[i] = et * dg_v[i] - et * (dp_u + dpt_u);
+            }
+
+            /* eta = w / (1 + w * alpha) */
+            real_t dw     = deta / (sd * sd);
+            real_t dalpha = -deta * et * et;
+            draw_w[h]     = dw * wt * (1.0 - wt);
+            for (int i = 0; i < d; ++i) {
+                dkt[i]  += dalpha * ut[i];
+                du_v[i] += dalpha * kt[i];
+            }
+
+            /* u = P_tilde * k */
+            for (int i = 0; i < d; ++i) {
+                real_t dui = du_v[i];
+                const real_t *pt_row  = Pt + i * d;
+                const real_t *dpm_row = dPm + i * d;
+                real_t *dpt_row       = dPt + i * d;
+                for (int j = 0; j < d; ++j) {
+                    dpt_row[j] = dpm_row[j] + dui * kt[j];
+                    dkt[j]    += pt_row[j] * dui;
+                }
+            }
+
+            /* P_tilde = lam * P_prev + (1 - lam) * I */
+            real_t dlam = 0.0;
+            for (int i = 0; i < d; ++i) {
+                for (int j = 0; j < d; ++j) {
+                    real_t v_dpt = dPt[i * d + j];
+                    dlam += v_dpt * (Pp[i * d + j] - (i == j ? 1.0 : 0.0));
+                    dPh[i * d + j] = lt * v_dpt;
+                }
+            }
+            draw_l[h] = dlam * lt * (1.0 - lt);
+        }
+
+        /* Backprop through bilinear binding & norm */
+        memset(dm, 0, (size_t)D * sizeof(real_t));
+        bind_and_norm_bwd(q0 + (size_t)t * D, m + (size_t)t * D, q + (size_t)t * D,
+                          q_invn + (size_t)t * H, dq, dq0, dm, D, H, d);
+        bind_and_norm_bwd(k0 + (size_t)t * D, m + (size_t)t * D, k + (size_t)t * D,
+                          k_invn + (size_t)t * H, dk, dk0, dm, D, H, d);
+
+        matvec_bwd(layer->Wq, xt, dq0, dxt, dWq, NULL, D, D);
+        matvec_bwd(layer->Wk, xt, dk0, dxt, dWk, NULL, D, D);
+        matvec_bwd(layer->Wv, xt, dv,  dxt, dWv, NULL, D, D);
+        matvec_bwd(layer->W_gate1, xt, draw_l, dxt, dWlm, dblm, H, D);
+        matvec_bwd(layer->W_gate2, xt, draw_w, dxt, dWwg, dbwg, H, D);
+        matvec_bwd(layer->W_gate3, xt, draw_g, dxt, dWgm, dbgm, H, D);
+        matvec_bwd(layer->W_gate4, xt, draw_t, dxt, dWtu, dbtu, H, D);
+
+        const real_t *cp = c + (size_t)t * D;
+        for (int i = 0; i < D; ++i) {
+            real_t dci = dc[i];
+            drho_c += dci * (cp[i] - xt[i]);
+            dxt[i] += dci * (1.0 - rho_c);
+            dc[i]   = dci * rho_c;
+        }
+        const real_t *mt = m + (size_t)t * D;
+        for (int i = 0; i < D; ++i) dm_r[i] = dm[i] * (1.0 - mt[i] * mt[i]);
+        matvec_bwd(layer->Wk_bind_a, cp, dm_r, dc, dWb, NULL, D, D);
+    }
+
+    dphys[0] += drho_c * rho_c * (1.0 - rho_c);
+    for (int h = 0; h < H; ++h) {
+        const real_t *dSh = dS + (size_t)h * dd;
+        real_t tr = 0.0;
+        for (int i = 0; i < d; ++i) tr += dSh[i * d + i];
+        dphys[1 + h] += tr;
+    }
+}
+
 /* ---------- Unified Dispatch ---------- */
 
 real_t seq_layer_forward(const SeqLayer *layer, const real_t *restrict X,
                          real_t *restrict Y, int L, SeqWorkspace *ws) {
     switch (layer->arch) {
-        case ARCH_ALIBI_TRANSFORMER: return alibi_forward(layer, X, Y, L, ws);
+        case ARCH_ALIBI_TRANSFORMER:
+        case ARCH_NOPE_TRANSFORMER:
+        case ARCH_ROPE_TRANSFORMER:  return alibi_forward(layer, X, Y, L, ws);
         case ARCH_LAPLACE_SSM:       return laplace_forward(layer, X, Y, L, ws);
         case ARCH_HOUSEHOLDER_DELTA: return hdelta_forward(layer, X, Y, L, ws);
         case ARCH_KALMAN_LAPLACE:    return kalman_forward(layer, X, Y, L, ws);
         case ARCH_PHYS_SYMP_FLOW:    return phys_forward(layer, X, Y, L, ws);
+        case ARCH_KHL_UNIFIED:       return khl_forward(layer, X, Y, L, ws);
+        case ARCH_KHL_V2:            return khl_v2_forward(layer, X, Y, L, ws);
         default:                     return 0.0;
     }
 }
@@ -1752,11 +2876,15 @@ void seq_layer_backward(const SeqLayer *layer, const real_t *restrict X,
                         const real_t *restrict dY, real_t *restrict dX,
                         int L, SeqWorkspace *ws) {
     switch (layer->arch) {
-        case ARCH_ALIBI_TRANSFORMER: alibi_backward(layer, X, dY, dX, L, ws); break;
+        case ARCH_ALIBI_TRANSFORMER:
+        case ARCH_NOPE_TRANSFORMER:
+        case ARCH_ROPE_TRANSFORMER:  alibi_backward(layer, X, dY, dX, L, ws); break;
         case ARCH_LAPLACE_SSM:       laplace_backward(layer, X, dY, dX, L, ws); break;
         case ARCH_HOUSEHOLDER_DELTA: hdelta_backward(layer, X, dY, dX, L, ws); break;
         case ARCH_KALMAN_LAPLACE:    kalman_backward(layer, X, dY, dX, L, ws); break;
         case ARCH_PHYS_SYMP_FLOW:    phys_backward(layer, X, dY, dX, L, ws); break;
+        case ARCH_KHL_UNIFIED:       khl_backward(layer, X, dY, dX, L, ws); break;
+        case ARCH_KHL_V2:            khl_v2_backward(layer, X, dY, dX, L, ws); break;
         default:                     break;
     }
 }

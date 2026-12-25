@@ -20,7 +20,11 @@ typedef enum {
     ARCH_HOUSEHOLDER_DELTA = 2, /* Zero-attention algebraic: Generalized Householder-Delta (beta in (0,2)) + Bilinear Binding */
     ARCH_KALMAN_LAPLACE    = 3, /* Zero-attention control-theoretic: Prior-stabilized RLS/Kalman Memory + Selective Laplace */
     ARCH_PHYS_SYMP_FLOW    = 4, /* Zero-attention physics: Damped Symplectic Leapfrog + Advection-Reaction-Diffusion + Helmholtz Free-Energy Slots */
-    ARCH_COUNT             = 5
+    ARCH_NOPE_TRANSFORMER  = 5, /* Reference baseline: Un-handicapped NoPE causal Transformer (zero distance decay) */
+    ARCH_KHL_UNIFIED       = 6, /* Phase 2 v1 Zero-Attention: Reflective Kalman-Householder-Laplace */
+    ARCH_ROPE_TRANSFORMER  = 7, /* Reference baseline: Modern RoPE causal Transformer (Llama/Qwen style) */
+    ARCH_KHL_V2            = 8, /* Phase 2 v2 Zero-Attention: Congruence-Consistent KHL (H*P*H^T + selective S decay) */
+    ARCH_COUNT             = 9
 } ArchType;
 
 const char *arch_name(ArchType arch);
@@ -97,6 +101,7 @@ typedef struct {
     real_t *W_gate1, *b_gate1;       /* architecture-specific gates */
     real_t *W_gate2, *b_gate2;       /* architecture-specific gates */
     real_t *W_gate3, *b_gate3;       /* architecture-specific gates */
+    real_t *W_gate4, *b_gate4;       /* 4th gate (KHL-v2 Householder tau) */
     real_t *phys_scalars;            /* small vector of physics/Laplace scalars */
     real_t *slot_centroids;          /* [M_slots x D] for Helmholtz free-energy routing */
 } SeqLayer;

@@ -1,0 +1,78 @@
+g++ -std=c++20 -O3 -march=native -Wall -Wextra -Iinclude src/gradcheck.cpp build/math_kernels.o build/model.o -o build/gradcheck -lm -lpthread
+./build/gradcheck
+=== Clean-Room Analytical Gradient Verification (Central Finite Differences) ===
+  ALiBi-Transformer    | params= 4828 | checked=403 | max_rel=8.65e-07 (idx=4080) | max_abs=6.66e-10 | L512_max=2.79 | PASS
+  Laplace-SSM          | params= 4892 | checked=408 | max_rel=2.69e-07 (idx=3204) | max_abs=6.69e-10 | L512_max=2.71 | PASS
+  Householder-Delta    | params= 5482 | checked=422 | max_rel=1.23e-06 (idx=4784) | max_abs=7.34e-10 | L512_max=3.10 | PASS
+  Kalman-Laplace-RLS   | params= 5530 | checked=426 | max_rel=1.10e-06 (idx=3354) | max_abs=5.11e-10 | L512_max=2.51 | PASS
+  Phys-SympFlow        | params= 5254 | checked=405 | max_rel=8.91e-06 (idx=2951) | max_abs=6.84e-10 | L512_max=3.28 | PASS
+  NoPE-Transformer     | params= 4828 | checked=403 | max_rel=8.79e-07 (idx=3576) | max_abs=6.01e-10 | L512_max=2.52 | PASS
+  KHL-v1               | params= 5598 | checked=431 | max_rel=1.90e-05 (idx=3107) | max_abs=9.56e-10 | L512_max=3.82 | PASS
+  RoPE-Transformer     | params= 4828 | checked=403 | max_rel=6.56e-07 (idx=4116) | max_abs=5.95e-10 | L512_max=3.33 | PASS
+  KHL-v2 (HPH^T)       | params= 5666 | checked=405 | max_rel=1.53e-05 (idx=4270) | max_abs=3.99e-10 | L512_max=3.56 | PASS
+All 9 architectures passed analytical gradient verification & L=512 stability!
+g++ -std=c++20 -O3 -march=native -Wall -Wextra -Iinclude src/runner_audit_khlv2.cpp build/math_kernels.o build/model.o -o build/bench_audit -lm -lpthread
+./build/bench_audit
+=====================================================================================
+  DEBBY PHASE 2B: TRANSFORMER BASELINE AUDIT + KHL-v2 (EXACT H*P*H^T CONGRUENCE)
+=====================================================================================
+
+[Audit 1: Transformer Baseline Sanity Check on Short Swaps (L=3, 4, 6, 12)]...
+
+--- AUDIT 1: TRANSFORMER SANITY CHECK (Last-Step Exact Acc %, 2 seeds) ---
+Model & Train Length     | Params |    ID Acc % | 2x Extrap %
+-------------------------+--------+-------------+------------
+RoPE-Trans (2L)  L=3     |  18117 | 100.0 +/-0.0 |  38.2 +/-8.1
+RoPE-Trans (2L)  L=4     |  18117 |  92.2 +/-1.1 |  30.8 +/-7.4
+RoPE-Trans (2L)  L=6     |  18117 |  70.0 +/-1.4 |  24.0 +/-0.7
+RoPE-Trans (2L)  L=12    |  18117 |  30.0 +/-2.1 |  19.5 +/-1.4
+RoPE-Trans (4L)  L=4     |  35653 |  95.2 +/-1.1 |  39.0 +/-2.1
+RoPE-Trans (4L)  L=12    |  35653 |  29.8 +/-1.8 |  22.0 +/-0.0
+ALiBi-Trans (2L) L=3     |  18117 |  99.8 +/-0.4 |  42.0 +/-2.8
+ALiBi-Trans (2L) L=4     |  18117 |  89.5 +/-3.5 |  41.8 +/-1.8
+
+[Exam 1: Shell Game S5 (RoPE 2L/4L vs Householder-Delta vs KHL-v1 vs KHL-v2 HPH^T)]...
+
+--- EXAM 1 (GATE A): S5 SHELL GAME (Tail-4 Acc %, Mean +/- SD, 3 seeds) ---
+Architecture         | Params |    ID (L=12) |    Ex (L=32) |    Ex (L=64) |   Ex (L=128)
+---------------------+--------+--------------+--------------+--------------+-------------
+RoPE-Trans (2L)      |  18117 |  30.7 +/- 0.7 |  21.7 +/- 1.0 |  19.2 +/- 1.0 |  21.3 +/- 1.5
+RoPE-Trans (4L)      |  35653 |  32.1 +/- 1.1 |  20.9 +/- 1.5 |  19.6 +/- 1.4 |  20.7 +/- 0.6
+Householder-Delta    |  20435 | 100.0 +/- 0.0 |  95.4 +/- 7.1 |  60.9 +/-27.3 |  33.7 +/-20.0
+KHL-v1 (no HPH^T)    |  20663 |  88.4 +/- 6.8 |  39.3 +/-12.9 |  21.1 +/- 3.5 |  19.9 +/- 2.5
+KHL-v2 (HPH^T)       |  20795 |  34.5 +/- 0.9 |  19.5 +/- 1.7 |  20.3 +/- 1.3 |  19.7 +/- 1.8
+
+[Exam 2: Look-Alike Memory & Overwrites (5x Distractors)]...
+
+--- EXAM 2 (GATE B): LOOK-ALIKE MEMORY & OVERWRITES (Acc %, 3 seeds) ---
+Architecture         | Params |    ID Unch % |     ID Upd % |    Ex Unch % |     Ex Upd %
+---------------------+--------+--------------+--------------+--------------+-------------
+RoPE-Trans (2L)      |  20688 |   1.2 +/- 0.4 |  28.7 +/- 2.5 |   5.3 +/- 1.4 |  21.8 +/- 1.0
+RoPE-Trans (4L)      |  38224 |   1.9 +/- 0.8 |  30.1 +/- 0.7 |   7.6 +/- 1.8 |  17.5 +/- 5.0
+Householder-Delta    |  23006 |  41.0 +/-18.5 |  72.2 +/-11.8 |  37.3 +/-16.3 |  71.6 +/- 9.4
+KHL-v1 (no HPH^T)    |  23234 |  97.7 +/- 2.3 |  99.1 +/- 0.9 |  90.9 +/- 1.6 |  99.9 +/- 0.2
+KHL-v2 (HPH^T)       |  23366 |  99.6 +/- 0.3 |  99.8 +/- 0.2 |  96.4 +/- 1.9 | 100.0 +/- 0.0
+
+[Exam 2.5: COMBINED Live Swaps + Look-Alike Memory & Post-Swap Updates]...
+
+--- EXAM 2.5 (COMBINED): LIVE SWAPS + CORRELATED MEMORY (Acc %, 3 seeds) ---
+Architecture         | Params |   ID Swp (2) |   ID PostUpd |   Ex Swp (6) |   Ex PostUpd
+---------------------+--------+--------------+--------------+--------------+-------------
+RoPE-Trans (2L)      |  20688 |  14.5 +/- 2.1 |  37.0 +/- 4.1 |  15.1 +/- 1.7 |  41.0 +/-11.7
+RoPE-Trans (4L)      |  38224 |  16.1 +/- 2.3 |  36.3 +/- 6.3 |  19.9 +/- 3.8 |  26.8 +/-11.8
+Householder-Delta    |  23006 |  13.1 +/- 1.7 |  52.5 +/- 2.6 |  12.0 +/- 2.2 |  60.3 +/- 9.1
+KHL-v1 (no HPH^T)    |  23234 |  15.4 +/- 2.8 |  65.3 +/- 7.5 |  14.6 +/- 0.8 |  70.5 +/-10.4
+KHL-v2 (HPH^T)       |  23366 |  12.4 +/- 3.8 |  84.2 +/-17.9 |   9.6 +/- 6.9 |  92.0 +/- 0.5
+
+[Exam 4: Real Natural English Text (RoPE 2L/4L vs Householder-Delta vs KHL-v1/v2)]...
+
+--- EXAM 4 (GATE D): REAL ENGLISH TEXT & CPU SPEED (BPC, lower is better) ---
+Architecture         | Params | Test BPC@64 |  Ex BPC@192 |  us/t@64 | us/t@256 | us/t@512 | Slowdwn
+---------------------+--------+-------------+-------------+----------+----------+----------+--------
+RoPE-Trans (2L)      |  23808 | 2.667 +/-0.02 | 2.728 +/-0.08 |    27.6us |    45.4us |    68.6us |   2.49x
+RoPE-Trans (4L)      |  41344 | 2.499 +/-0.03 | 2.530 +/-0.03 |    52.7us |    82.2us |   129.3us |   2.46x
+Householder-Delta    |  26126 | 2.419 +/-0.02 | 2.252 +/-0.02 |    24.8us |    24.4us |    26.7us |   1.08x
+KHL-v1 (no HPH^T)    |  26354 | 2.671 +/-0.03 | 2.573 +/-0.01 |    28.7us |    30.9us |    31.5us |   1.10x
+KHL-v2 (HPH^T)       |  26486 | 2.406 +/-0.01 | 2.238 +/-0.01 |    34.3us |    36.6us |    37.0us |   1.08x
+
+Phase 2B Complete.
