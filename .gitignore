@@ -1,6 +1,7 @@
 *.o
 *.out
 *.exe
+*.hmem
 corpus/
 checkpoints/
 fabric_exp
@@ -12,3 +13,4 @@ harboria_gate2_lm
 harboria_gate2b_phase
 harboria_gate2c_organb
 harboria_v01_real_1m
+harboria_v01_longctx_eval
