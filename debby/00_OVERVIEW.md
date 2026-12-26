@@ -122,11 +122,24 @@ Full plain-English report: **[06_phase5_spectral_khlv4_report.md](06_phase5_spec
 
 To test whether splitting heads 50/50 keeps `KHL-v3`'s real-book power while adding `Spectral-Laplace`'s 16-fact capacity—and to benchmark openly against our closest published relative, **`Gated DeltaNet`**—we ran 8-way FP64-verified head-to-heads with pre-registered pass marks and locked a **Sealed Milestone Test Vault** (`3.56 MB`, 5 brand-new unseen books with zero author overlap, reserved strictly for `10M`/`100M` milestones):
 
-* **`KHL` vs. `Gated DeltaNet` (`d=16` and `d=32`):** On 1M real books Same-Data, **`KHL-v3` (`135.69`) beat `Gated-DeltaNet (d=16)` (`155.01`) by `19.3` points**, and **`KHL-Hybrid (50/50)` (`140.34`) beat it by `14.7` points** (and beat `RoPE-Transformer` `150.61` by `10.3` points on 3/3 seeds). Doubling `Gated-DeltaNet` to `d=32` confirmed linear state-size capacity (`145.35` Same-Data, **`155.67`** Same-Time, `77.7%` at `16p @512`), yet `KHL-v3` and `KHL-Hybrid` still beat it per token and `Spectral-Laplace` (`96.6% / 93.0%`) beat `GDN-d32` by `+18 pts` on 16 passcodes.
-* **Honest Pass/Miss on 50/50 Split Heads:** `KHL-Hybrid (50/50)` **passed** against `RoPE` and `GDN-d16` on 1M Books Same-Data (`140.34`) and `16p @1K` OOD (`79.2%` mean, Seed 1 **`93.0%`** vs `RoPE 48.0%`), but **missed** our `≤ 2.5` PPL prose pass mark vs `KHL-v3` (`+4.65` PPL), missed Same-Time `@1x` (`170.54` vs `RoPE 162.29`), and missed `≥ 85%` on `16p @512` (`81.0%` mean: Seed 1 `94.4%`, Seed 2 `82.3%`, Seed 3 `66.2%` due to Seed 3 routing training passcodes to its non-spectral heads).
-* **Clear Next Step (Phase 6B):** Keep **100% of `KHL-v3`'s dense `HPH^T` heads untouched** and add a parallel additive Spectral-Laplace residual branch (instead of replacing half the heads), AND test `KHL-v3` at `d = 32`.
+* **`KHL` vs. `Gated DeltaNet` (`d=16` and `d=32`):** On 1M real books Same-Data, **`KHL-v3` (`135.69`) beat `Gated-DeltaNet (d=16)` (`155.01`) by `19.3` points**, and **`KHL-Hybrid (50/50)` (`140.34`) beat it by `14.7` points** (and beat `RoPE-Transformer` `150.61` by `10.3` points on 3/3 seeds). On Seed 1 vs. Seed 1, doubling `Gated-DeltaNet` to `d=32` improved Same-Data (`153.71 → 145.35`), Same-Time (`173.43 → 155.67`), and `16p @512` (`63.0% → 77.7%`), yet `KHL-v3` (`136.06`) and `KHL-Hybrid` (`142.36`) still beat it per token and `Spectral-Laplace` (`96.6% / 93.0%`) beat `GDN-d32` by `+18 pts` on 16 passcodes.
+* **Honest Pass/Miss on 50/50 Split Heads:** `KHL-Hybrid (50/50)` **passed** against `RoPE` and `GDN-d16` on 1M Books Same-Data (`140.34`) and `16p @1K` OOD (`79.2%` mean, Seed 1 **`93.0%`** vs `RoPE 48.0%`), but **missed** our `≤ 2.5` PPL prose pass mark vs `KHL-v3` (`+4.65` PPL), missed Same-Time `@1x` (`170.54` vs `RoPE 162.29`), and missed `≥ 85%` on `16p @512` (`81.0%` mean: Seed 1 `94.4%`, Seed 2 `82.3%`, Seed 3 `66.2%`).
 
 Full plain-English report: **[07_phase6a_hybrid_and_deltanet_report.md](07_phase6a_hybrid_and_deltanet_report.md)**.
+
+---
+
+## 10. Phase 6B-2 — The Missing `d = 32` Control (`KHL-v3 d=32` & `Gated DeltaNet d=32`, 3 Seeds)
+
+Before adding an extra Spectral-Laplace branch to `KHL-v3`, we tested the clean single-variable control first: **exact untouched `KHL-v3` with head state doubled to `d = 32`** (and ran 3 full seeds of `Gated-DeltaNet d=32` too), tracking speed and persistent sequence-state memory while keeping our Sealed Milestone Vault locked:
+
+* **1M Real Books — Same Data (`204.8K` tokens, 3 seeds):** **`KHL-v3 (d=32)` (`1.080M` params, `99.0 KB` fixed state, `3,150 tok/s`) set a new all-time best of `133.25` @1x / `133.25` @4x**—beating `KHL-v3 (d=16)` (`135.69`, `51.0 KB` state) on all 3/3 seeds, beating 3-seed `Gated-DeltaNet (d=32)` (`141.83`, `49.5 KB` state) by `8.58` PPL, and beating `RoPE-Transformer` (`150.61 / 183.20`, `768.0 KB` KV cache @512) by **`17.36` PPL @1x** (`49.95` PPL @4x).
+* **1M Real Books — Same Time (`45.0s` CPU, 3 seeds):** Running 3 seeds of `Gated-DeltaNet (d=32)` resolved its 1-seed outlier (`161.72` 3-seed mean)—confirming **`KHL-v3 (d=16)` (`158.57`) is still #1 overall on 3-seed Same-Time**, while `GDN-d32` (`161.72`), `RoPE` (`162.29` @1x / `193.70` @4x), and `KHL-v3 (d=32)` (`162.54` @1x / `162.55` @4x) sit in a virtual tie at `1×` (and all KHL/GDN models beat `RoPE` by `~31–35` PPL at `4×`).
+* **Passcodes (`3` seeds, `33.0 KB` fixed state vs `RoPE` `1,024 KB` @2K, `9,752 tok/s`):** `KHL-v3 (d=32)` held **`100.0%` at `@1K` and `99.7%` at `@2K`** (`100.0%` overwrites across 3/3 seeds) and jumped cleanly and consistently on `12p / 16p` to **`88.9% / 73.8%` at `@512` ID** (`+9.3 / +9.0` pts over `d=16`, tight `< 2%` variance) and **`86.7% / 74.8%` at `@1K` OOD** (`+16.6` pts over `d=16`, `+26.8` pts over `RoPE 48.0%`).
+* **Clear Scientific Answer:** `d = 32` gives our best-ever real-book model (`133.25`) and eliminates seed instability, **but linear dot-product rank ($H \times d = D = 64$) still caps 16-passcode recall around `~74–76%`** (vs `Spectral-Laplace M=64`'s `96.6% / 93.0%` in the same `32.5 KB` state size)—proving that testing **6B-1 (additive Spectral-Laplace branch on top of 100% untouched `KHL-v3`)** is genuinely needed to close the final `~20%` high-density passcode gap.
+
+Full plain-English report: **[08_phase6b2_khlv3_d32_control_report.md](08_phase6b2_khlv3_d32_control_report.md)**.
+
 
 
 

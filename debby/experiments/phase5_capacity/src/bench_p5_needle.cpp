@@ -35,10 +35,28 @@ static constexpr int OP_WRITE  = 96;
 static constexpr int OP_UPDATE = 97;
 static constexpr int OP_QUERY  = 98;
 
-static P5Config make_cfg(P5Arch arch, bool d32_gdn = false) {
+static P5Config make_cfg(P5Arch arch, int d32_mode = 0) {
     const int dff_map[8] = { 156, 128, 108, 120, 130, 120, 131, 124 };
-    if (d32_gdn && arch == P5_GATED_DELTANET) return { arch, NV_VOCAB, 64, 133, 2, 2, 2160 };
+    if (d32_mode == 1 && arch == P5_GATED_DELTANET) return { arch, NV_VOCAB, 64, 133, 2, 2, 2160 };
+    if (d32_mode == 2 && arch == P5_KHL_V3)         return { arch, NV_VOCAB, 64, 131, 2, 2, 2160 };
     return { arch, NV_VOCAB, 64, dff_map[arch], 4, 2, 2160 };
+}
+
+static size_t persistent_state_bytes(P5Config c, int eval_L) {
+    size_t D = (size_t)c.D, H = (size_t)c.H, d = D / H, nl = (size_t)c.n_layers;
+    size_t floats_per_l = 0;
+    switch (c.arch) {
+        case P5_ROPE_TRANSFORMER: floats_per_l = 2 * (size_t)eval_L * D; break;
+        case P5_KHL_V3:           floats_per_l = 2 * D + 2 * H * d * d; break;
+        case P5_COMB_SET_DELTA:   floats_per_l = D + H * d * P5_SET_M; break;
+        case P5_SPECTRAL_LAPLACE: floats_per_l = D + H * d * P5_SPEC_M; break;
+        case P5_THERMO_METRIC:    floats_per_l = D + H * (2 * P5_THERMO_M * d + P5_THERMO_M); break;
+        case P5_KHL_V4_SPECTRAL:  floats_per_l = 2 * D + H * (d + 1) * P5_KHL4_M; break;
+        case P5_GATED_DELTANET:   floats_per_l = D + H * d * d; break;
+        case P5_KHL_HYBRID:       floats_per_l = 2 * D + 2 * (H / 2) * d * d + (H - H / 2) * d * P5_SPEC_M; break;
+        default: break;
+    }
+    return nl * floats_per_l * sizeof(float);
 }
 
 static int argmax_range(const f32 *v, int lo, int hi) {
@@ -133,15 +151,15 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    int seed = 1, a_lo = 0, a_hi = P5_ARCH_COUNT - 1;
-    bool d32_gdn = false;
+    int seed = 1, a_lo = 0, a_hi = P5_ARCH_COUNT - 1, d32_mode = 0;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--seed" && i + 1 < argc) seed = std::atoi(argv[++i]);
         else if (arg == "--baselines") { a_lo = 0; a_hi = 1; }
         else if (arg == "--candidates") { a_lo = 2; a_hi = 4; }
         else if (arg == "--arch" && i + 1 < argc) { a_lo = a_hi = std::atoi(argv[++i]); }
-        else if (arg == "--gdn-d32") { a_lo = a_hi = P5_GATED_DELTANET; d32_gdn = true; }
+        else if (arg == "--gdn-d32") { a_lo = a_hi = P5_GATED_DELTANET; d32_mode = 1; }
+        else if (arg == "--khl3-d32") { a_lo = a_hi = P5_KHL_V3; d32_mode = 2; }
     }
 
     const int n_steps = 3600;
@@ -149,15 +167,16 @@ int main(int argc, char **argv) {
     const int DIST_GAPS[6] = { 16, 64, 256, 512, 1024, 2048 };
     const int CAP_N[5]     = { 2, 4, 8, 12, 16 };
 
+    const char *tag = (d32_mode == 1) ? ", GDN d=32" : ((d32_mode == 2) ? ", KHL-v3 d=32" : "");
     std::printf("==============================================================================================================\n");
     std::printf("  PHASE 5/6 MATHEMATICAL HEAD-TO-HEAD ON 512->2K & 16-PASSCODE WALL (Seed %d, Archs %d..%d%s)\n",
-                seed, a_lo, a_hi, d32_gdn ? ", GDN d=32" : "");
+                seed, a_lo, a_hi, tag);
     std::printf("  Protocol: Identical Phase 4B Mixed-Distance Up To 512 (3,600 steps, lr=1.0e-3, ~105K matched params)\n");
     std::printf("==============================================================================================================\n\n");
     std::fflush(stdout);
 
     for (int a = a_lo; a <= a_hi; ++a) {
-        P5Config cfg = make_cfg(static_cast<P5Arch>(a), d32_gdn);
+        P5Config cfg = make_cfg(static_cast<P5Arch>(a), d32_mode);
         P5Model m;
         p5_model_init(&m, cfg, 40000ULL + (uint64_t)seed * 137ULL + (uint64_t)a * 19ULL, 1);
 
@@ -212,8 +231,12 @@ int main(int argc, char **argv) {
             cap1k[ci]  = eval_setting(&m, test_toks, np, nu, 512, 512, 25, 98000ULL + (uint64_t)ci * 43ULL).all_unc;
         }
 
-        std::printf("  >> %-18s (params=%zu, %.1fs, %.0f tok/s):\n",
-                    p5_arch_name(cfg.arch), m.n_params, tr_sec, tps);
+        double st_kb = (double)persistent_state_bytes(cfg, 2048) / 1024.0;
+        const char *nm = (d32_mode == 1 && a == P5_GATED_DELTANET) ? "Gated-DeltaNet-d32"
+                       : ((d32_mode == 2 && a == P5_KHL_V3)        ? "KHL-v3 (d=32)"
+                                                                    : p5_arch_name(cfg.arch));
+        std::printf("  >> %-18s (params=%zu, state=%.1f KB, %.1fs, %.0f tok/s):\n",
+                    nm, m.n_params, st_kb, tr_sec, tps);
         std::printf("     Dist [ID: 16/64/256/512 | OOD: 1K/2K] = %5.1f / %5.1f / %5.1f / %5.1f | %5.1f / %5.1f%%\n",
                     dist_all[0], dist_all[1], dist_all[2], dist_all[3], dist_all[4], dist_all[5]);
         std::printf("     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] = %5.1f / %5.1f / %5.1f / %5.1f | %5.1f / %5.1f%%\n",

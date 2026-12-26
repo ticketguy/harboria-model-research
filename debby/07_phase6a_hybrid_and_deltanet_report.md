@@ -62,17 +62,18 @@ We wrote our pass marks **before** running the benchmarks. Here is the unvarnish
 
 ### 5. Three Big Lessons Phase 6A Just Taught Us
 
-1. **KHL genuinely outperforms `Gated DeltaNet` per token — and `d = 32` is a huge lever:**  
-   At matched `d = 16`, **`KHL-v3` (`135.69`) beats `Gated-DeltaNet` (`155.01`) by a massive `19.3` perplexity points** on 1M real books Same-Data, and `KHL-Hybrid (50/50)` beats it by **`14.7` points**.  
-   Just as the literature predicts, doubling `Gated-DeltaNet`'s head state from `d = 16` to **`d = 32`** (`H = 4`) gave a dramatic free jump: `-8.4` PPL on Same-Data (`153.71 → 145.35`), `-17.8` PPL on Same-Time (`173.43 → 155.67`, edging out `KHL-v3 d=16` on Seed 1 Same-Time!), and `+14.7 pts` on 16-passcode recall (`63.0% → 77.7%`). Even so, `KHL-v3` (`136.06`) and `KHL-Hybrid` (`142.36`) still beat `GDN-d32` (`145.35`) on Same-Data, and `Spectral-Laplace` (`96.6% / 93.0%`) still crushed `GDN-d32` (`77.7% / 75.8%`) by `+18 pts` on 16-passcode recall.
+1. **KHL genuinely outperforms `Gated DeltaNet` per token — and `d = 32` is a major lever:**  
+   At matched `d = 16`, **`KHL-v3` (`135.69`, 3-seed mean) beats `Gated-DeltaNet` (`155.01`, 3-seed mean) by `19.3` perplexity points** on 1M real books Same-Data, and `KHL-Hybrid (50/50)` (`140.34`) beats it by `14.7` points.  
+   Comparing **Seed 1 vs. Seed 1** directly (since `GDN-d32` was run on Seed 1 only in Phase 6A), doubling `Gated-DeltaNet`'s head state from `d = 16` to **`d = 32`** (`H = 4`) delivered a large gain: **-8.36 PPL on Same-Data** (`153.71 → 145.35`, Seed 1), **-17.76 PPL on Same-Time** (`173.43 → 155.67`, Seed 1 — edging out `KHL-v3 d=16`'s Seed 1 `158.49` on Same-Time!), and **+14.7 pts on 16-passcode recall** (`63.0% → 77.7%`, Seed 1). (Note: the summary table above shows the 3-seed mean for `GDN d=16`, which differs by `9.66` and `11.97` PPL from `GDN d=32` Seed 1.) Even on Seed 1, `KHL-v3` (`136.06`) and `KHL-Hybrid` (`142.36`) still beat `GDN-d32` (`145.35`) on Same-Data, and `Spectral-Laplace` (`96.6% / 93.0%`) beat `GDN-d32` (`77.7% / 75.8%`) by `+18 pts` on 16-passcode recall.
 
-2. **Why 50/50 *replacing* half of KHL-v3's heads wasn't quite enough (validating your intuition!):**  
+2. **Why 50/50 *replacing* half of KHL-v3's heads fell short of our pass marks:**  
    * Removing half of `KHL-v3`'s dense `HPH^T` heads cost `+4.65` PPL on real books (`135.69 → 140.34`).
    * On Needle (where training only shows `2–4` passcodes), Seed 1 routed facts into its `Spectral-Laplace` heads (`94.4% @512`, `93.0% @1K`), while Seed 3 solved `2–4` passcodes on its `KHL-v3` heads and hit `KHL-v3`'s wall at `16` passcodes (`66.2%`).
+   * **Important caution:** We have *not* yet tested adding a Spectral-Laplace branch without removing any `KHL-v3` heads, nor have we tested whether simply scaling `KHL-v3` itself to `d = 32` closes the passcode gap without needing a Spectral branch at all.
 
-3. **Two Clean Single-Variable Next Steps (Phase 6B — One Change at a Time):**
-   * **Experiment 6B-1 (True Additive Spectral-Laplace inside untouched `KHL-v3`):** Keep **100% of `KHL-v3`'s dense `HPH^T` heads untouched** (zero heads removed!) and add a **parallel additive Spectral-Laplace residual branch** beside `HPH^T` (the exact same way `KHL-v3`'s 1D Laplace bank sits in parallel without removing any head!).
-   * **Experiment 6B-2 (Test `KHL-v3` at `d = 32`):** Because moving `Gated-DeltaNet` to `d = 32` gave `-17.8` PPL in Same-Time and `+14.7%` on 16 passcodes, testing `KHL-v3 (d = 32)` (single change!) could simultaneously raise `KHL-v3`'s capacity *and* its book perplexity.
+3. **Two Clean Single-Variable Next Steps (Phase 6B — Run 6B-2 First!):**
+   * **Experiment 6B-2 (FIRST — Missing Control: `KHL-v3` at `d = 32`, 3 seeds):** Because moving `Gated-DeltaNet` to `d = 32` produced a large gain on both books and passcodes, test exact untouched `KHL-v3 (d = 32)` across 3 seeds first (reporting books, passcodes, speed, and persistent state memory). If a larger state closes the passcode gap cleanly, we may not need a Spectral branch at all.
+   * **Experiment 6B-1 (ONLY if 6B-2 leaves a passcode gap):** Keep 100% of `KHL-v3`'s dense `HPH^T` heads untouched and test a parallel additive Spectral-Laplace residual branch.
 
 ---
 
