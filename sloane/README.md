@@ -3,7 +3,7 @@
 **Author:** Sloane  
 **Hardware & Toolchain:** `Intel(R) Core(TM) i5-5300U CPU @ 2.30GHz` (4 threads, 3 MiB L3) · `gcc 13.3.0` (`-O3 -march=native -mpopcnt -fopenmp -std=c11`)
 
-This directory contains zero-dependency C11 benchmarks, model implementations, and verified empirical results for the Harboria Foundation Model architecture—from Gate 1 synthetic falsification tests through **Harboria v0.1 (~1.02M parameters)** trained and benchmarked on **real workspace papers & design documents (114 `.md` files, 1.57 MB)**.
+This directory contains zero-dependency C11 benchmarks, model implementations, and verified empirical results for the Harboria Foundation Model architecture—from Gate 1 synthetic falsification tests through **Harboria v0.1 (byte-level, ~1.02M)** and **Harboria v0.2 (BPE-2048 + 256-slot `Sieve`-indexed Organ B, ~1.36M)** trained and benchmarked on **real workspace papers & design documents (114 `.md` files, 1.57 MB)**.
 
 ---
 
@@ -20,36 +20,32 @@ This directory contains zero-dependency C11 benchmarks, model implementations, a
 | `harboria_gate2b_phase.c` | Gate 2B | 4,500-step phase transition + Landauer write penalty (`lambda=0.025`) |
 | `harboria_gate2c_organb.c` | Gate 2C | Waking Organ B (`bfg=0.0`, `lambda=0` vs. warmup `0 -> 0.002`) |
 | `build_corpus.py` | Gate 3 (Real Data) | Builds doc-level 90/10 train/val byte corpus from 114 workspace `.md` files |
-| `harboria_v01_real_1m.c` | **Harboria v0.1 (1M)** | **~1.02M-param Harboria v0.1 vs. ~1.01M-param RoPE Transformer on real docs + `q4_0` eval** |
-| `harboria_v01_longctx_eval.c` | **32× Long-Ctx Eval** | **32× extrapolation (`T=128..4096`), Organ-B ablation, and `.hmem` cross-session state eval** |
+| `harboria_v01_real_1m.c` | **Harboria v0.1 (1M)** | ~1.02M-param byte-level Harboria v0.1 vs. RoPE Transformer + `q4_0` quantization eval |
+| `harboria_v01_longctx_eval.c` | **v0.1 32× Eval** | 32× extrapolation (`T=128..4096` B), Organ-B ablation, and `.hmem` cross-session state eval |
+| `train_bpe_corpus.py` | **v0.2 Tokenizer** | Deterministic BPE-2048 tokenizer (`2.40 B/tok` train, `2.63 B/tok` unseen val) |
+| `harboria_v02_bpe_sieve.c` | **Harboria v0.2 (1.36M)** | **BPE-2048 + 256-slot 2-bit `Sieve` (`-mpopcnt`) Top-8 Organ B vs. matched RoPE Transformer** |
 
 ---
 
-## Real-World ~1M-Parameter Benchmark (`harboria_v01_real_1m.c` & `harboria_v01_longctx_eval.c`)
+## Harboria v0.2 Results: BPE-2048 + 256-Slot `Sieve` Organ B (`harboria_v02_bpe_sieve.c`)
 
-- **Dataset:** 114 workspace markdown docs & papers (`1,432,461 B` across 102 train docs; `209,510 B` across 12 unseen validation docs).
-- **Gradient Verification:** `RoPE-Transformer gErr = 8.2e-04`, `Harboria-v0.1 gErr = 5.0e-04`.
-- **Training:** 800 steps × batch 4 × `T_train = 128` bytes (Steps 1–400 warmup + `lambda_w = 0 -> 0.005`; Steps 401–800 `--resume` with `lambda_w = 0.015`).
+- **Dataset:** 114 workspace markdown docs (`597,238` train tokens at `2.40 B/tok`; `79,695` unseen validation tokens at `2.63 B/tok`).
+- **Training:** `200` steps × batch 4 × `T_train = 256` BPE tokens (~620–686 bytes/window), Landauer warmup `0 -> 0.010`.
 
-### 32× Length Extrapolation on Unseen Papers (`T_train = 128` → `T = 4096`)
-
-| Context `T` | RoPE Transformer BPB (PPL) | RoPE Speed / KV State | Harboria v0.1 BPB (PPL) | Harboria Speed / `O(1)` State | Organ-B Ablation Delta |
+| Context `T` (BPE Tokens / ~Bytes) | RoPE-TF TrueBPB (TokPPL) | RoPE Speed / KV State | Harboria v0.2 TrueBPB (TokPPL) | Harboria Speed / `O(1)` State | Organ-B Delta |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| `128` (`1×`) | 3.349 (10.19) | `1216.5 us/B` · `589 KB` | **2.786 (6.90)** | `1046.4 us/B` · **`80.5 KB`** | `-0.010 BPB` |
-| `512` (`4×`) | 3.544 (11.67) | `1418.5 us/B` · `2.25 MB` | **2.680 (6.41)** | `979.0 us/B` · **`80.5 KB`** | `-0.005 BPB` |
-| `1024` (`8×`) | 3.972 (15.69) | `1872.9 us/B` · `4.50 MB` | **2.847 (7.19)** | `964.5 us/B` · **`80.5 KB`** | `-0.022 BPB` |
-| `2048` (`16×`) | 4.196 (18.33) | `3683.6 us/B` · `9.00 MB` | **2.836 (7.14)** | `1190.2 us/B` · **`80.5 KB`** | `-0.002 BPB` |
-| `4096` (`32×`) | 4.474 (22.22) | `5426.8 us/B` · `18.00 MB` | **2.774 (6.84)** | **`1290.7 us/B`** · **`80.5 KB`** | `+0.002 BPB` |
+| `256` (`~686 B`, `1×`) | 3.140 (348.60) | `2271.8 us/tok` · `1.12 MB` | **2.630 (134.73)** | `1854.2 us/tok` · **`108.5 KB`** | `-0.010 BPB` |
+| `512` (`~1.31 KB`, `2×`) | 3.166 (276.71) | `3277.4 us/tok` · `2.25 MB` | **2.695 (119.80)** | `2631.5 us/tok` · **`108.5 KB`** | `-0.015 BPB` |
+| `1024` (`~2.76 KB`, `4×`) | 3.111 (334.13) | `2406.6 us/tok` · `4.50 MB` | **2.615 (132.42)** | `1651.9 us/tok` · **`108.5 KB`** | `-0.011 BPB` |
+| `2048` (`~5.35 KB`, `8×`) | 3.163 (307.15) | `4151.8 us/tok` · `9.00 MB` | **2.618 (114.50)** | **`2201.2 us/tok`** · **`108.5 KB`** | **`-0.012 BPB`** |
 
-- **32× Extrapolation Win:** At `T = 4096`, Harboria v0.1 beats the matched RoPE Transformer by **`1.700 BPB`** (`6.84` vs `22.22` PPL), runs **`4.2×` faster** (`1290.7` vs `5426.8 us/B`), and uses **`229×` less state RAM** (`80.5 KB` vs `18.00 MB`).
-- **Online Within-Document Adaptation (`T = 4096`):** Across 8 × 512B chunks, Harboria adapts from `2.909 BPB` (Chunk 0) down to **`2.694 BPB`** (Chunk 7), while RoPE degrades from `3.686` to `4.753 BPB` (`-2.059 BPB` gap in Chunk 7).
-- **Little Fig `q4_0` Compression:** `3.88 MB -> 0.61 MB` (`6.4×` smaller) with only `+0.024 BPB` at `T=512` (`2.704` BPB / `6.51` PPL).
-- **Honest Organ-B Finding (Why v0.2 Needs Subwords + `Sieve`-Indexed Slots):** Organ A (Householder-Delta) carried almost the entire `32×` win; Organ B (`M_SLOTS=32`, trained at `T_train=128` bytes) gave `-0.010` to `-0.022 BPB` up to `T=1024`, then saturated by `T=2048..4096` (`+0.003 BPB` on `.hmem` cross-session reload). **Harboria v0.2** targets subword tokenization (`VOCAB=2048–4096`) + larger `Sieve`-indexed Organ B (`256–1024` slots) + longer training windows (`T_train=512`).
+- **BPB & Speed:** Harboria v0.2 (`1,363,303` params) beats the matched BPE RoPE Transformer (`1,356,992` params) by **`0.471–0.545 TrueBPB`** (`114.50` vs `307.15` TokPPL at `T=2048`), runs **`1.89×` faster**, and uses **`85×` less state RAM** (`108.5 KB` vs `9.00 MB`).
+- **256-Slot `Sieve` Organ B Holds Up at 8×:** Unlike `v0.1`'s 32-slot Organ B (which saturated to `+0.002 BPB` by `T=4096` B), `v0.2`'s 256-slot Top-8 `Sieve` Organ B stays consistently beneficial (`-0.010` to `-0.015 BPB`) through `T=2048` BPE tokens (`~5.35 KB`).
 
 ---
 
-## Gate 1 & Gate 2 Highlights (`i5-5300U`)
+## Harboria v0.1 Highlights (Byte-Level 1M, `q4_0` Compression, & 32× Extrapolation)
 
-- **Path A (`fabric_learn_exp.c`):** Contractive Householder-Delta learned `S_5` swaps from raw tokens (`83.0%` at `L=10`, `74.5%` at `L=128`, `294.9 ns/step`), beating 2-Layer Causal Transformer (`16.5%`, `14,300.1 ns/step`) and Diagonal SSM (`33.0%`).
-- **Path B (`fabric_multiblock_exp.c`):** 2-bit `Sieve` (`-mpopcnt`, `1.00 MB`) hit `100.0%` Recall@K (`251–672 us/query`) across 32,768 slots; Intrinsic Fabric (`FP32` & `q4_0`) held `100.0%` Exact | `0.0%` StaleGhost | `1.000` Conflict F1 up to `K=128` where Softmax Paste collapsed (`16.2% -> 2.2%`).
-- **Gate 2B/2C (`harboria_gate2b_phase.c`):** On synthetic English stories (`>2x` extrapolation), Householder-Delta + Fabric reached `95.0%` Superseded recall at `18.0 us/tok` vs. Causal Transformer `2.5%` at `34.0 us/tok`.
+- **32× Extrapolation (`T = 4096` B):** Harboria v0.1 (`1,017,447` params) held **`2.774 BPB` (`6.84 PPL`)** at `1290.7 us/B` in `80.5 KB` state vs. RoPE Transformer (`1,011,136` params) degrading to `4.474 BPB` (`22.22 PPL`) at `5426.8 us/B` (`18.00 MB` KV).
+- **`q4_0` Weight Quantization (`harboria_v01_real_1m.c`):** Compressing FP32 weights `6.4×` (`3.88 MB -> 0.61 MB`) cost only `+0.024 BPB` at `T=512` (`2.704 BPB` / `6.51 PPL`).
+- **Gate 1 & Gate 2:** `fabric_learn_exp.c` (`74.5%` at `12.8×` $S_5$ extrapolation, `48.5×` faster than Transformer) · `fabric_multiblock_exp.c` (`100.0%` Exact | `0.0%` StaleGhost | `1.000` Conflict F1 up to `K=128` with 2-bit `Sieve` + `q4_0`).
