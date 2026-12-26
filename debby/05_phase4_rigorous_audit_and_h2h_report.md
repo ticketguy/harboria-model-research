@@ -27,12 +27,16 @@ Before inventing a new version of our architecture or training a real 100-millio
   - `KHL-v3` stayed **100% stable** (`135.61 → 135.61`, `Δ = +0.00 ± 0.01`).
   - **Honest nuance:** `KHL-v3` did **not** get *better* (`Δ` was `0.00`, not negative) from tokens 129–512 ago at this 1M / 204K-token training scale. That proves our Phase 3 `0.96×` ratio came from scoring different word positions, not extra long-range book utilization. KHL-v3 avoids Transformer collapse, but making it actively *gain* accuracy from distant book paragraphs remains an open goal.
 
-- **3. Calibrated Passcode-Needle Memory (Where the Transformer Solves It First!):**
-  - Our diagnostic caught why `RoPE-Transformer` had failed earlier: the book-text learning rate (`3.5e-3`–`5e-3`) broke its 2-layer induction head (`~48%`), whereas at **`1.0e-3`** all three models solved 4 passcodes + 2 updates to **`100.0%` at the exact same checkpoint (`~264K` tokens, `3/3` seeds)**.
-  - Once all three models actually solved the task, a crystal-clear, honest trade-off appeared:
-    - **Short distance (`1× @16` tokens) with 12–16 passcodes:** `RoPE-Transformer` has a small honest edge (`88.5% / 73.2%` vs `KHL-v3`'s `86.1% / 72.4%`) because an explicit KV cache doesn't compress items into a fixed box.
-    - **Long distance (`4` passcodes + `2` updates up to `32× = 512` tokens):** `RoPE-Transformer` collapses (`100.0% → 80.7% @128 → 50.0% @256 → 25.4% @512`), while **`KHL-v3` holds `93.5%` overall and `99.6%` on overwritten passcodes at `32×`!**
-    - **High density at `8×` distance (`@128`, 12–16 passcodes):** `KHL-v3` (`82.9% / 69.0%`) beats both `Householder-Delta` (`78.8% / 67.0%`) and `RoPE-Transformer` (`53.7% / 45.8%`).
+- **3. Calibrated Passcode-Needle Memory — Separating Extrapolation from In-Distribution Memory (3 Seeds Each):**
+  - Our diagnostic caught why `RoPE-Transformer` failed earlier: the book-text learning rate (`3.5e-3`–`5e-3`) broke its 2-layer induction head (`~48%`), whereas at **`1.0e-3`** all three models solved Stage 1 to **`100%` at the exact same checkpoint (`~264K` tokens, `3/3` seeds)**.
+  - **Test 4A (Trained on Short Gaps Only, `4..24` / mean `~16` tokens):**
+    - Inside the trained distance (`@16` ID) at `12–16` passcodes, `RoPE-Transformer` led modestly by `1–2.4` points (`88.5% / 73.2%` vs `KHL-v3`'s `86.1% / 72.4%` vs `Householder-Delta`'s `85.1% / 69.9%`).
+    - Beyond the trained distance (`@512`, `32×`), `RoPE-Transformer` fell to **`25.4%`** while **`KHL-v3` held `93.5%` overall (`99.6%` on overwritten passcodes)**.
+  - **Test 4B (Trained on Mixed Continuous Distances Up To `512` Tokens → Tested to `2,048`):**
+    - **Honest Limit #1 — RoPE recovers completely inside `512`:** When trained up to `512`, `RoPE-Transformer` recovered to **`100.0%`** across `@16 / @64 / @256 / @512` ID!
+    - **Honest Limit #2 — RoPE leads on high-density verbatim capacity inside its trained window:** At `@512` ID with `12–16` simultaneous passcodes, `RoPE-Transformer` reached **`97.6% / 94.6%`** vs `KHL-v3`'s **`79.6% / 64.8%`** (the expected compression limit of a fixed `16×16` per-head state vs an uncompressed KV cache).
+    - **Where KHL-v3 wins decisively — Beyond Anything Trained (`@1K` and `@2K` OOD):** Even after training up to `512`, `RoPE-Transformer` collapsed again at **`1K` (`71.7%`)** and **`2K` (`36.3%`; `31.3%` on overwrites)**, whereas **`KHL-v3` held `99.8%` at `1K` and `99.7%` at `2K` (`100.0%` on overwrites)**.
+    - **Exact Authorized Claim:** **KHL-v3 handles much longer text than it was trained on** (enabling cheaper short-context training + fixed `O(1)` inference), while inside the trained window exact attention retains a high-density verbatim capacity advantage.
 
 - **4. All 6 Independent Audit Gate Checks Cleared (Zero Changes to KHL-v3's Math):**
   - **100% Double-Precision Gradient Verification:** **12/12 PASS** across every single one of KHL-v3's 1,634 parameters (`MaxRelErr ≤ 6.10e-7`, `MaxAbsErr ≤ 8.87e-10`).
@@ -73,19 +77,14 @@ Before running the 3-seed head-to-head, we eliminated every unfair advantage KHL
 
 ---
 
-## 2. Calibrated Passcode-Needle Memory Ladder (3 Seeds)
+## 2. Calibrated Passcode-Needle Memory Ladders (Phase 4A Short-Gap & Phase 4B Mixed-Up-To-512)
 
-A memory test where every model fails cannot rank them. When we ran our initial check, `RoPE-Transformer` got stuck at ~44% on 2 passcodes. A quick minimal diagnostic (`phase4_needle_rope_lr_probe.log`) revealed the exact cause: the book-text learning rate (`2e-3`–`5e-3`) destabilized RoPE's 2-layer induction head, whereas at **`lr = 1.0e-3`** `RoPE-Transformer` jumped cleanly to **`100.0%`**.
+A memory test where every model fails cannot rank them. When we ran our initial check, `RoPE-Transformer` got stuck at ~44% on 2 passcodes. A minimal diagnostic (`phase4_needle_rope_lr_probe.log`) revealed the exact cause: the book-text learning rate (`2e-3`–`5e-3`) destabilized RoPE's 2-layer induction head, whereas at **`lr = 1.0e-3`** `RoPE-Transformer` snapped cleanly to **`100.0%`**.
 
-We then locked a **fair, fixed-cap protocol** for all three parameter-matched models (`~105K` params, `V=100` with 64 real Zipfian Gutenberg subwords + 16 keys + 16 passcodes + 3 ops, `lr = 1.0e-3`, exact cap = `5,000` steps × batch 8, identical fresh-passcode streams per seed):
+### Phase 4A — Short-Gap Training (`gaps 0..24`, mean `~16` tokens; 3 Seeds, Fixed Cap = `5,000` Steps × `B=8`)
+*Exact training distances used:* Steps `0..1500`: `gaps 0..4`; Steps `1500..2800`: `gaps 2..12`; Steps `2800..5000`: `gaps 4..24` (mean `~16` real Gutenberg tokens). All three parameter-matched models (`~105K` params, `V=100`, `lr = 1.0e-3`) reached the `95%` pass mark at the **exact same checkpoint (`step 2,000 / ~264K tokens`)** and reached `~100%` on Stage 1 on all 3/3 seeds. *(Unconstrained 100-way [chance `1.00%`] and constrained 16-passcode [chance `6.25%`] accuracies were identical to the decimal place.)*
 
-- **Learning Speed Check (Tokens to Reach Pre-Registered `95%` Pass Mark on `4p+2u @16`):**
-  - `RoPE-Transformer`: **step 2,000 (`~264K` tokens)** on **3/3 seeds** (final `@16` = **`100.0%`**)
-  - `Householder-Delta`: **step 2,000 (`~264K` tokens)** on **3/3 seeds** (final `@16` = **`100.0%`**)
-  - `KHL-v3 (HPH^T)`: **step 2,000 (`~264K` tokens)** on **3/3 seeds** (final `@16` = **`99.8%`**)
-  - *(Note: Unconstrained 100-way argmax [chance `1.00%`] and constrained 16-passcode argmax [chance `6.25%`] were identical to the decimal place after calibration because all models cleanly suppressed non-passcode tokens.)*
-
-### Ladder A — Distance Scaling (`4` Passcodes + `2` Overwrites, `1×` to `32×` Book Distance, 3 Seeds)
+#### Ladder A (Short-Gap Training) — Distance Scaling (`4` Passcodes + `2` Overwrites, `1×` to `32×`)
 
 | Architecture | `1× (@16 ID)` | `2× (@32)` | `4× (@64)` | `8× (@128)` | `16× (@256)` | **`32× (@512)`** | **Overwritten `@512`** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -93,20 +92,40 @@ We then locked a **fair, fixed-cap protocol** for all three parameter-matched mo
 | `Householder-Delta` | 100.0 ± 0.0% | 99.9 ± 0.1% | 99.8 ± 0.3% | 99.9 ± 0.1% | 99.6 ± 0.6% | 92.5 ± 2.3% | 99.6 ± 0.6% |
 | **`KHL-v3 (HPH^T)`** | 99.8 ± 0.3% | 100.0 ± 0.0% | 100.0 ± 0.0% | 99.6 ± 0.4% | 99.2 ± 0.3% | **93.5 ± 5.1%** | **99.6 ± 0.6%** |
 
-### Ladder B & C — Passcode Count Scaling (`2 → 16` Simultaneous Passcodes, 3 Seeds)
+#### Ladder B & C (Short-Gap Training) — Passcode Count Scaling (`2 → 16` Simultaneous Passcodes)
 
 | Distance | Architecture | `2` Passcodes | `4` Passcodes | `8` Passcodes | `12` Passcodes | `16` Passcodes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Short (`1× @16 ID`)** | **`RoPE-Transformer`** | 100.0 ± 0.0% | 100.0 ± 0.0% | **98.9 ± 0.6%** | **88.5 ± 3.8%** | **73.2 ± 4.0%** |
 | **Short (`1× @16 ID`)** | `Householder-Delta` | 100.0 ± 0.0% | 99.9 ± 0.2% | 97.7 ± 0.9% | 85.1 ± 1.7% | 69.9 ± 1.9% |
 | **Short (`1× @16 ID`)** | `KHL-v3 (HPH^T)` | 100.0 ± 0.0% | 99.9 ± 0.2% | 97.1 ± 1.0% | 86.1 ± 3.7% | 72.4 ± 4.0% |
-| **Long (`8× @128`)** | `RoPE-Transformer` | 87.3 ± 2.6% | 81.7 ± 4.1% | 66.2 ± 2.0% | 53.7 ± 0.9% | 45.8 ± 3.4% |
-| **Long (`8× @128`)** | `Householder-Delta` | 100.0 ± 0.0% | 99.8 ± 0.2% | 95.5 ± 1.9% | 78.8 ± 2.5% | 67.0 ± 3.6% |
-| **Long (`8× @128`)** | **`KHL-v3 (HPH^T)`** | **100.0 ± 0.0%** | **100.0 ± 0.0%** | **97.0 ± 0.6%** | **82.9 ± 3.7%** | **69.0 ± 2.5%** |
+| **Long (`8× @128 OOD`)** | `RoPE-Transformer` | 87.3 ± 2.6% | 81.7 ± 4.1% | 66.2 ± 2.0% | 53.7 ± 0.9% | 45.8 ± 3.4% |
+| **Long (`8× @128 OOD`)** | `Householder-Delta` | 100.0 ± 0.0% | 99.8 ± 0.2% | 95.5 ± 1.9% | 78.8 ± 2.5% | 67.0 ± 3.6% |
+| **Long (`8× @128 OOD`)** | **`KHL-v3 (HPH^T)`** | **100.0 ± 0.0%** | **100.0 ± 0.0%** | **97.0 ± 0.6%** | **82.9 ± 3.7%** | **69.0 ± 2.5%** |
 
-**Plain-English Takeaway:** This gives us an honest, rock-solid physical map of our memory system:
-- Inside a short window (`@16`), exact attention still has a small `+1%–2.4%` capacity edge when cramming 12–16 items at once into a tiny `16×16` head matrix.
-- Beyond the training window (`8×` to `32×`), `RoPE-Transformer` collapses while `KHL-v3` stays at **`93.5%` overall (`99.6%` on updated passcodes)** and beats both `Householder-Delta` (`+4.1%` at 12 passcodes) and `RoPE-Transformer` (`+29.2%` at 12 passcodes) using fixed `O(1)` memory.
+### Phase 4B — Mixed-Distance Training Up To `512` Tokens → Tested to `2K` Beyond Training (3 Seeds)
+*Why we ran this follow-up:* Phase 4A only trained on short gaps (`~16`), so it could not distinguish whether `RoPE-Transformer` *cannot* remember across `512` tokens or simply cannot *extrapolate* to `512` from `16`. Here we trained all three models identically on **mixed continuous distances up to `512`** (`3,600` steps total: `0..1500` short `gaps 0..4` [`B=8`], `1500..2100` continuous `gaps 16..256` [`B=6`], `2100..3600` mixed continuous `gaps 16..512` with 50% in `[256..512]` [`B=4`, `~2.38M` total tokens per model]) and tested both **in-distribution (`@16..@512`)** and **beyond anything trained (`@1K` and `@2K`)**.
+
+#### Distance Scaling (`4` Passcodes + `2` Overwrites, Trained Mixed Up To `512`, 3 Seeds)
+
+| Architecture | `@16 ID` | `@64 ID` | `@256 ID` | **`@512 ID`** | **`@1K OOD (2×)`** | **`@2K OOD (4×)`** | **Overwritten `@2K`** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `RoPE-Transformer` | 99.9 ± 0.2% | 99.9 ± 0.2% | 100.0 ± 0.0% | **100.0 ± 0.0%** | 71.7 ± 1.8% | 36.3 ± 9.5% | 31.3 ± 10.5% |
+| `Householder-Delta` | 100.0 ± 0.0% | 100.0 ± 0.0% | 99.7 ± 0.4% | 99.8 ± 0.2% | **99.8 ± 0.3%** | **99.7 ± 0.5%** | **100.0 ± 0.0%** |
+| **`KHL-v3 (HPH^T)`** | 99.7 ± 0.4% | 99.9 ± 0.2% | 100.0 ± 0.0% | **100.0 ± 0.0%** | **99.8 ± 0.3%** | **99.7 ± 0.5%** | **100.0 ± 0.0%** |
+
+#### High-Density Capacity at `@512` In-Distribution (`2 → 16` Simultaneous Passcodes, 3 Seeds)
+
+| Architecture | `2` Passcodes | `4` Passcodes | `8` Passcodes | `12` Passcodes | `16` Passcodes |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`RoPE-Transformer`** | 100.0 ± 0.0% | 100.0 ± 0.0% | **99.5 ± 0.1%** | **97.6 ± 0.2%** | **94.6 ± 1.1%** |
+| `Householder-Delta` | 100.0 ± 0.0% | 100.0 ± 0.0% | 96.0 ± 0.7% | 79.8 ± 2.5% | 63.2 ± 1.3% |
+| `KHL-v3 (HPH^T)` | 100.0 ± 0.0% | 100.0 ± 0.0% | 95.3 ± 0.9% | 79.6 ± 3.2% | 64.8 ± 4.5% |
+
+**Plain-English Takeaway & Explicit Limits:**
+1. **Explicit Limit — Training Distances & RoPE Recovery:** When trained on mixed distances up to `512`, `RoPE-Transformer` **fully recovers to `100.0%` at `@512` ID**! Phase 4A's `93.5% vs 25.4%` gap at `512` was a **length-extrapolation** gap, not an inability of attention to handle `512` when trained at `512`.
+2. **Explicit Limit — RoPE's In-Window Capacity Lead:** Inside its trained window (`@16` in 4A and `@512` in 4B), `RoPE-Transformer` leads on **high-density verbatim recall** (`88.5% / 73.2%` vs `86.1% / 72.4%` at `@16`, and **`97.6% / 94.6%` vs `79.6% / 64.8%`** at `@512` for 12–16 passcodes). That is the modest, physically expected trade-off of compressing state into a fixed `16×16` per-head matrix rather than storing an uncompressed `O(L)` KV cache.
+3. **Where KHL-v3 Wins Decisively:** **KHL-v3 generalizes far beyond the longest sequence it was trained on**—holding **`99.8%` at `1K` and `99.7%` at `2K` (`100.0%` on overwrites)** where `RoPE-Transformer` collapses again (`71.7% → 36.3%`). Combined with Phase 4A, this shows KHL-v3 can be trained cheaply on shorter sequences while remaining accurate and strictly `O(1)` in memory/speed on much longer text.
 
 ---
 
@@ -145,7 +164,7 @@ So far, we have only replaced **one component** of a modern LLM: the **attention
 
 All experiments in this report are 100% reproducible from pure C11/C++20 inside `debby/experiments/phase4_rigorous/`:
 - **Engine & Verification:** `include/p4_engine.h`, `src/p4_engine.c`, `src/gradcheck_p4.cpp`, `src/audit_gate_fp64_grad.cpp`, `src/audit_gate_stability.cpp`, `src/audit_gate_real_prefix.cpp`
-- **Benchmarks:** `src/bench_h2h_1m.cpp`, `src/bench_needle_cal.cpp`
+- **Benchmarks:** `src/bench_h2h_1m.cpp`, `src/bench_needle_cal.cpp`, `src/bench_needle_long512.cpp`
 - **Archived Raw Logs (`debby/results/`):**
   - `corpus_manifest.json` — Full SHA-256 manifest of all 17 books, `pg5001` skip record, and BPE vocab/tokens
   - `phase4_lr_fairness_tune.log` — Separate tuning seed (`seed=99`) LR fairness sweep
@@ -153,4 +172,5 @@ All experiments in this report are 100% reproducible from pure C11/C++20 inside 
   - `phase4_h2h_1m_same_time.log` — Regime B: 3-seed Same-Time (45.0s) 1M head-to-head
   - `phase4_audit_gates_1_2_3_6.log` — Exhaustive FP64 gradcheck (12/12), 16,384-step stability/eigenvalues, fixed 100M `O(1)` memory accounting, and 16,384-token real-prefix CPU decode
   - `phase4_needle_rope_lr_probe.log` — Easy-case (`2p@0`) diagnostic exposing `lr=1.0e-3` RoPE induction-head lock-in
-  - `phase4_needle_cal_seed1.log`, `phase4_needle_cal_seed2.log`, `phase4_needle_cal_seed3.log` — All 3 seeds of the calibrated Passcode-Needle memory ladder
+  - `phase4_needle_cal_seed1.log`, `phase4_needle_cal_seed2.log`, `phase4_needle_cal_seed3.log` — Phase 4A: 3-seed short-gap (`~16`) calibrated Passcode-Needle ladder
+  - `phase4b_needle_long512_seed1.log`, `phase4b_needle_long512_seed2.log`, `phase4b_needle_long512_seed3.log` — Phase 4B: 3-seed mixed-distance (`up to 512`) trained Passcode-Needle ladder tested at `@16..@512` ID and `@1K / @2K` OOD

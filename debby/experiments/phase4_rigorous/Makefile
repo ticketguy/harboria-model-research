@@ -32,6 +32,9 @@ $(BUILD)/bench_h2h_1m: src/bench_h2h_1m.cpp $(BUILD)/p4_engine.o | $(BUILD)
 $(BUILD)/bench_needle_cal: src/bench_needle_cal.cpp $(BUILD)/p4_engine.o | $(BUILD)
 	$(CXX) $(CXXFLAGS) $< $(BUILD)/p4_engine.o -o $@ $(LDFLAGS)
 
+$(BUILD)/bench_needle_long512: src/bench_needle_long512.cpp $(BUILD)/p4_engine.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) $< $(BUILD)/p4_engine.o -o $@ $(LDFLAGS)
+
 $(BUILD)/audit_gate_fp64_grad: src/audit_gate_fp64_grad.cpp $(BUILD)/p4_engine_fp64.o | $(BUILD)
 	$(CXX) $(CXXFLAGS) -DP4_USE_FP64 $< $(BUILD)/p4_engine_fp64.o -o $@ $(LDFLAGS)
 

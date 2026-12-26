@@ -1,0 +1,47 @@
+g++ -std=c++20 -O3 -march=native -fopenmp -fno-math-errno -Wall -Wextra -Werror -Iinclude -I../phase3_scale/include src/bench_needle_long512.cpp build/p4_engine.o -o build/bench_needle_long512 -fopenmp -lm
+==============================================================================================================
+  PHASE 4B: MIXED-DISTANCE NEEDLE TEST (Seed 3 | Train Mixed Gaps Up To 512 -> Test @16..512 ID & @1K/2K OOD)
+  Fair Task-Tuned LR = 1.0e-03 | Fixed Cap = 3600 steps (0..1500 short B=8 | 1500..2100 med B=6 | 2100..3600 up to 512 B=4)
+  Vocab: V=100 (64 real Gutenberg BPE tokens + 16 keys + 16 passcodes + 3 ops) | Chance: 1.00% unc / 6.25% con
+==============================================================================================================
+
+  RoPE-Transformer   | step 1500/3600 ( 155970 toks) | Unseen 4p+2u: @16= 76.9% @256= 13.3% @512=  6.0% (upd=  6.0%)
+  RoPE-Transformer   | step 2100/3600 ( 716632 toks) | Unseen 4p+2u: @16=100.0% @256= 98.3% @512= 83.0% (upd=100.0%)
+  RoPE-Transformer   | step 2700/3600 (1380974 toks) | Unseen 4p+2u: @16=100.0% @256=100.0% @512=100.0% (upd=100.0%)
+  RoPE-Transformer   | step 3200/3600 (1933318 toks) | Unseen 4p+2u: @16=100.0% @256=100.0% @512=100.0% (upd=100.0%)
+  RoPE-Transformer   | step 3600/3600 (2382124 toks) | Unseen 4p+2u: @16=100.0% @256=100.0% @512=100.0% (upd=100.0%)
+  >> RoPE-Transformer   (params=105892, 124.8s, 2382124 toks):
+     Dist [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 |  69.3 /  34.0%
+     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 |  98.6 /  26.0%
+     Cap@512 ID [2/4/8/12/16]              = 100.0 / 100.0 /  99.4 /  97.3 /  93.8%
+
+  Householder-Delta  | step 1500/3600 ( 155970 toks) | Unseen 4p+2u: @16= 73.1% @256= 14.2% @512=  4.0% (upd=  0.0%)
+  Householder-Delta  | step 2100/3600 ( 716632 toks) | Unseen 4p+2u: @16= 98.1% @256= 94.2% @512= 98.0% (upd= 98.0%)
+  Householder-Delta  | step 2700/3600 (1380974 toks) | Unseen 4p+2u: @16= 99.4% @256= 99.2% @512=100.0% (upd=100.0%)
+  Householder-Delta  | step 3200/3600 (1933318 toks) | Unseen 4p+2u: @16=100.0% @256= 99.2% @512=100.0% (upd=100.0%)
+  Householder-Delta  | step 3600/3600 (2382124 toks) | Unseen 4p+2u: @16=100.0% @256=100.0% @512=100.0% (upd=100.0%)
+  >> Householder-Delta  (params=105150, 118.8s, 2382124 toks):
+     Dist [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 /  99.2 / 100.0 |  99.3 /  99.0%
+     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 | 100.0 / 100.0%
+     Cap@512 ID [2/4/8/12/16]              = 100.0 / 100.0 /  95.9 /  80.2 /  64.4%
+
+  KHL-v3 (HPH^T)     | step 1500/3600 ( 155970 toks) | Unseen 4p+2u: @16= 92.5% @256= 45.0% @512= 18.0% (upd= 28.0%)
+  KHL-v3 (HPH^T)     | step 2100/3600 ( 716632 toks) | Unseen 4p+2u: @16= 99.4% @256= 99.2% @512= 99.0% (upd=100.0%)
+  KHL-v3 (HPH^T)     | step 2700/3600 (1380974 toks) | Unseen 4p+2u: @16=100.0% @256=100.0% @512=100.0% (upd=100.0%)
+  KHL-v3 (HPH^T)     | step 3200/3600 (1933318 toks) | Unseen 4p+2u: @16=100.0% @256=100.0% @512=100.0% (upd=100.0%)
+  KHL-v3 (HPH^T)     | step 3600/3600 (2382124 toks) | Unseen 4p+2u: @16=100.0% @256=100.0% @512=100.0% (upd=100.0%)
+  >> KHL-v3 (HPH^T)     (params=105614, 168.8s, 2382124 toks):
+     Dist [ID: 16/64/256/512 | OOD: 1K/2K] =  99.2 / 100.0 / 100.0 / 100.0 |  99.3 / 100.0%
+     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] =  99.2 / 100.0 / 100.0 / 100.0 | 100.0 / 100.0%
+     Cap@512 ID [2/4/8/12/16]              = 100.0 / 100.0 /  94.7 /  78.1 /  63.3%
+
+==============================================================================================================
+  SEED 3 SUMMARY — TRAINED ON MIXED DISTANCES UP TO 512 (4 Passcodes + 2 Updates, Unseen Books)
+==============================================================================================================
+Architecture       |   @16 ID |   @64 ID |  @256 ID |   @512 ID ||   @1K OOD |   @2K OOD
+-------------------+----------+----------+----------+-----------++-----------+----------
+RoPE-Transformer   |   100.0% |   100.0% |   100.0% |    100.0% ||     69.3% |     34.0%
+Householder-Delta  |   100.0% |   100.0% |    99.2% |    100.0% ||     99.3% |     99.0%
+KHL-v3 (HPH^T)     |    99.2% |   100.0% |   100.0% |    100.0% ||     99.3% |    100.0%
+
+Phase 4B Mixed-Distance (Up To 512 -> 2K) Seed 3 Complete.
