@@ -116,4 +116,17 @@ To fix `KHL-v3`'s high-density drop at `12–16` simultaneous passcodes (`79.6% 
 
 Full plain-English report: **[06_phase5_spectral_khlv4_report.md](06_phase5_spectral_khlv4_report.md)**.
 
+---
+
+## 9. Phase 6A — 50/50 Split-Head `KHL-Hybrid`, `Gated DeltaNet` (`d=16` & `d=32`), and Sealed Milestone Vault
+
+To test whether splitting heads 50/50 keeps `KHL-v3`'s real-book power while adding `Spectral-Laplace`'s 16-fact capacity—and to benchmark openly against our closest published relative, **`Gated DeltaNet`**—we ran 8-way FP64-verified head-to-heads with pre-registered pass marks and locked a **Sealed Milestone Test Vault** (`3.56 MB`, 5 brand-new unseen books with zero author overlap, reserved strictly for `10M`/`100M` milestones):
+
+* **`KHL` vs. `Gated DeltaNet` (`d=16` and `d=32`):** On 1M real books Same-Data, **`KHL-v3` (`135.69`) beat `Gated-DeltaNet (d=16)` (`155.01`) by `19.3` points**, and **`KHL-Hybrid (50/50)` (`140.34`) beat it by `14.7` points** (and beat `RoPE-Transformer` `150.61` by `10.3` points on 3/3 seeds). Doubling `Gated-DeltaNet` to `d=32` confirmed linear state-size capacity (`145.35` Same-Data, **`155.67`** Same-Time, `77.7%` at `16p @512`), yet `KHL-v3` and `KHL-Hybrid` still beat it per token and `Spectral-Laplace` (`96.6% / 93.0%`) beat `GDN-d32` by `+18 pts` on 16 passcodes.
+* **Honest Pass/Miss on 50/50 Split Heads:** `KHL-Hybrid (50/50)` **passed** against `RoPE` and `GDN-d16` on 1M Books Same-Data (`140.34`) and `16p @1K` OOD (`79.2%` mean, Seed 1 **`93.0%`** vs `RoPE 48.0%`), but **missed** our `≤ 2.5` PPL prose pass mark vs `KHL-v3` (`+4.65` PPL), missed Same-Time `@1x` (`170.54` vs `RoPE 162.29`), and missed `≥ 85%` on `16p @512` (`81.0%` mean: Seed 1 `94.4%`, Seed 2 `82.3%`, Seed 3 `66.2%` due to Seed 3 routing training passcodes to its non-spectral heads).
+* **Clear Next Step (Phase 6B):** Keep **100% of `KHL-v3`'s dense `HPH^T` heads untouched** and add a parallel additive Spectral-Laplace residual branch (instead of replacing half the heads), AND test `KHL-v3` at `d = 32`.
+
+Full plain-English report: **[07_phase6a_hybrid_and_deltanet_report.md](07_phase6a_hybrid_and_deltanet_report.md)**.
+
+
 

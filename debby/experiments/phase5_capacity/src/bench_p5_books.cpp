@@ -28,8 +28,9 @@ static constexpr int K_TARGET = 64;
 static constexpr int N_EVAL_W = 80;
 static constexpr int BATCH_SZ = 4;
 
-static P5Config make_1m_cfg(P5Arch arch) {
-    const int dff_map[6] = { 312, 256, 238, 248, 260, 250 };
+static P5Config make_1m_cfg(P5Arch arch, bool d32_gdn = false) {
+    const int dff_map[8] = { 312, 256, 238, 248, 260, 250, 263, 254 };
+    if (d32_gdn && arch == P5_GATED_DELTANET) return { arch, V_VOCAB, D_MODEL, 266, 4, N_LAYERS, L_LONG + 16 };
     return { arch, V_VOCAB, D_MODEL, dff_map[arch], H_HEADS, N_LAYERS, L_LONG + 16 };
 }
 
@@ -79,7 +80,7 @@ int main(int argc, char **argv) {
     }
 
     int seed_lo = 1, seed_hi = 1, n_steps = 400;
-    bool same_time = false;
+    bool same_time = false, d32_gdn = false;
     double time_budget = 45.0;
     std::vector<int> archs = { 0, 1, 2, 3, 4, 5 };
 
@@ -89,14 +90,19 @@ int main(int argc, char **argv) {
         else if (arg == "--seeds" && i + 1 < argc) { seed_lo = 1; seed_hi = std::atoi(argv[++i]); }
         else if (arg == "--same-time") { same_time = true; }
         else if (arg == "--compare-khl4") { archs = { 0, 1, 5 }; }
+        else if (arg == "--compare-hybrid") { archs = { 6, 7 }; }
+        else if (arg == "--compare-hybrid-full") { archs = { 0, 6, 1, 7 }; }
+        else if (arg == "--gdn-d32") { archs = { 6 }; d32_gdn = true; }
         else if (arg == "--arch" && i + 1 < argc) { archs = { std::atoi(argv[++i]) }; }
     }
 
     std::printf("=====================================================================================================\n");
     if (!same_time)
-        std::printf("  PHASE 5 1M REAL BOOKS HEAD-TO-HEAD (Same-Data: 204,800 Tokens | Seeds %d..%d)\n", seed_lo, seed_hi);
+        std::printf("  PHASE 5/6 1M REAL BOOKS HEAD-TO-HEAD (Same-Data: 204,800 Tokens | Seeds %d..%d%s)\n",
+                    seed_lo, seed_hi, d32_gdn ? " | GDN d=32" : "");
     else
-        std::printf("  PHASE 5 1M REAL BOOKS HEAD-TO-HEAD (Same-Time: %.1fs CPU | Seeds %d..%d)\n", time_budget, seed_lo, seed_hi);
+        std::printf("  PHASE 5/6 1M REAL BOOKS HEAD-TO-HEAD (Same-Time: %.1fs CPU | Seeds %d..%d%s)\n",
+                    time_budget, seed_lo, seed_hi, d32_gdn ? " | GDN d=32" : "");
     std::printf("  Parameter-matched ~1.08M models | Fair LR=3.5e-3 | Same 5,120 Held-Out Words @ 1x vs 4x\n");
     std::printf("=====================================================================================================\n");
     std::printf("Sd | %-18s | %9s | %6s | %8s | %6s | %7s | %10s | %10s | %9s\n",
@@ -110,7 +116,7 @@ int main(int argc, char **argv) {
     for (int seed = seed_lo; seed <= seed_hi; ++seed) {
         for (size_t ai = 0; ai < archs.size(); ++ai) {
             int a = archs[ai];
-            P5Config cfg = make_1m_cfg(static_cast<P5Arch>(a));
+            P5Config cfg = make_1m_cfg(static_cast<P5Arch>(a), d32_gdn);
             P5Model m;
             p5_model_init(&m, cfg, 10000ULL + (uint64_t)seed * 97ULL, 1);
 
@@ -147,8 +153,9 @@ int main(int argc, char **argv) {
             sum_p4[ai] += ev.ppl_4x;
             sum_tps[ai] += tps;
 
+            const char *nm = (d32_gdn && a == P5_GATED_DELTANET) ? "Gated-DeltaNet-d32" : p5_arch_name(cfg.arch);
             std::printf("%2d | %-18s | %9zu | %6d | %8zu | %5.1fs | %7.0f | %10.2f | %10.2f | %+9.2f\n",
-                        seed, p5_arch_name(cfg.arch), m.n_params, steps, toks, secs, tps,
+                        seed, nm, m.n_params, steps, toks, secs, tps,
                         ev.ppl_1x, ev.ppl_4x, ev.delta_ppl);
             std::fflush(stdout);
             p5_model_free(&m);
@@ -164,8 +171,10 @@ int main(int argc, char **argv) {
         std::printf("  MEAN OVER %d SEEDS:\n", n_seeds);
         for (size_t ai = 0; ai < archs.size(); ++ai) {
             double mp1 = sum_p1[ai] / n_seeds, mp4 = sum_p4[ai] / n_seeds, mtps = sum_tps[ai] / n_seeds;
+            const char *nm = (d32_gdn && archs[ai] == P5_GATED_DELTANET) ? "Gated-DeltaNet-d32"
+                                                                         : p5_arch_name(static_cast<P5Arch>(archs[ai]));
             std::printf("  %-18s | Mean Tok/s=%7.0f | Mean@1x=%7.2f | Mean@4x=%7.2f | Mean Delta=%+6.2f\n",
-                        p5_arch_name(static_cast<P5Arch>(archs[ai])), mtps, mp1, mp4, mp4 - mp1);
+                        nm, mtps, mp1, mp4, mp4 - mp1);
         }
         std::printf("=====================================================================================================\n");
     }

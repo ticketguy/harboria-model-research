@@ -4,10 +4,10 @@
 #include <cstdlib>
 #include <vector>
 
-/* Exhaustive 100%-Parameter FP64 Gradient Verification for ALL 6 Phase 5 Architectures */
+/* Exhaustive 100%-Parameter FP64 Gradient Verification for ALL 8 Phase 5/6 Architectures */
 int main() {
     std::printf("=========================================================================================\n");
-    std::printf("  PHASE 5 EXHAUSTIVE FP64 GRADIENT VERIFICATION (100%% of Parameters, All 6 Architectures)\n");
+    std::printf("  PHASE 5/6 EXHAUSTIVE FP64 GRADIENT VERIFICATION (100%% of Parameters, All 8 Architectures)\n");
     std::printf("  Central Finite Differences (eps=1e-6) | Strict Criterion: atol=1e-8, rtol=1e-6\n");
     std::printf("=========================================================================================\n");
     std::printf("%-20s | %3s | %7s | %7s | %10s | %10s | %s\n",
@@ -60,17 +60,26 @@ int main() {
 
     /* Print parameter-matched Needle (~105K) and 1M-Books (~1.08M) configs */
     std::printf("\n=== Parameter-Matched Needle Configs (V=100, D=64, H=4, 2 Layers) ===\n");
-    const int dff_needle[6] = { 156, 128, 108, 120, 130, 120 };
+    const int dff_needle[8] = { 156, 128, 108, 120, 130, 120, 131, 124 };
     for (int a = 0; a < P5_ARCH_COUNT; ++a) {
         P5Config cfg = { static_cast<P5Arch>(a), 100, 64, dff_needle[a], 4, 2, 2160 };
         std::printf("  %-20s | D_ff=%3d | params=%7zu\n", p5_arch_name(cfg.arch), dff_needle[a], p5_count_params(cfg));
     }
+    {
+        P5Config g32 = { P5_GATED_DELTANET, 100, 64, 133, 2, 2, 2160 };
+        std::printf("  %-20s | D_ff=%3d | params=%7zu (H=2, d=32)\n", "Gated-DeltaNet-d32", 133, p5_count_params(g32));
+    }
     std::printf("\n=== Parameter-Matched 1M Books Configs (V=2048, D=128, H=8, 3 Layers) ===\n");
-    const int dff_1m[6] = { 312, 256, 238, 248, 260, 250 };
+    const int dff_1m[8] = { 312, 256, 238, 248, 260, 250, 263, 254 };
     for (int a = 0; a < P5_ARCH_COUNT; ++a) {
         P5Config cfg = { static_cast<P5Arch>(a), 2048, 128, dff_1m[a], 8, 3, 528 };
         std::printf("  %-20s | D_ff=%3d | params=%7zu (%.3fM)\n",
                     p5_arch_name(cfg.arch), dff_1m[a], p5_count_params(cfg), (double)p5_count_params(cfg) / 1e6);
+    }
+    {
+        P5Config g32 = { P5_GATED_DELTANET, 2048, 128, 266, 4, 3, 528 };
+        std::printf("  %-20s | D_ff=%3d | params=%7zu (%.3fM, H=4, d=32)\n",
+                    "Gated-DeltaNet-d32", 266, p5_count_params(g32), (double)p5_count_params(g32) / 1e6);
     }
     return all_ok ? 0 : 1;
 }

@@ -32,7 +32,9 @@ typedef enum {
     P5_SPECTRAL_LAPLACE  = 3, /* Candidate 2 (Laplace/Bochner Distance): Spectral Cauchy-Laplace/RBF Delta (M=64) */
     P5_THERMO_METRIC     = 4, /* Candidate 3 (Statistical Physics): Fixed-M=32 Thermodynamic Metric-Slot Memory */
     P5_KHL_V4_SPECTRAL   = 5, /* Stage 2 Integration: KHL-v4 (Bochner Spectral-Laplace M=48 + Diag Kalman + 1D Laplace Bank) */
-    P5_ARCH_COUNT        = 6
+    P5_GATED_DELTANET    = 6, /* Literature Baseline: Gated DeltaNet (Yang et al., 2024: alpha_t*S + beta_t*(v - alpha_t*S*k)k^T) */
+    P5_KHL_HYBRID        = 7, /* Phase 6A: 50/50 Split-Head KHL-Hybrid (50% untouched KHL-v3 HPH^T + 50% Spectral-Laplace M=64 + full 1D Laplace) */
+    P5_ARCH_COUNT        = 8
 } P5Arch;
 
 const char *p5_arch_name(P5Arch arch);

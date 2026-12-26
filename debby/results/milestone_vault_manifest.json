@@ -1,0 +1,79 @@
+{
+  "vault_name": "Harboria Debby Sealed Milestone Test Vault v1",
+  "policy": "SEALED \u2014 DO NOT RUN OR TUNE ON DURING ARCHITECTURE ITERATION. Reserved strictly for 10M and 100M milestone evaluations.",
+  "author_overlap_with_dev_corpus": 0,
+  "sealed_needle_protocol": {
+    "eval_seed_base": 777000,
+    "vocab_shift": "disjoint_milestone_key_value_pool_32x32",
+    "distractor_source": "milestone_vault_books.txt (never seen in train or dev-test)",
+    "evaluation_grid": {
+      "distances": [
+        256,
+        512,
+        1024,
+        2048,
+        4096
+      ],
+      "item_loads": [
+        4,
+        8,
+        16,
+        24
+      ],
+      "operations": [
+        "write",
+        "multi_hop_overwrite",
+        "unchanged_vs_superseded_split"
+      ]
+    },
+    "status": "LOCKED_UNRUN"
+  },
+  "books": [
+    {
+      "gutenberg_id": 1260,
+      "title": "Jane Eyre (Charlotte Bronte)",
+      "genre": "novel",
+      "url": "https://www.gutenberg.org/cache/epub/1260/pg1260.txt",
+      "bytes": 1064963,
+      "sha256": "68cae87bf3bf3907fde0e61ac61a0f6eceb40a7fe9d00a3714c56852aaa0d503"
+    },
+    {
+      "gutenberg_id": 2554,
+      "title": "Crime and Punishment (Fyodor Dostoevsky)",
+      "genre": "translated_fiction",
+      "url": "https://www.gutenberg.org/cache/epub/2554/pg2554.txt",
+      "bytes": 1182926,
+      "sha256": "3ed80c35f641c9e073b46c2962e0ab6318e0e3d40f5c952535ca95e3932e6f0d"
+    },
+    {
+      "gutenberg_id": 164,
+      "title": "Twenty Thousand Leagues Under the Sea (Jules Verne)",
+      "genre": "science_adventure",
+      "url": "https://www.gutenberg.org/cache/epub/164/pg164.txt",
+      "bytes": 618623,
+      "sha256": "29f420329a97406aac254b663b5957052525348120348b2b578eec0fbf2a2a7c"
+    },
+    {
+      "gutenberg_id": 1232,
+      "title": "The Prince (Niccolo Machiavelli)",
+      "genre": "political_treatise",
+      "url": "https://www.gutenberg.org/cache/epub/1232/pg1232.txt",
+      "bytes": 288220,
+      "sha256": "365920f56b9f8a6a8f52779bcdfcd7788de5311b1618d346105042a728f066ef"
+    },
+    {
+      "gutenberg_id": 2680,
+      "title": "Meditations (Marcus Aurelius)",
+      "genre": "philosophy",
+      "url": "https://www.gutenberg.org/cache/epub/2680/pg2680.txt",
+      "bytes": 405527,
+      "sha256": "d9a60fdbb4e27272be05b5e62fc9d964f9fbbd8da7adb8e00e87b4f715d43b49"
+    }
+  ],
+  "combined_vault": {
+    "filename": "milestone_vault_books.txt",
+    "book_count": 5,
+    "bytes": 3560263,
+    "sha256": "4585ae55dd7be9a18e1763dee9809017abdc18a9cfe3141bfab3652bb760fa76"
+  }
+}

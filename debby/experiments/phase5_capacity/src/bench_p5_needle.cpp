@@ -35,8 +35,9 @@ static constexpr int OP_WRITE  = 96;
 static constexpr int OP_UPDATE = 97;
 static constexpr int OP_QUERY  = 98;
 
-static P5Config make_cfg(P5Arch arch) {
-    const int dff_map[6] = { 156, 128, 108, 120, 130, 120 };
+static P5Config make_cfg(P5Arch arch, bool d32_gdn = false) {
+    const int dff_map[8] = { 156, 128, 108, 120, 130, 120, 131, 124 };
+    if (d32_gdn && arch == P5_GATED_DELTANET) return { arch, NV_VOCAB, 64, 133, 2, 2, 2160 };
     return { arch, NV_VOCAB, 64, dff_map[arch], 4, 2, 2160 };
 }
 
@@ -133,12 +134,14 @@ int main(int argc, char **argv) {
     }
 
     int seed = 1, a_lo = 0, a_hi = P5_ARCH_COUNT - 1;
+    bool d32_gdn = false;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--seed" && i + 1 < argc) seed = std::atoi(argv[++i]);
         else if (arg == "--baselines") { a_lo = 0; a_hi = 1; }
         else if (arg == "--candidates") { a_lo = 2; a_hi = 4; }
         else if (arg == "--arch" && i + 1 < argc) { a_lo = a_hi = std::atoi(argv[++i]); }
+        else if (arg == "--gdn-d32") { a_lo = a_hi = P5_GATED_DELTANET; d32_gdn = true; }
     }
 
     const int n_steps = 3600;
@@ -147,14 +150,14 @@ int main(int argc, char **argv) {
     const int CAP_N[5]     = { 2, 4, 8, 12, 16 };
 
     std::printf("==============================================================================================================\n");
-    std::printf("  PHASE 5 STAGE 1A: MATHEMATICAL HEAD-TO-HEAD ON 512->2K & 16-PASSCODE WALL (Seed %d, Archs %d..%d)\n",
-                seed, a_lo, a_hi);
+    std::printf("  PHASE 5/6 MATHEMATICAL HEAD-TO-HEAD ON 512->2K & 16-PASSCODE WALL (Seed %d, Archs %d..%d%s)\n",
+                seed, a_lo, a_hi, d32_gdn ? ", GDN d=32" : "");
     std::printf("  Protocol: Identical Phase 4B Mixed-Distance Up To 512 (3,600 steps, lr=1.0e-3, ~105K matched params)\n");
     std::printf("==============================================================================================================\n\n");
     std::fflush(stdout);
 
     for (int a = a_lo; a <= a_hi; ++a) {
-        P5Config cfg = make_cfg(static_cast<P5Arch>(a));
+        P5Config cfg = make_cfg(static_cast<P5Arch>(a), d32_gdn);
         P5Model m;
         p5_model_init(&m, cfg, 40000ULL + (uint64_t)seed * 137ULL + (uint64_t)a * 19ULL, 1);
 
