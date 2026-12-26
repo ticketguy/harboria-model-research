@@ -1,0 +1,28 @@
+=========================================================================================
+  PHASE 5 EXHAUSTIVE FP64 GRADIENT VERIFICATION (100% of Parameters, All 6 Architectures)
+  Central Finite Differences (eps=1e-6) | Strict Criterion: atol=1e-8, rtol=1e-6
+=========================================================================================
+Architecture         | Len |  Params | Checked |  MaxRelErr |  MaxAbsErr | Status
+---------------------+-----+---------+---------+------------+------------+-------
+RoPE-Transformer     |  12 |    1332 |    1332 |   3.90e-07 |   6.77e-10 | PASS
+KHL-v3 (HPH^T)       |  12 |    1634 |    1634 |   5.20e-07 |   7.78e-10 | PASS
+Comb-Set-Delta       |  12 |    2562 |    2562 |   3.36e-07 |   8.90e-09 | PASS
+Spectral-Laplace     |  12 |    2178 |    2178 |   3.76e-07 |   6.83e-10 | PASS
+Thermo-Metric-Slot   |  12 |    1554 |    1554 |   5.89e-07 |   7.86e-10 | PASS
+KHL-v4 (Spec-Lap)    |  12 |    2078 |    2078 |   4.47e-07 |   8.38e-09 | PASS
+
+=== Parameter-Matched Needle Configs (V=100, D=64, H=4, 2 Layers) ===
+  RoPE-Transformer     | D_ff=156 | params= 105892
+  KHL-v3 (HPH^T)       | D_ff=128 | params= 105614
+  Comb-Set-Delta       | D_ff=108 | params= 104894
+  Spectral-Laplace     | D_ff=120 | params= 105662
+  Thermo-Metric-Slot   | D_ff=130 | params= 105182
+  KHL-v4 (Spec-Lap)    | D_ff=120 | params= 105286
+
+=== Parameter-Matched 1M Books Configs (V=2048, D=128, H=8, 3 Layers) ===
+  RoPE-Transformer     | D_ff=312 | params=1083264 (1.083M)
+  KHL-v3 (HPH^T)       | D_ff=256 | params=1080891 (1.081M)
+  Comb-Set-Delta       | D_ff=238 | params=1077963 (1.078M)
+  Spectral-Laplace     | D_ff=248 | params=1077963 (1.078M)
+  Thermo-Metric-Slot   | D_ff=260 | params=1078827 (1.079M)
+  KHL-v4 (Spec-Lap)    | D_ff=250 | params=1080675 (1.081M)

@@ -1,0 +1,173 @@
+#include "p5_engine.h"
+#include "bpe_codec.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+#include <string>
+#include <vector>
+
+/* =========================================================================
+ *  PHASE 5 STAGE 1B: 5-WAY REAL PROJECT GUTENBERG BOOKS BENCHMARK (1M TIER)
+ *  Parameter-matched ~1.08M models | Exact same 204,800 book tokens (400 steps x B=4)
+ *  + Exact matched-target 1x (L=128) vs 4x (L=512) scoring (5,120 identical targets)
+ *  + Exact CPU training throughput (tok/s) and Same-Time (45s) option!
+ * ========================================================================= */
+
+static constexpr int V_VOCAB  = 2048;
+static constexpr int D_MODEL  = 128;
+static constexpr int H_HEADS  = 8;
+static constexpr int N_LAYERS = 3;
+static constexpr int L_TRAIN  = 128;
+static constexpr int L_LONG   = 512;
+static constexpr int K_TARGET = 64;
+static constexpr int N_EVAL_W = 80;
+static constexpr int BATCH_SZ = 4;
+
+static P5Config make_1m_cfg(P5Arch arch) {
+    const int dff_map[6] = { 312, 256, 238, 248, 260, 250 };
+    return { arch, V_VOCAB, D_MODEL, dff_map[arch], H_HEADS, N_LAYERS, L_LONG + 16 };
+}
+
+static float cosine_lr_prog(double prog, float lr_max) {
+    if (prog < 0.0) prog = 0.0;
+    if (prog > 1.0) prog = 1.0;
+    if (prog < 0.10) return lr_max * (float)(0.1 + 0.9 * (prog / 0.10));
+    double p = (prog - 0.10) / 0.90;
+    float lr_min = 0.1f * lr_max;
+    return lr_min + 0.5f * (lr_max - lr_min) * (1.0f + (float)std::cos(3.141592653589793 * p));
+}
+
+struct EvalMetrics { double ppl_1x, ppl_4x, delta_ppl, full_128; };
+
+static EvalMetrics evaluate_matched(P5Model *m, const std::vector<uint16_t> &test_toks) {
+    double s1 = 0.0, s4 = 0.0, sf = 0.0;
+    std::vector<int> in_1x(L_TRAIN), tg_1x(L_TRAIN), tg_full(L_TRAIN), in_4x(L_LONG), tg_4x(L_LONG);
+    const size_t stride = (test_toks.size() - (size_t)L_LONG - 2) / (size_t)N_EVAL_W;
+    const int off_1x = L_LONG - L_TRAIN, ts1 = L_TRAIN - K_TARGET, ts4 = L_LONG - K_TARGET;
+
+    for (int w = 0; w < N_EVAL_W; ++w) {
+        size_t st = (size_t)w * stride;
+        for (int i = 0; i < L_LONG; ++i) {
+            in_4x[i] = (int)test_toks[st + (size_t)i];
+            tg_4x[i] = (i >= ts4) ? (int)test_toks[st + (size_t)i + 1] : -1;
+        }
+        for (int i = 0; i < L_TRAIN; ++i) {
+            in_1x[i]   = (int)test_toks[st + (size_t)off_1x + (size_t)i];
+            tg_full[i] = (int)test_toks[st + (size_t)off_1x + (size_t)i + 1];
+            tg_1x[i]   = (i >= ts1) ? tg_full[i] : -1;
+        }
+        for (int k = 0; k < K_TARGET; ++k) assert(tg_1x[ts1 + k] == tg_4x[ts4 + k]);
+        s1 += p5_forward(m, in_1x.data(), tg_1x.data(),   L_TRAIN, nullptr);
+        sf += p5_forward(m, in_1x.data(), tg_full.data(), L_TRAIN, nullptr);
+        s4 += p5_forward(m, in_4x.data(), tg_4x.data(),   L_LONG,  nullptr);
+    }
+    double p1 = std::exp(s1 / N_EVAL_W), p4 = std::exp(s4 / N_EVAL_W);
+    return { p1, p4, p4 - p1, std::exp(sf / N_EVAL_W) };
+}
+
+int main(int argc, char **argv) {
+    auto train_toks = load_tokens_bin("../phase3_scale/data/train_tokens.bin");
+    auto test_toks  = load_tokens_bin("../phase3_scale/data/test_tokens.bin");
+    if (train_toks.empty() || test_toks.empty()) {
+        std::fprintf(stderr, "ERROR: Missing tokenized book files\n");
+        return 1;
+    }
+
+    int seed_lo = 1, seed_hi = 1, n_steps = 400;
+    bool same_time = false;
+    double time_budget = 45.0;
+    std::vector<int> archs = { 0, 1, 2, 3, 4, 5 };
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--seed" && i + 1 < argc) { seed_lo = seed_hi = std::atoi(argv[++i]); }
+        else if (arg == "--seeds" && i + 1 < argc) { seed_lo = 1; seed_hi = std::atoi(argv[++i]); }
+        else if (arg == "--same-time") { same_time = true; }
+        else if (arg == "--compare-khl4") { archs = { 0, 1, 5 }; }
+        else if (arg == "--arch" && i + 1 < argc) { archs = { std::atoi(argv[++i]) }; }
+    }
+
+    std::printf("=====================================================================================================\n");
+    if (!same_time)
+        std::printf("  PHASE 5 1M REAL BOOKS HEAD-TO-HEAD (Same-Data: 204,800 Tokens | Seeds %d..%d)\n", seed_lo, seed_hi);
+    else
+        std::printf("  PHASE 5 1M REAL BOOKS HEAD-TO-HEAD (Same-Time: %.1fs CPU | Seeds %d..%d)\n", time_budget, seed_lo, seed_hi);
+    std::printf("  Parameter-matched ~1.08M models | Fair LR=3.5e-3 | Same 5,120 Held-Out Words @ 1x vs 4x\n");
+    std::printf("=====================================================================================================\n");
+    std::printf("Sd | %-18s | %9s | %6s | %8s | %6s | %7s | %10s | %10s | %9s\n",
+                "Architecture", "Params", "Steps", "Tokens", "Time", "Tok/s", "SameTgt@1x", "SameTgt@4x", "Delta(4-1)");
+    std::printf("---+--------------------+-----------+--------+----------+--------+---------+------------+------------+----------\n");
+    std::fflush(stdout);
+
+    int n_seeds = seed_hi - seed_lo + 1;
+    std::vector<double> sum_p1(archs.size(), 0.0), sum_p4(archs.size(), 0.0), sum_tps(archs.size(), 0.0);
+
+    for (int seed = seed_lo; seed <= seed_hi; ++seed) {
+        for (size_t ai = 0; ai < archs.size(); ++ai) {
+            int a = archs[ai];
+            P5Config cfg = make_1m_cfg(static_cast<P5Arch>(a));
+            P5Model m;
+            p5_model_init(&m, cfg, 10000ULL + (uint64_t)seed * 97ULL, 1);
+
+            std::mt19937_64 rng(70000ULL + (uint64_t)seed * 1009ULL);
+            std::uniform_int_distribution<size_t> pd(0, train_toks.size() - (size_t)L_TRAIN - 2);
+            std::vector<int> in_t(L_TRAIN), tg_t(L_TRAIN);
+
+            auto t0 = std::chrono::steady_clock::now();
+            int steps = 0;
+            while (true) {
+                double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                if (same_time ? (elapsed >= time_budget) : (steps >= n_steps)) break;
+                double prog = same_time ? (elapsed / time_budget) : ((double)steps / (double)std::max(1, n_steps - 1));
+
+                p5_model_zero_grad(&m);
+                for (int b = 0; b < BATCH_SZ; ++b) {
+                    size_t st = pd(rng);
+                    for (int i = 0; i < L_TRAIN; ++i) {
+                        in_t[i] = (int)train_toks[st + (size_t)i];
+                        tg_t[i] = (int)train_toks[st + (size_t)i + 1];
+                    }
+                    p5_forward_backward(&m, in_t.data(), tg_t.data(), L_TRAIN);
+                }
+                for (size_t i = 0; i < m.n_params; ++i) m.grads[i] /= (f32)BATCH_SZ;
+                p5_adamw_step(&m, cosine_lr_prog(prog, 3.5e-3f), 1e-3f, 1.0f);
+                steps++;
+            }
+            double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            size_t toks = (size_t)steps * (size_t)BATCH_SZ * (size_t)L_TRAIN;
+            double tps  = (double)toks / std::max(1e-6, secs);
+            EvalMetrics ev = evaluate_matched(&m, test_toks);
+
+            sum_p1[ai] += ev.ppl_1x;
+            sum_p4[ai] += ev.ppl_4x;
+            sum_tps[ai] += tps;
+
+            std::printf("%2d | %-18s | %9zu | %6d | %8zu | %5.1fs | %7.0f | %10.2f | %10.2f | %+9.2f\n",
+                        seed, p5_arch_name(cfg.arch), m.n_params, steps, toks, secs, tps,
+                        ev.ppl_1x, ev.ppl_4x, ev.delta_ppl);
+            std::fflush(stdout);
+            p5_model_free(&m);
+        }
+        if (seed < seed_hi) {
+            std::printf("---+--------------------+-----------+--------+----------+--------+---------+------------+------------+----------\n");
+            std::fflush(stdout);
+        }
+    }
+
+    if (n_seeds > 1) {
+        std::printf("=====================================================================================================\n");
+        std::printf("  MEAN OVER %d SEEDS:\n", n_seeds);
+        for (size_t ai = 0; ai < archs.size(); ++ai) {
+            double mp1 = sum_p1[ai] / n_seeds, mp4 = sum_p4[ai] / n_seeds, mtps = sum_tps[ai] / n_seeds;
+            std::printf("  %-18s | Mean Tok/s=%7.0f | Mean@1x=%7.2f | Mean@4x=%7.2f | Mean Delta=%+6.2f\n",
+                        p5_arch_name(static_cast<P5Arch>(archs[ai])), mtps, mp1, mp4, mp4 - mp1);
+        }
+        std::printf("=====================================================================================================\n");
+    }
+    return 0;
+}

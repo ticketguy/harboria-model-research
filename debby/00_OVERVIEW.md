@@ -1,6 +1,6 @@
 # Plain-English Overview: What Debby’s Research Is Doing
 
-**Author:** Debby · **Updated:** 2026-12-25
+**Author:** Debby · **Updated:** 2026-12-26
 
 ---
 
@@ -98,4 +98,22 @@ Before modifying `KHL-v3` or training a real 100M model, we ran the strictest ve
 * **All 6 Independent Audit Checks Passed:** 100% of KHL-v3's 1,634 parameters verified in double precision (`12/12 PASS`, `MaxRelErr ≤ 6.1e-7`); 16,384 straight steps in `float32` with `0` NaNs and machine-epsilon symmetry (`7.45e-8`); fixed `O(1)` total 100M decoder memory (`2.390 MB` at both 4K & 16K vs `1,152 MB` for RoPE); **16,384-token real-prefix CPU decode (`15.10s` for KHL-v3 vs `73.25s` for RoPE — `9.7×` faster at 16K)**; and full SHA-256 corpus manifest (`results/corpus_manifest.json`).
 
 Full plain-English report: **[05_phase4_rigorous_audit_and_h2h_report.md](05_phase4_rigorous_audit_and_h2h_report.md)**.
+
+---
+
+## 8. Phase 5 — Untapped Math & Physics Shootout & Breaking the 16-Fact Wall (`KHL-v4`)
+
+To fix `KHL-v3`'s high-density drop at `12–16` simultaneous passcodes (`79.6% / 64.8%` vs `RoPE`'s `97.6% / 94.6%` at `@512` ID), we built and 100%-FP64-verified **three completely different zero-attention math/physics designs** from scratch (`~105K` matched params on Needle, `~1.08M` on 1M real books):
+
+1. **Sets & Combinatorics (`Comb-Set-Delta`, 6-of-64 sparse subsets):** Jumped to `87.3%` at `16p @512` and `85.8%` at `16p @1K` OOD (strong runner-up), though weaker on real books (`154.36`).
+2. **Bochner Laplace Distance (`Spectral-Laplace`, Cauchy $L_1$ + Gaussian $L_2$ wave lifting, `M=64`):** **Clear Stage 1 winner!** Shattered the 16-fact wall at **`96.6%` at `16p @512` ID** (edging out `RoPE`'s `96.1%`!) and **`93.0%` at `16p @1K` OOD** where `RoPE` crashed to `48.0%`, while already beating `RoPE` on 1M real books (`150.12` vs `151.41`).
+3. **Statistical Physics (`Thermo-Metric-Slot`, Helmholtz free-energy / Boltzmann slots):** **Honestly falsified (`20.5% @512`, `11.9%` at `16p`)** due to vanishing gradients through nested softmaxes over 512 recurrent steps.
+
+**Stage 2 Integration (`KHL-v4 (Spec-Lap)` — Bochner Spectral-Laplace `M=48` + $O(M)$ Diagonal Kalman + 1D Laplace Bank, 3 seeds):**
+* **Shattered `KHL-v3`'s capacity wall:** `12p / 16p @512 ID` jumped from `79.6% / 64.8%` to **`96.5% / 88.0%`** (peaking at **`98.8% / 96.1%`** on Seed 2), while holding **`92.8% / 85.0%`** at `@1K` OOD (Seed 2: **`97.0%`** vs `RoPE`'s `48.0%`) and **`100.0%` on overwritten facts up to `2K`** across all 3 seeds.
+* **1M Real Books (3 seeds):** Cut perplexity by `7.0` points over standalone `Spectral-Laplace` (`150.12 → 143.09`) and **beat `RoPE-Transformer` on 3/3 seeds Same-Data** (`143.09` vs `150.61` @1x; `143.07` vs `183.20` @4x, with strictly negative `Delta(4-1)` on 3/3 seeds).
+* **Exact honest trade-off discovered:** `KHL-v3` still leads on dense prose (`135.69` Same-Data, `158.57` Same-Time) because its dense `16×16` off-diagonal $H P_t H^\top$ covariance captures correlated English words better than `KHL-v4`'s diagonal $p_t$ (`143.09` Same-Data, `176.51` Same-Time). This points directly to **Phase 6 (`KHL-Hybrid`)**: splitting heads inside the same layer (50% dense $H P_t H^\top$ prose heads + 50% `Spectral-Laplace M=64` exact-fact heads).
+
+Full plain-English report: **[06_phase5_spectral_khlv4_report.md](06_phase5_spectral_khlv4_report.md)**.
+
 

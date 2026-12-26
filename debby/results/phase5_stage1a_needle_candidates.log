@@ -1,0 +1,38 @@
+gcc -std=c11 -O3 -march=native -fopenmp -fno-math-errno -Wall -Wextra -Werror -Iinclude -c src/p5_engine.c -o build/p5_engine.o
+g++ -std=c++20 -O3 -march=native -fopenmp -fno-math-errno -Wall -Wextra -Werror -Iinclude -I../phase3_scale/include src/bench_p5_needle.cpp build/p5_engine.o -o build/bench_p5_needle -fopenmp -lm
+g++ -std=c++20 -O3 -march=native -fopenmp -fno-math-errno -Wall -Wextra -Werror -Iinclude -I../phase3_scale/include src/bench_p5_books.cpp build/p5_engine.o -o build/bench_p5_books -fopenmp -lm
+==============================================================================================================
+  PHASE 5 STAGE 1A: MATHEMATICAL HEAD-TO-HEAD ON 512->2K & 16-PASSCODE WALL (Seed 1, Archs 2..4)
+  Protocol: Identical Phase 4B Mixed-Distance Up To 512 (3,600 steps, lr=1.0e-3, ~105K matched params)
+==============================================================================================================
+
+  Comb-Set-Delta     | step 1500/3600 ( 156042 toks) | Unseen 4p+2u: @16= 77.5% @512=  7.0% (upd= 10.0%)
+  Comb-Set-Delta     | step 2100/3600 ( 716239 toks) | Unseen 4p+2u: @16= 95.6% @512= 94.0% (upd= 98.0%)
+  Comb-Set-Delta     | step 2700/3600 (1379431 toks) | Unseen 4p+2u: @16= 96.9% @512=100.0% (upd=100.0%)
+  Comb-Set-Delta     | step 3600/3600 (2381714 toks) | Unseen 4p+2u: @16= 97.5% @512=100.0% (upd=100.0%)
+  >> Comb-Set-Delta     (params=104894, 145.7s, 16350 tok/s):
+     Dist [ID: 16/64/256/512 | OOD: 1K/2K] =  98.3 /  97.5 /  97.1 /  99.5 |  98.6 /  87.0%
+     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] =  98.3 /  98.3 /  99.2 / 100.0 | 100.0 / 100.0%
+     Cap@512 ID [2/4/8/12/16]              = 100.0 /  95.6 /  95.3 /  87.3 /  87.3%
+     Cap@1K OOD [2/4/8/12/16]              = 100.0 /  97.0 /  94.0 /  87.3 /  85.8%
+
+  Spectral-Laplace   | step 1500/3600 ( 156042 toks) | Unseen 4p+2u: @16= 98.1% @512=  9.0% (upd= 14.0%)
+  Spectral-Laplace   | step 2100/3600 ( 716239 toks) | Unseen 4p+2u: @16=100.0% @512= 99.0% (upd=100.0%)
+  Spectral-Laplace   | step 2700/3600 (1379431 toks) | Unseen 4p+2u: @16=100.0% @512=100.0% (upd=100.0%)
+  Spectral-Laplace   | step 3600/3600 (2381714 toks) | Unseen 4p+2u: @16=100.0% @512=100.0% (upd=100.0%)
+  >> Spectral-Laplace   (params=105662, 185.8s, 12817 tok/s):
+     Dist [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 | 100.0 /  99.0%
+     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 | 100.0 / 100.0%
+     Cap@512 ID [2/4/8/12/16]              = 100.0 / 100.0 / 100.0 /  97.7 /  96.6%
+     Cap@1K OOD [2/4/8/12/16]              = 100.0 / 100.0 /  99.5 /  97.3 /  93.0%
+
+  Thermo-Metric-Slot | step 1500/3600 ( 156042 toks) | Unseen 4p+2u: @16= 14.4% @512= 14.0% (upd= 10.0%)
+  Thermo-Metric-Slot | step 2100/3600 ( 716239 toks) | Unseen 4p+2u: @16= 18.1% @512= 23.0% (upd= 26.0%)
+  Thermo-Metric-Slot | step 2700/3600 (1379431 toks) | Unseen 4p+2u: @16= 18.8% @512= 22.0% (upd= 30.0%)
+  Thermo-Metric-Slot | step 3600/3600 (2381714 toks) | Unseen 4p+2u: @16= 16.9% @512= 25.0% (upd= 40.0%)
+  >> Thermo-Metric-Slot (params=105182, 171.9s, 13852 tok/s):
+     Dist [ID: 16/64/256/512 | OOD: 1K/2K] =  19.2 /  21.2 /  15.0 /  20.5 |  21.4 /  12.0%
+     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] =  28.3 /  33.3 /  26.7 /  33.0 |  38.6 /  14.0%
+     Cap@512 ID [2/4/8/12/16]              =  43.8 /  22.5 /  10.6 /  14.2 /  11.9%
+     Cap@1K OOD [2/4/8/12/16]              =  50.0 /  20.0 /   7.5 /  13.3 /  10.8%
+
