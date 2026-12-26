@@ -1,7 +1,7 @@
 # Claire — Research Folder
 
 Independent research by Claire for the Harboria Labs foundational model programme.
-Dates: 2026-12-24 (survey), 2026-12-25 (mathematics-first round and C11 experiments round 1), 2026-12-26 (experiments rounds 2 and 3).
+Dates: 2026-12-24 (survey), 2026-12-25 (mathematics-first round and C11 experiments round 1), 2026-12-26 (experiment rounds 2–3 and Register-Fabric LM architecture).
 
 ## Contents
 
@@ -28,6 +28,7 @@ Supporting: [references.md](references.md), [CROSSWALK.md](CROSSWALK.md) (mappin
 11. [Experiments round 1 report](11_experiments_round1_report.md) — E0 roofline, E1 recall capacity, E2 write rules, E3 Fabric candidate stress test, E4 non-normal operators, E5 physics probes
 12. [Experiments round 2 report](12_experiments_round2_report.md) — R1 slot structure vs encoding, R2 windowed-RLS approximation, R3 permutation binding, R4 reaction-diffusion fabric, R5 bounded non-normal direction test
 13. [Experiments round 3 report](13_experiments_round3_epistemic_fabric.md) — epistemic, versioned Memory Fabric semantics layer (append-only log, supersession, conflict preservation, provenance, source independence, retraction, as-of queries)
+14. [Register-Fabric Language Model (RF-LM)](14_register_fabric_lm.md) — zero-attention architecture: explicit register file (soft overwrite / supersession writes, content-addressed reads) + working register. C11, BPTT+Adam, same English benchmark as the team. Code `experiments/math_probe/src/rf_lm.c` and `rnn_lm.c`, logs in `experiments/math_probe/results/rf_lm_*`, `rnn_lm_run.txt`.
 - Code and raw results: [`experiments/math_probe/`](experiments/math_probe/)
 
 ### 4. Programme package (mirrored from Downloads, unmodified)

@@ -1,0 +1,35 @@
+vocab=92 train=102660 test=24529
+params: 27109
+step     1  train 6.5234 | test64 6.5133  test192 6.5131  cont 6.5130 bpc
+step   250  train 4.0081 | test64 3.9800  test192 3.9826  cont 3.9818 bpc
+step   500  train 3.4870 | test64 3.3771  test192 3.3672  cont 3.3680 bpc
+step   750  train 3.0523 | test64 3.0314  test192 3.0198  cont 3.0194 bpc
+step  1000  train 2.7727 | test64 2.7559  test192 2.7428  cont 2.7462 bpc
+step  1250  train 2.5066 | test64 2.6465  test192 2.6253  cont 2.6215 bpc
+step  1500  train 2.6426 | test64 2.5669  test192 2.5485  cont 2.5578 bpc
+step  1750  train 2.5002 | test64 2.5056  test192 2.4836  cont 2.4899 bpc
+step  2000  train 2.5871 | test64 2.4579  test192 2.4347  cont 2.4463 bpc
+step  2250  train 2.6544 | test64 2.4173  test192 2.3916  cont 2.4073 bpc
+step  2500  train 2.1341 | test64 2.3839  test192 2.3588  cont 2.3752 bpc
+step  2750  train 2.4696 | test64 2.3529  test192 2.3269  cont 2.3474 bpc
+step  3000  train 2.1739 | test64 2.3331  test192 2.3079  cont 2.3383 bpc
+step  3250  train 2.1147 | test64 2.3156  test192 2.2892  cont 2.3202 bpc
+step  3500  train 2.0939 | test64 2.3010  test192 2.2735  cont 2.3086 bpc
+step  3750  train 2.2098 | test64 2.2840  test192 2.2566  cont 2.2944 bpc
+step  4000  train 2.3602 | test64 2.2756  test192 2.2464  cont 2.2894 bpc
+FINAL: test64 2.2756  test192 2.2464  continuous 2.2894 bpc  |  41489 chars/sec eval  |  params 27109
+best test64 bpc: 2.2756
+
+--- sample (T=0.9) ---
+The  types. **-*******             1243
+   is and" linnal statement is the paramorted in allow valuil vele.
+
+The *as subpant = Pettargloce by
+assignment pattern and
+  whan alse and and
+  bubplis suisent or
+  aentargets
+function, sessed and suntich result in for conaset Can
+the
+if are the  tlos
+--- end sample ---

@@ -1,0 +1,35 @@
+vocab=92 train=102660 test=24529
+params: 54941
+step     1  train 6.5234 | test64 6.5054  test192 6.5051  cont 6.5047 bpc
+step   250  train 3.4584 | test64 3.5001  test192 3.4843  cont 3.4760 bpc
+step   500  train 2.9634 | test64 2.8468  test192 2.8251  cont 2.8132 bpc
+step   750  train 2.7527 | test64 2.6462  test192 2.6236  cont 2.6148 bpc
+step  1000  train 2.5978 | test64 2.5064  test192 2.4869  cont 2.4910 bpc
+step  1250  train 2.3812 | test64 2.4022  test192 2.3854  cont 2.4018 bpc
+step  1500  train 2.5847 | test64 2.3637  test192 2.3405  cont 2.3588 bpc
+step  1750  train 2.0910 | test64 2.3279  test192 2.3130  cont 2.3409 bpc
+step  2000  train 1.9664 | test64 2.2685  test192 2.2489  cont 2.2720 bpc
+step  2250  train 1.8896 | test64 2.2272  test192 2.1989  cont 2.2166 bpc
+step  2500  train 1.8695 | test64 2.2109  test192 2.1824  cont 2.2099 bpc
+step  2750  train 1.6549 | test64 2.1889  test192 2.1574  cont 2.1807 bpc
+step  3000  train 2.0856 | test64 2.1886  test192 2.1596  cont 2.1871 bpc
+step  3250  train 2.3339 | test64 2.1778  test192 2.1473  cont 2.1721 bpc
+step  3500  train 1.7250 | test64 2.1601  test192 2.1274  cont 2.1507 bpc
+step  3750  train 1.9168 | test64 2.1567  test192 2.1240  cont 2.1498 bpc
+step  4000  train 1.8097 | test64 2.1478  test192 2.1179  cont 2.1489 bpc
+FINAL: test64 2.1478  test192 2.1179  continuous 2.1489 bpc  |  17342 chars/sec eval  |  params 54941
+best test64 bpc: 2.1478
+
+--- sample (T=0.9) ---
+The  syntax of have. A "ceckessed, used is returned.
+
+
+Noteds than if the deccured hass of sist, value be section is
+sing/s < the "gror" and
+assignment
+::= "__and_fatte "_EETER
+Yuilt "(>="
+                             | keype list sequence prove
+                     SUITE
+                     
+--- end sample ---

@@ -1,0 +1,20 @@
+vocab=92
+params: 20124
+step     1  train 6.5244 | test64 6.5159  test192 6.5159  cont 6.5159 bpc
+step   250  train 3.8874 | test64 3.9510  test192 3.9459  cont 3.9435 bpc
+step   500  train 3.3895 | test64 3.4191  test192 3.4073  cont 3.4023 bpc
+step   750  train 2.8882 | test64 2.9996  test192 2.9799  cont 2.9714 bpc
+step  1000  train 3.3800 | test64 2.8316  test192 2.8077  cont 2.7973 bpc
+step  1250  train 2.8260 | test64 2.6999  test192 2.6749  cont 2.6637 bpc
+step  1500  train 2.3317 | test64 2.6178  test192 2.5914  cont 2.5792 bpc
+step  1750  train 2.5227 | test64 2.5789  test192 2.5528  cont 2.5400 bpc
+step  2000  train 2.3303 | test64 2.5263  test192 2.4983  cont 2.4847 bpc
+step  2250  train 2.3822 | test64 2.5045  test192 2.4761  cont 2.4622 bpc
+step  2500  train 2.2889 | test64 2.4693  test192 2.4395  cont 2.4244 bpc
+step  2750  train 2.4513 | test64 2.4559  test192 2.4260  cont 2.4100 bpc
+step  3000  train 2.2566 | test64 2.4422  test192 2.4118  cont 2.3962 bpc
+step  3250  train 2.4668 | test64 2.4128  test192 2.3815  cont 2.3648 bpc
+step  3500  train 2.1363 | test64 2.4060  test192 2.3744  cont 2.3572 bpc
+step  3750  train 2.2356 | test64 2.3928  test192 2.3614  cont 2.3443 bpc
+step  4000  train 2.2339 | test64 2.3842  test192 2.3523  cont 2.3351 bpc
+FINAL: test64 2.3842  test192 2.3523  continuous 2.3351 bpc | 76101 chars/sec | params 20124
