@@ -26,6 +26,8 @@ This directory contains zero-dependency C11 benchmarks, model implementations, a
 | `harboria_v02_bpe_sieve.c` | **Harboria v0.2 (1.36M)** | **BPE-2048 + 256-slot 2-bit `Sieve` (`-mpopcnt`) Top-8 Organ B vs. matched RoPE Transformer** |
 | `harboria_scale_1m_10m_100m.c` | **1M / 10M / 100M Scale** | `q4_0` footprint, `O(1)` vs `O(L)` KV RAM, decode `ms/tok`, `% FFN` share, `T=4096` stability |
 | `harboria_train_10m.c` | **10.4M Real Training** | 10.4M Harboria vs. 10.4M RoPE-TF real BPE-2048 training & 8x extrapolation (`T=64..512`) |
+| `harboria_ffn_micro.c` | **FFN Micro-Falsification** | Orthogonal `FWHT-Wave`, `FWHT-Clifford` (Hamilton), `HW-CRF v2` (`SieveD`) vs. Dense MLP |
+| `harboria_v03_ffn_real.c` | **Harboria v0.3 (FFN)** | Real BPE-2048 drop-in FFN test (`Dense` vs `FWHT-Wave` vs `HW-CRF v2`) through `T=1024` |
 
 ---
 
@@ -71,3 +73,30 @@ Evaluated on `Intel(R) Core(TM) i5-5300U @ 2.30GHz` (4 OpenMP threads, `5,864 MB
 
 - **Training Speed:** `HB-10M` (`2.09 s/step`, `83.6s` total, `loss 9.1987 -> 6.9814`) vs `TF-10M` (`2.38 s/step`, `95.2s` total, `loss 9.0801 -> 6.8374`).
 - **Unseen `val_bpe.bin`:** At `T=64` (`1x`), Harboria beat RoPE-TF (`4.032` vs `4.133` BPB; `1034.58` vs `1232.75` PPL) and stayed near parity at `T=256` (`3.987` vs `3.960`) and `T=512` (`3.909` vs `3.854`) with **`573.0 KB` `O(1)` state vs `10.50 MB` KV** (`18.8x` less RAM) and consistent Organ-B gains (`-0.005` to `-0.010 BPB`). *(Full 100M convergence training requires a GPU + larger corpus.)*
+---
+
+## First-Principles FFN Research: Wave-Particle & Spectral-Clifford (`harboria_ffn_micro.c` & `harboria_v03_ffn_real.c`)
+
+To attack the **65.2% parameter / 35.9% compute** dense FFN bottleneck exposed at 100M, we derived and falsified three non-conventional FFN substrates from Harmonic Analysis, Clifford/Quaternion Algebra, and Wave-Particle Sparse Resonance:
+
+1. **`FWHT-Wave`:** Exact orthogonal factorized Walsh-Hadamard + 3-block Householder transform `W_D = H_3 * (H_P (+) H_P (+) H_P)` (`||W_D^T W_D x - x|| = 1.85e-06`) with spectral bilinear gating (`O(D log D)` ops, ~100x fewer params).
+2. **`FWHT-Clifford`:** Non-commutative Quaternion Hamilton products over spectral blocks (captures both dot and antisymmetric wedge/cross interactions).
+3. **`HW-CRF v2` (Wave-Particle Synthesis):** 1-stage `FWHT-Wave` (global nonlinear cross-terms) + `E` resonant atoms indexed directly by full-`D` self-addressed 2-bit `SieveD` (`-mpopcnt`), activating only the top-`K_res` resonant atoms per token.
+   *(Falsification note: `HW-CRF v1` with frozen random `A_bank` + `K_res` softmax multiplier failed Task B at `26.8%` / `MSE 1.64`; switching to self-addressed `SieveD(u_m)` without softmax blowup fixed it to **`79.9%` / `MSE 0.73360`**.)*
+
+### Micro-Falsification & 1M / 10M / 100M FFN Latency (`harboria_ffn_micro.c`)
+
+| Substrate | Task A MSE (Spectral/Bilinear) | Task B 512-Pair Recall (Top-1 / MSE) | 1M FFN (`us/tok`) | 10M FFN (`us/tok`) | 100M FFN (`us/tok`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **M0 Dense MLP** (`172,672` params) | `0.8052` | `61.3%` / `0.93037` | `208.60` | `963.25` | `6524.48` |
+| **M1 `FWHT-Wave`** (`1,728` params) | **`0.7614`** | `3.3%` / `0.99333` *(capacity wall)* | `36.50` (**5.7x**) | `41.39` (**23.3x**) | `91.73` (**71.1x**) |
+| **M2 `FWHT-Clifford`** (`1,152` params) | **`0.7609`** | `3.9%` / `0.99372` *(capacity wall)* | **`16.04`** (**13.0x**) | **`24.22`** (**39.8x**) | **`53.69`** (**121.5x**) |
+| **M3 `HW-CRF v2`** (`173,056` params, `~8%` active) | `0.8163` | **`79.9%` / `0.73360`** | `27.28` (**7.65x**) | `69.27` (**13.91x**) | `211.63` (**30.83x**) |
+
+### Real-Corpus Drop-In LM (`harboria_v03_ffn_real.c`, BPE-2048, `160` steps x `T=128`)
+
+| Model Variant | Total Params | Active FFN | `T=128` (`1x`) BPB (PPL) | `T=512` (`4x`) BPB (PPL) | `T=1024` (`8x`) BPB (PPL) | Full-Model `us/tok` (`T=1024`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Harboria v0.2 Dense FFN** | 1,363,303 | `100.0%` | `3.158` (`211.42`) | `2.961` (`184.55`) | `3.089` (`160.87`) | `1918.7` |
+| **Harboria v0.3 `FWHT-Wave`** | **881,271** | `~1.0%` | `3.262` (`252.20`) | `3.029` (`208.37`) | `3.150` (`177.86`) | **`817.6`** (**2.35x**) |
+| **Harboria v0.3 `HW-CRF v2`** | 1,364,455 | `~7.8%` | `3.224` (`236.81`) | `3.010` (`201.49`) | `3.142` (`175.39`) | `1733.7` |
