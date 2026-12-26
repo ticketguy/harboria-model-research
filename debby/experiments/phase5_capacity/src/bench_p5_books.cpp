@@ -29,7 +29,7 @@ static constexpr int N_EVAL_W = 80;
 static constexpr int BATCH_SZ = 4;
 
 static P5Config make_1m_cfg(P5Arch arch, int d32_mode = 0) {
-    const int dff_map[8] = { 312, 256, 238, 248, 260, 250, 263, 254 };
+    const int dff_map[9] = { 312, 256, 238, 248, 260, 250, 263, 254, 239 };
     if (d32_mode == 1 && arch == P5_GATED_DELTANET) return { arch, V_VOCAB, D_MODEL, 266, 4, N_LAYERS, L_LONG + 16 };
     if (d32_mode == 2 && arch == P5_KHL_V3)         return { arch, V_VOCAB, D_MODEL, 261, 4, N_LAYERS, L_LONG + 16 };
     return { arch, V_VOCAB, D_MODEL, dff_map[arch], H_HEADS, N_LAYERS, L_LONG + 16 };
@@ -47,6 +47,7 @@ static double persistent_state_kb(P5Config c, int eval_L) {
         case P5_KHL_V4_SPECTRAL:  fl = 2 * D + H * (d + 1) * P5_KHL4_M; break;
         case P5_GATED_DELTANET:   fl = D + H * d * d; break;
         case P5_KHL_HYBRID:       fl = 2 * D + 2 * (H / 2) * d * d + (H - H / 2) * d * P5_SPEC_M; break;
+        case P5_KHL_V3_SPECADD:   fl = 2 * D + 2 * H * d * d + H * d * P5_SPEC_M; break;
         default: break;
     }
     return (double)(nl * fl * sizeof(float)) / 1024.0;
@@ -113,16 +114,17 @@ int main(int argc, char **argv) {
         else if (arg == "--compare-hybrid-full") { archs = { 0, 6, 1, 7 }; }
         else if (arg == "--gdn-d32") { archs = { 6 }; d32_mode = 1; }
         else if (arg == "--khl3-d32") { archs = { 1 }; d32_mode = 2; }
+        else if (arg == "--specadd") { archs = { 8 }; d32_mode = 0; }
         else if (arg == "--arch" && i + 1 < argc) { archs = { std::atoi(argv[++i]) }; }
     }
 
     const char *tag = (d32_mode == 1) ? " | GDN d=32" : ((d32_mode == 2) ? " | KHL-v3 d=32" : "");
     std::printf("==============================================================================================================\n");
     if (!same_time)
-        std::printf("  PHASE 6B-2 1M REAL BOOKS HEAD-TO-HEAD (Same-Data: 204,800 Tokens | Seeds %d..%d%s)\n",
+        std::printf("  PHASE 6B-1 1M REAL BOOKS HEAD-TO-HEAD (Same-Data: 204,800 Tokens | Seeds %d..%d%s)\n",
                     seed_lo, seed_hi, tag);
     else
-        std::printf("  PHASE 6B-2 1M REAL BOOKS HEAD-TO-HEAD (Same-Time: %.1fs CPU | Seeds %d..%d%s)\n",
+        std::printf("  PHASE 6B-1 1M REAL BOOKS HEAD-TO-HEAD (Same-Time: %.1fs CPU | Seeds %d..%d%s)\n",
                     time_budget, seed_lo, seed_hi, tag);
     std::printf("  Parameter-matched ~1.08M models | Fair LR=3.5e-3 | Same 5,120 Held-Out Words @ 1x vs 4x\n");
     std::printf("==============================================================================================================\n");

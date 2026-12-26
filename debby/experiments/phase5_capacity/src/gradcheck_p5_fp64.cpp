@@ -7,7 +7,7 @@
 /* Exhaustive 100%-Parameter FP64 Gradient Verification for ALL 8 Architectures + d=32 Controls */
 int main() {
     std::printf("=========================================================================================\n");
-    std::printf("  PHASE 6B-2 EXHAUSTIVE FP64 GRADIENT VERIFICATION (100%% of Parameters, 8 Archs + d=32)\n");
+    std::printf("  PHASE 6B-1 EXHAUSTIVE FP64 GRADIENT VERIFICATION (100%% of Parameters, 9 Archs + d=32)\n");
     std::printf("  Central Finite Differences (eps=1e-6) | Strict Criterion: atol=1e-8, rtol=1e-6\n");
     std::printf("=========================================================================================\n");
     std::printf("%-20s | %3s | %7s | %7s | %10s | %10s | %s\n",
@@ -65,7 +65,7 @@ int main() {
 
     /* Print parameter-matched Needle (~105K) and 1M-Books (~1.08M) configs */
     std::printf("\n=== Parameter-Matched Needle Configs (V=100, D=64, 2 Layers) ===\n");
-    const int dff_needle[8] = { 156, 128, 108, 120, 130, 120, 131, 124 };
+    const int dff_needle[9] = { 156, 128, 108, 120, 130, 120, 131, 124, 113 };
     for (int a = 0; a < P5_ARCH_COUNT; ++a) {
         P5Config cfg = { static_cast<P5Arch>(a), 100, 64, dff_needle[a], 4, 2, 2160 };
         std::printf("  %-20s | D_ff=%3d | params=%7zu\n", p5_arch_name(cfg.arch), dff_needle[a], p5_count_params(cfg));
@@ -77,7 +77,7 @@ int main() {
         std::printf("  %-20s | D_ff=%3d | params=%7zu (H=2, d=32)\n", "KHL-v3 (d=32)",      131, p5_count_params(k32));
     }
     std::printf("\n=== Parameter-Matched 1M Books Configs (V=2048, D=128, 3 Layers) ===\n");
-    const int dff_1m[8] = { 312, 256, 238, 248, 260, 250, 263, 254 };
+    const int dff_1m[9] = { 312, 256, 238, 248, 260, 250, 263, 254, 239 };
     for (int a = 0; a < P5_ARCH_COUNT; ++a) {
         P5Config cfg = { static_cast<P5Arch>(a), 2048, 128, dff_1m[a], 8, 3, 528 };
         std::printf("  %-20s | D_ff=%3d | params=%7zu (%.3fM)\n",

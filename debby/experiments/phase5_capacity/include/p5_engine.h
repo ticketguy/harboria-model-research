@@ -34,7 +34,8 @@ typedef enum {
     P5_KHL_V4_SPECTRAL   = 5, /* Stage 2 Integration: KHL-v4 (Bochner Spectral-Laplace M=48 + Diag Kalman + 1D Laplace Bank) */
     P5_GATED_DELTANET    = 6, /* Literature Baseline: Gated DeltaNet (Yang et al., 2024: alpha_t*S + beta_t*(v - alpha_t*S*k)k^T) */
     P5_KHL_HYBRID        = 7, /* Phase 6A: 50/50 Split-Head KHL-Hybrid (50% untouched KHL-v3 HPH^T + 50% Spectral-Laplace M=64 + full 1D Laplace) */
-    P5_ARCH_COUNT        = 8
+    P5_KHL_V3_SPECADD    = 8, /* Phase 6B-1: 100% Untouched KHL-v3 (d=16, all heads) + Parallel Additive Spectral-Laplace (M=64) */
+    P5_ARCH_COUNT        = 9
 } P5Arch;
 
 const char *p5_arch_name(P5Arch arch);
@@ -64,7 +65,9 @@ typedef struct {
     f32 *W_g2, *b_g2;        /* [H x D], [H] */
     f32 *W_g3, *b_g3;        /* [H x D], [H] (KHL only) */
     f32 *W_g4, *b_g4;        /* [H x D], [H] (KHL only) */
-    f32 *W_aux;              /* CombSet: A[H*M*d] | Spectral: Omega[H*(M/2)*d] + phase[H*(M/2)] | Thermo: NULL */
+    f32 *W_g5, *b_g5;        /* [H x D], [H] (SpecAdd beta_sp) */
+    f32 *W_g6, *b_g6;        /* [H x D], [H] (SpecAdd gam_sp) */
+    f32 *W_aux;              /* CombSet: A[H*M*d] | Spectral/SpecAdd: Omega[H*(M/2)*d] + phase[H*(M/2)] | Thermo: NULL */
     f32 *scalars;            /* arch-specific scalar params */
     f32 *W_gate;             /* [D_ff x D] */
     f32 *W_up;               /* [D_ff x D] */

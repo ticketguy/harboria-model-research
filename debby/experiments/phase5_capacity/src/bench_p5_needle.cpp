@@ -36,7 +36,7 @@ static constexpr int OP_UPDATE = 97;
 static constexpr int OP_QUERY  = 98;
 
 static P5Config make_cfg(P5Arch arch, int d32_mode = 0) {
-    const int dff_map[8] = { 156, 128, 108, 120, 130, 120, 131, 124 };
+    const int dff_map[9] = { 156, 128, 108, 120, 130, 120, 131, 124, 113 };
     if (d32_mode == 1 && arch == P5_GATED_DELTANET) return { arch, NV_VOCAB, 64, 133, 2, 2, 2160 };
     if (d32_mode == 2 && arch == P5_KHL_V3)         return { arch, NV_VOCAB, 64, 131, 2, 2, 2160 };
     return { arch, NV_VOCAB, 64, dff_map[arch], 4, 2, 2160 };
@@ -54,6 +54,7 @@ static size_t persistent_state_bytes(P5Config c, int eval_L) {
         case P5_KHL_V4_SPECTRAL:  floats_per_l = 2 * D + H * (d + 1) * P5_KHL4_M; break;
         case P5_GATED_DELTANET:   floats_per_l = D + H * d * d; break;
         case P5_KHL_HYBRID:       floats_per_l = 2 * D + 2 * (H / 2) * d * d + (H - H / 2) * d * P5_SPEC_M; break;
+        case P5_KHL_V3_SPECADD:   floats_per_l = 2 * D + 2 * H * d * d + H * d * P5_SPEC_M; break;
         default: break;
     }
     return nl * floats_per_l * sizeof(float);

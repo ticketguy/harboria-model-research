@@ -18,6 +18,7 @@ const char *p5_arch_name(P5Arch arch) {
         case P5_KHL_V4_SPECTRAL:   return "KHL-v4 (Spec-Lap)";
         case P5_GATED_DELTANET:    return "Gated-DeltaNet";
         case P5_KHL_HYBRID:        return "KHL-Hybrid (50/50)";
+        case P5_KHL_V3_SPECADD:    return "KHL-v3+SpecAdd";
         default:                   return "Unknown";
     }
 }
@@ -221,13 +222,17 @@ static size_t layer_param_count(P5Config cfg) {
         /* W_bind + W_g1/b_g1 (beta) + W_g2/b_g2 (gam) + scalars[1] (rho_c) */
         return common + D * D + 2 * H * D + 2 * H + 1;
     }
-    /* P5_KHL_HYBRID (50/50 split heads: H_v3 KHL-v3 heads + H_sp Spectral-Laplace M=64 heads + full 1D Laplace bank):
-     * W_bind + W_g1/b_g1[H_v3] + W_g2/b_g2[H] + W_g3/b_g3[H] + W_g4/b_g4[H_v3]
-     * + Omega[H_sp*F*d] + phase[H_sp*F] + scalars[1 + H_v3 + H_sp + 3*C] */
-    {
+    if (cfg.arch == P5_KHL_HYBRID) {
         size_t H_v3 = H / 2, H_sp = H - H_v3, F = P5_SPEC_M / 2;
         return common + D * D + (2 * H + 2 * H_v3) * D + (2 * H + 2 * H_v3)
                + H_sp * F * d + H_sp * F + (1 + H + 3 * C);
+    }
+    /* P5_KHL_V3_SPECADD:
+     * Full KHL-v3 (W_bind + 4 gates + scalars[1 + H + 3*C])
+     * + Parallel Spectral-Laplace M=64 (2 gates + Omega[H*F*d] + phase[H*F] + scalars[2*H: bw_raw, sp_mix]) */
+    {
+        size_t F = P5_SPEC_M / 2;
+        return common + D * D + 6 * H * D + 6 * H + H * F * d + H * F + (1 + 3 * H + 3 * C);
     }
 }
 
@@ -274,13 +279,16 @@ static size_t seq_layer_ws_floats(P5Config cfg, int L) {
         /* c[(L+1)*D] + m,q0,k0,qt,kt,q,k,v,p,o [10*L*D] + invn*2,beta,gam [4*L*H] + S[(L+1)*H*dd] */
         return (11 * tL + 1) * D + 4 * tL * H + (tL + 1) * H * dd + 128;
     }
-    /* P5_KHL_HYBRID (50/50 split heads) */
-    {
+    if (cfg.arch == P5_KHL_HYBRID) {
         size_t H_v3 = H / 2, H_sp = H - H_v3;
         return (12 * tL + 1) * D + 4 * tL * H + 3 * tL * H_v3 * d + 5 * tL * H_v3 +
                (5 * tL + 2) * H_v3 * dd + 2 * tL * H_sp * P5_SPEC_M +
                (tL + 1) * H_sp * d * P5_SPEC_M + 2 * (tL + 1) * C + 128;
     }
+    /* P5_KHL_V3_SPECADD */
+    return (17 * tL + 1) * D + 11 * tL * H + (5 * tL + 2) * H * dd +
+           2 * (tL + 1) * C + 2 * tL * H * P5_SPEC_M +
+           (tL + 1) * H * d * P5_SPEC_M + 128;
 }
 
 void p5_model_init(P5Model *m, P5Config cfg, uint64_t seed, int alloc_train) {
@@ -370,6 +378,17 @@ void p5_model_init(P5Model *m, P5Config cfg, uint64_t seed, int alloc_train) {
             ly->W_g4    = p; p += H_v3 * D; ly->b_g4 = p; p += H_v3;
             ly->W_aux   = p; p += H_sp * F * d + H_sp * F;
             ly->scalars = p; p += (1 + H + 3 * C);
+        } else if (cfg.arch == P5_KHL_V3_SPECADD) {
+            size_t F = P5_SPEC_M / 2;
+            ly->W_bind  = p; p += D * D;
+            ly->W_g1    = p; p += H * D; ly->b_g1 = p; p += H;
+            ly->W_g2    = p; p += H * D; ly->b_g2 = p; p += H;
+            ly->W_g3    = p; p += H * D; ly->b_g3 = p; p += H;
+            ly->W_g4    = p; p += H * D; ly->b_g4 = p; p += H;
+            ly->W_g5    = p; p += H * D; ly->b_g5 = p; p += H;
+            ly->W_g6    = p; p += H * D; ly->b_g6 = p; p += H;
+            ly->W_aux   = p; p += H * F * d + H * F;
+            ly->scalars = p; p += (1 + 3 * H + 3 * C);
         }
         ly->W_gate = p; p += D_ff * D;
         ly->W_up   = p; p += D_ff * D;
@@ -552,6 +571,51 @@ void p5_model_init(P5Model *m, P5Config cfg, uint64_t seed, int alloc_train) {
                 ly->scalars[1 + H + C + ci]     = (f32)(0.1 + 1.2 * (double)frac);
                 ly->scalars[1 + H + 2 * C + ci] = (f32)0.25;
             }
+        } else if (cfg.arch == P5_KHL_V3_SPECADD) {
+            size_t F = P5_SPEC_M / 2;
+            p5_init_mat(ly->W_bind, D * D, &rng, s_d * (f32)0.5);
+            p5_init_mat(ly->W_g1, H * D, &rng, s_d * (f32)0.5);
+            p5_init_mat(ly->W_g2, H * D, &rng, s_d * (f32)0.5);
+            p5_init_mat(ly->W_g3, H * D, &rng, s_d * (f32)0.5);
+            p5_init_mat(ly->W_g4, H * D, &rng, s_d * (f32)0.5);
+            p5_init_mat(ly->W_g5, H * D, &rng, s_d * (f32)0.5);
+            p5_init_mat(ly->W_g6, H * D, &rng, s_d * (f32)0.5);
+            for (size_t h = 0; h < H; ++h) {
+                ly->b_g1[h] = (f32)2.5; ly->b_g2[h] = (f32)0.0;
+                ly->b_g3[h] = (f32)3.0; ly->b_g4[h] = (f32)0.0;
+                ly->b_g5[h] = (f32)0.0; ly->b_g6[h] = (f32)3.0;
+            }
+            f32 *Om = ly->W_aux;
+            f32 *ph = Om + H * F * d;
+            for (size_t h = 0; h < H; ++h) {
+                for (size_t f = 0; f < F; ++f) {
+                    for (size_t i = 0; i < d; ++i) {
+                        double val;
+                        if (f < F / 2) {
+                            double u = p5_randu(&rng);
+                            if (u < 0.05) u = 0.05;
+                            if (u > 0.95) u = 0.95;
+                            val = 0.6 * tan(3.141592653589793 * (u - 0.5));
+                        } else {
+                            val = 1.2 * (double)p5_randn(&rng);
+                        }
+                        Om[(h * F + f) * d + i] = (f32)val;
+                    }
+                    ph[h * F + f] = (f32)(6.283185307179586 * p5_randu(&rng));
+                }
+            }
+            ly->scalars[0] = (f32)0.0;
+            for (size_t h = 0; h < H; ++h) ly->scalars[1 + h] = (f32)0.2; /* s0 for KHL-v3 heads */
+            for (size_t ci = 0; ci < C; ++ci) {
+                f32 frac = (f32)ci / (f32)(C > 1 ? C - 1 : 1);
+                ly->scalars[1 + H + ci]         = (f32)(-3.0 + 3.5 * (double)frac);
+                ly->scalars[1 + H + C + ci]     = (f32)(0.1 + 1.2 * (double)frac);
+                ly->scalars[1 + H + 2 * C + ci] = (f32)0.25;
+            }
+            for (size_t h = 0; h < H; ++h) {
+                ly->scalars[1 + H + 3 * C + h]     = (f32)0.5; /* bw_raw (~1.47) */
+                ly->scalars[1 + 2 * H + 3 * C + h] = (f32)0.5; /* sp_mix */
+            }
         }
         p5_init_mat(ly->W_gate, D_ff * D, &rng, s_d);
         p5_init_mat(ly->W_up,   D_ff * D, &rng, s_d);
@@ -575,7 +639,7 @@ void p5_model_init(P5Model *m, P5Config cfg, uint64_t seed, int alloc_train) {
         if (H * (d + 1) * P5_KHL4_M > max_state_g) max_state_g = H * (d + 1) * P5_KHL4_M;
         if (2 * H * dd + H * d * P5_SPEC_M > max_state_g) max_state_g = 2 * H * dd + H * d * P5_SPEC_M;
         if (6 * H * dd > max_state_g)       max_state_g = 6 * H * dd;
-        size_t g_cap = 14 * L * D + 4 * L * D_ff + L * V + max_state_g + 4 * H * L +
+        size_t g_cap = 14 * L * D + 4 * L * D_ff + L * V + max_state_g + 8 * H * L +
                        16 * D + 8 * H + 4 * L + 2048;
         m->grad_buf = (f32 *)calloc(g_cap, sizeof(f32));
     }
@@ -2911,6 +2975,557 @@ static void khl_hybrid_seq_bwd(const P5Model *mod, const P5Layer *ly, const f32 
     dsc[0] += drho_c * rho_c * ((f32)1.0 - rho_c);
 }
 
+/* ---------- 8. Phase 6B-1: 100% Untouched KHL-v3 (d=16, All Heads) + Parallel Additive Spectral-Laplace (M=64) ---------- */
+
+static void khl_v3_specadd_seq_fwd(const P5Layer *ly, const f32 *X, f32 *Y, int L, int D, int H, f32 *ws) {
+    int d = D / H, dd = d * d, C = D / 2;
+    int M = P5_SPEC_M, F = M / 2, dM = d * M;
+    f32 inv_sf = (f32)1.0 / sqrtf((f32)F);
+
+    /* (17*L + 1) * D */
+    f32 *c       = ws;
+    f32 *m       = c       + (size_t)(L + 1) * D;
+    f32 *q0      = m       + (size_t)L * D;
+    f32 *k0      = q0      + (size_t)L * D;
+    f32 *q_tilde = k0      + (size_t)L * D;
+    f32 *k_tilde = q_tilde + (size_t)L * D;
+    f32 *q       = k_tilde + (size_t)L * D;
+    f32 *k       = q       + (size_t)L * D;
+    f32 *v       = k       + (size_t)L * D;
+    f32 *u_vec   = v       + (size_t)L * D;
+    f32 *p_v3    = u_vec   + (size_t)L * D;
+    f32 *qS_vec  = p_v3    + (size_t)L * D;
+    f32 *z_vec   = qS_vec  + (size_t)L * D;
+    f32 *p_sp    = z_vec   + (size_t)L * D;
+    f32 *o_sp    = p_sp    + (size_t)L * D;
+    f32 *o_seq   = o_sp    + (size_t)L * D;
+    f32 *o_tot   = o_seq   + (size_t)L * D;
+
+    /* 11 * L * H */
+    f32 *q_invn  = o_tot   + (size_t)L * D;
+    f32 *k_invn  = q_invn  + (size_t)L * H;
+    f32 *lam     = k_invn  + (size_t)L * H;
+    f32 *w_gate  = lam     + (size_t)L * H;
+    f32 *gam_v3  = w_gate  + (size_t)L * H;
+    f32 *tau     = gam_v3  + (size_t)L * H;
+    f32 *beta_sp = tau     + (size_t)L * H;
+    f32 *gam_sp  = beta_sp + (size_t)L * H;
+    f32 *eta_sc  = gam_sp  + (size_t)L * H;
+    f32 *s_den   = eta_sc  + (size_t)L * H;
+    f32 *zeta_sv = s_den   + (size_t)L * H;
+
+    /* (5*L + 2) * H * dd */
+    f32 *S_v3    = zeta_sv + (size_t)L * H;
+    f32 *S_mid   = S_v3    + (size_t)(L + 1) * H * dd;
+    f32 *P       = S_mid   + (size_t)L * H * dd;
+    f32 *Ptilde  = P       + (size_t)(L + 1) * H * dd;
+    f32 *P_mid   = Ptilde  + (size_t)L * H * dd;
+
+    /* 2 * L * H * M + (L + 1) * H * d * M */
+    f32 *phi_q   = P_mid   + (size_t)L * H * dd;
+    f32 *phi_k   = phi_q   + (size_t)L * H * M;
+    f32 *S_sp    = phi_k   + (size_t)L * H * M;
+
+    /* 2 * (L + 1) * C */
+    f32 *lap_re  = S_sp    + (size_t)(L + 1) * H * dM;
+    f32 *lap_im  = lap_re  + (size_t)(L + 1) * C;
+
+    f32 rho_c = sig_f32(ly->scalars[0]);
+    const f32 *lap_a_raw = ly->scalars + 1 + H, *lap_w = lap_a_raw + C, *lap_mix = lap_w + C;
+    const f32 *bw_raw_all = ly->scalars + 1 + H + 3 * C;
+    const f32 *sp_mix_all = ly->scalars + 1 + 2 * H + 3 * C;
+
+    memset(c, 0, (size_t)D * sizeof(f32));
+    for (int t = 0; t < L; ++t) {
+        const f32 *cp = c + (size_t)t * D, *xt = X + (size_t)t * D; f32 *cc = c + (size_t)(t + 1) * D;
+        for (int i = 0; i < D; ++i) cc[i] = rho_c * cp[i] + ((f32)1.0 - rho_c) * xt[i];
+    }
+    gemm_nt_fwd(c, ly->W_bind, NULL, m, L, D, D);
+    for (size_t i = 0; i < (size_t)L * D; ++i) m[i] = tanhf(m[i]);
+    gemm_nt_fwd(X, ly->Wq, NULL, q0, L, D, D);
+    gemm_nt_fwd(X, ly->Wk, NULL, k0, L, D, D);
+    gemm_nt_fwd(X, ly->Wv, NULL, v,  L, D, D);
+    gemm_nt_fwd(X, ly->W_g1, ly->b_g1, lam,     L, H, D);
+    gemm_nt_fwd(X, ly->W_g2, ly->b_g2, w_gate,  L, H, D);
+    gemm_nt_fwd(X, ly->W_g3, ly->b_g3, gam_v3,  L, H, D);
+    gemm_nt_fwd(X, ly->W_g4, ly->b_g4, tau,     L, H, D);
+    gemm_nt_fwd(X, ly->W_g5, ly->b_g5, beta_sp, L, H, D);
+    gemm_nt_fwd(X, ly->W_g6, ly->b_g6, gam_sp,  L, H, D);
+
+    for (size_t i = 0; i < (size_t)L * H; ++i) {
+        lam[i]     = sig_f32(lam[i]);
+        w_gate[i]  = sig_f32(w_gate[i]);
+        gam_v3[i]  = sig_f32(gam_v3[i]);
+        tau[i]     = (f32)2.0 * sig_f32(tau[i]);
+        beta_sp[i] = (f32)2.0 * sig_f32(beta_sp[i]);
+        gam_sp[i]  = sig_f32(gam_sp[i]);
+    }
+    for (int t = 0; t < L; ++t) {
+        bind_norm_fwd(q0 + (size_t)t * D, m + (size_t)t * D, q_tilde + (size_t)t * D,
+                      q + (size_t)t * D, q_invn + (size_t)t * H, D, H, d);
+        bind_norm_fwd(k0 + (size_t)t * D, m + (size_t)t * D, k_tilde + (size_t)t * D,
+                      k + (size_t)t * D, k_invn + (size_t)t * H, D, H, d);
+    }
+
+    /* 100% Untouched 1D Complex-Pole Laplace Context Bank */
+    memset(lap_re, 0, (size_t)C * sizeof(f32));
+    memset(lap_im, 0, (size_t)C * sizeof(f32));
+    for (int ci = 0; ci < C; ++ci) {
+        f32 r = expf(-(softplus_f32(lap_a_raw[ci]) + (f32)1e-4));
+        f32 a_re = r * cosf(lap_w[ci]), a_im = r * sinf(lap_w[ci]), b_sc = (f32)1.0 - r;
+        f32 hr = 0, hi = 0;
+        for (int t = 0; t < L; ++t) {
+            const f32 *xt = X + (size_t)t * D;
+            f32 nr = a_re * hr - a_im * hi + b_sc * xt[2 * ci];
+            f32 ni = a_im * hr + a_re * hi + b_sc * xt[2 * ci + 1];
+            hr = nr; hi = ni;
+            lap_re[(size_t)(t + 1) * C + ci] = hr;
+            lap_im[(size_t)(t + 1) * C + ci] = hi;
+        }
+    }
+
+    const f32 *Om_all = ly->W_aux;
+    const f32 *ph_all = Om_all + (size_t)H * F * d;
+
+    #pragma omp parallel for schedule(dynamic, 1) if(H >= 2 && L >= 32)
+    for (int h = 0; h < H; ++h) {
+        /* A. 100% UNTOUCHED KHL-v3 (H*P*H^T) HEAD h */
+        f32 *S0 = S_v3 + (size_t)h * dd, *P0 = P + (size_t)h * dd;
+        memset(S0, 0, (size_t)dd * sizeof(f32)); memset(P0, 0, (size_t)dd * sizeof(f32));
+        f32 s0 = ly->scalars[1 + h];
+        for (int i = 0; i < d; ++i) { S0[i * d + i] = s0; P0[i * d + i] = (f32)1.0; }
+
+        /* B. PARALLEL ADDITIVE BOCHNER SPECTRAL-LAPLACE (M=64) BRANCH h */
+        const f32 *Om = Om_all + (size_t)h * F * d;
+        const f32 *ph = ph_all + (size_t)h * F;
+        f32 bw   = softplus_f32(bw_raw_all[h]) + (f32)0.5;
+        f32 sp_m = sp_mix_all[h];
+        memset(S_sp + (size_t)h * dM, 0, (size_t)dM * sizeof(f32));
+
+        for (int t = 0; t < L; ++t) {
+            const f32 *kt = k + (size_t)t * D + h * d;
+            const f32 *qt = q + (size_t)t * D + h * d;
+            const f32 *vt = v + (size_t)t * D + h * d;
+
+            /* --- Stage A: Exact KHL-v3 recurrence --- */
+            f32 lt = lam[(size_t)t * H + h],    wt = w_gate[(size_t)t * H + h];
+            f32 gv = gam_v3[(size_t)t * H + h], tt = tau[(size_t)t * H + h];
+            const f32 *Sp = S_v3   + ((size_t)t * H + h) * dd;
+            f32 *Sm       = S_mid  + ((size_t)t * H + h) * dd;
+            f32 *Sc       = S_v3   + ((size_t)(t + 1) * H + h) * dd;
+            const f32 *Pp = P      + ((size_t)t * H + h) * dd;
+            f32 *Pt       = Ptilde + ((size_t)t * H + h) * dd;
+            f32 *Pm       = P_mid  + ((size_t)t * H + h) * dd;
+            f32 *Pc       = P      + ((size_t)(t + 1) * H + h) * dd;
+            f32 *ut       = u_vec  + (size_t)t * D + h * d;
+            f32 *pv3      = p_v3   + (size_t)t * D + h * d;
+            f32 *qst      = qS_vec + (size_t)t * D + h * d;
+            f32 *zt       = z_vec  + (size_t)t * D + h * d;
+
+            f32 alpha = 0;
+            for (int i = 0; i < d; ++i) {
+                const f32 *pp_r = Pp + i * d, *sp_r = Sp + i * d; f32 *pt_r = Pt + i * d;
+                f32 ua = 0, pa = 0;
+                for (int j = 0; j < d; ++j) {
+                    f32 ptv = lt * pp_r[j] + (i == j ? ((f32)1.0 - lt) : (f32)0.0);
+                    pt_r[j] = ptv; ua += ptv * kt[j]; pa += sp_r[j] * kt[j];
+                }
+                ut[i] = ua; pv3[i] = pa; alpha += kt[i] * ua;
+            }
+            f32 sd = (f32)1.0 + wt * alpha, et = wt / sd;
+            s_den[(size_t)t * H + h] = sd; eta_sc[(size_t)t * H + h] = et;
+            for (int i = 0; i < d; ++i) {
+                f32 e_et = (vt[i] - gv * pv3[i]) * et, u_et = ut[i] * et;
+                const f32 *sp_r = Sp + i * d, *pt_r = Pt + i * d; f32 *sm_r = Sm + i * d, *pm_r = Pm + i * d;
+                f32 qsa = 0, za = 0;
+                for (int j = 0; j < d; ++j) {
+                    f32 smv = gv * sp_r[j] + e_et * ut[j], pmv = pt_r[j] - u_et * ut[j];
+                    sm_r[j] = smv; pm_r[j] = pmv; qsa += smv * kt[j]; za += pmv * kt[j];
+                }
+                qst[i] = qsa; zt[i] = za;
+            }
+            f32 zeta = 0;
+            for (int i = 0; i < d; ++i) zeta += kt[i] * zt[i];
+            zeta_sv[(size_t)t * H + h] = zeta;
+            f32 t2_zeta = tt * tt * zeta;
+            f32 ok_loc[64];
+            for (int i = 0; i < d; ++i) {
+                const f32 *sm_r = Sm + i * d, *pm_r = Pm + i * d; f32 *sc_r = Sc + i * d, *pc_r = Pc + i * d;
+                f32 oa = 0;
+                for (int j = 0; j < d; ++j) {
+                    f32 scv = sm_r[j] - tt * qst[i] * kt[j];
+                    f32 pcv = pm_r[j] - tt * (zt[i] * kt[j] + kt[i] * zt[j]) + t2_zeta * kt[i] * kt[j];
+                    sc_r[j] = scv; pc_r[j] = pcv; oa += scv * qt[j];
+                }
+                ok_loc[i] = oa;
+            }
+
+            /* --- Stage B: Parallel Spectral-Laplace (M=64) recurrence + Additive Residual --- */
+            f32 bsp = beta_sp[(size_t)t * H + h], gsp = gam_sp[(size_t)t * H + h];
+            const f32 *Ssp_p = S_sp + ((size_t)t * H + h) * dM;
+            f32 *Ssp_c       = S_sp + ((size_t)(t + 1) * H + h) * dM;
+            f32 *psp = p_sp + (size_t)t * D + h * d;
+            f32 *osp = o_sp + (size_t)t * D + h * d;
+            f32 *out = o_seq + (size_t)t * D + h * d;
+            f32 *pq  = phi_q + ((size_t)t * H + h) * M;
+            f32 *pk  = phi_k + ((size_t)t * H + h) * M;
+
+            for (int f = 0; f < F; ++f) {
+                const f32 *of = Om + f * d;
+                f32 dq_v = 0, dk_v = 0;
+                for (int i = 0; i < d; ++i) { dq_v += of[i] * qt[i]; dk_v += of[i] * kt[i]; }
+                f32 thq = bw * dq_v + ph[f], thk = bw * dk_v + ph[f];
+                pq[2 * f] = inv_sf * cosf(thq); pq[2 * f + 1] = inv_sf * sinf(thq);
+                pk[2 * f] = inv_sf * cosf(thk); pk[2 * f + 1] = inv_sf * sinf(thk);
+            }
+            for (int i = 0; i < d; ++i) {
+                const f32 *sp_r = Ssp_p + i * M; f32 *sc_r = Ssp_c + i * M;
+                f32 pa = 0;
+                for (int j = 0; j < M; ++j) pa += sp_r[j] * pk[j];
+                psp[i] = pa;
+                f32 bei = bsp * (vt[i] - gsp * pa), oa = 0;
+                for (int j = 0; j < M; ++j) {
+                    f32 sv = gsp * sp_r[j] + bei * pk[j];
+                    sc_r[j] = sv;
+                    oa += sv * pq[j];
+                }
+                osp[i] = oa;
+                out[i] = ok_loc[i] + sp_m * oa;
+            }
+        }
+    }
+
+    for (int t = 0; t < L; ++t) {
+        f32 *ot = o_tot + (size_t)t * D; const f32 *os = o_seq + (size_t)t * D;
+        const f32 *lr = lap_re + (size_t)(t + 1) * C, *li = lap_im + (size_t)(t + 1) * C;
+        for (int ci = 0; ci < C; ++ci) {
+            ot[2 * ci]     = os[2 * ci]     + lap_mix[ci] * lr[ci];
+            ot[2 * ci + 1] = os[2 * ci + 1] + lap_mix[ci] * li[ci];
+        }
+    }
+    gemm_nt_fwd(o_tot, ly->Wo, NULL, Y, L, D, D);
+}
+
+static void khl_v3_specadd_seq_bwd(const P5Model *mod, const P5Layer *ly, const f32 *X,
+                                   const f32 *dY, f32 *dX, int L, int D, int H, const f32 *ws, f32 *gbuf) {
+    int d = D / H, dd = d * d, C = D / 2;
+    int M = P5_SPEC_M, F = M / 2, dM = d * M;
+
+    const f32 *c       = ws;
+    const f32 *m       = c       + (size_t)(L + 1) * D;
+    const f32 *q0      = m       + (size_t)L * D;
+    const f32 *k0      = q0      + (size_t)L * D;
+    const f32 *q_tilde = k0      + (size_t)L * D;
+    const f32 *k_tilde = q_tilde + (size_t)L * D;
+    const f32 *q       = k_tilde + (size_t)L * D;
+    const f32 *k       = q       + (size_t)L * D;
+    const f32 *v       = k       + (size_t)L * D;
+    const f32 *u_vec   = v       + (size_t)L * D;
+    const f32 *p_v3    = u_vec   + (size_t)L * D;
+    const f32 *qS_vec  = p_v3    + (size_t)L * D;
+    const f32 *z_vec   = qS_vec  + (size_t)L * D;
+    const f32 *p_sp    = z_vec   + (size_t)L * D;
+    const f32 *o_sp    = p_sp    + (size_t)L * D;
+    const f32 *o_seq   = o_sp    + (size_t)L * D;
+    const f32 *o_tot   = o_seq   + (size_t)L * D;
+
+    const f32 *q_invn  = o_tot   + (size_t)L * D;
+    const f32 *k_invn  = q_invn  + (size_t)L * H;
+    const f32 *lam     = k_invn  + (size_t)L * H;
+    const f32 *w_gate  = lam     + (size_t)L * H;
+    const f32 *gam_v3  = w_gate  + (size_t)L * H;
+    const f32 *tau     = gam_v3  + (size_t)L * H;
+    const f32 *beta_sp = tau     + (size_t)L * H;
+    const f32 *gam_sp  = beta_sp + (size_t)L * H;
+    const f32 *eta_sc  = gam_sp  + (size_t)L * H;
+    const f32 *s_den   = eta_sc  + (size_t)L * H;
+    const f32 *zeta_sv = s_den   + (size_t)L * H;
+
+    const f32 *S_v3    = zeta_sv + (size_t)L * H;
+    const f32 *S_mid   = S_v3    + (size_t)(L + 1) * H * dd;
+    const f32 *P       = S_mid   + (size_t)L * H * dd;
+    const f32 *Ptilde  = P       + (size_t)(L + 1) * H * dd;
+    const f32 *P_mid   = Ptilde  + (size_t)L * H * dd;
+
+    const f32 *phi_q   = P_mid   + (size_t)L * H * dd;
+    const f32 *phi_k   = phi_q   + (size_t)L * H * M;
+    const f32 *S_sp    = phi_k   + (size_t)L * H * M;
+
+    const f32 *lap_re  = S_sp    + (size_t)(L + 1) * H * dM;
+    const f32 *lap_im  = lap_re  + (size_t)(L + 1) * C;
+
+    f32 *do_t     = gbuf;
+    f32 *dq       = do_t     + (size_t)L * D;
+    f32 *dk       = dq       + (size_t)L * D;
+    f32 *dv       = dk       + (size_t)L * D;
+    f32 *dq0      = dv       + (size_t)L * D;
+    f32 *dk0      = dq0      + (size_t)L * D;
+    f32 *dm_raw   = dk0      + (size_t)L * D;
+    f32 *dc_in    = dm_raw   + (size_t)L * D;
+    f32 *draw_l   = dc_in    + (size_t)L * D;
+    f32 *draw_w   = draw_l   + (size_t)L * H;
+    f32 *draw_gv  = draw_w   + (size_t)L * H;
+    f32 *draw_t   = draw_gv  + (size_t)L * H;
+    f32 *draw_bsp = draw_t   + (size_t)L * H;
+    f32 *draw_gsp = draw_bsp + (size_t)L * H;
+    f32 *dSP_v3   = draw_gsp + (size_t)L * H;
+    f32 *dS_sp    = dSP_v3   + (size_t)(2 * H) * dd;
+
+    memset(do_t, 0, (size_t)L * D * sizeof(f32));
+    gemm_nt_bwd(o_tot, ly->Wo, dY, do_t, gptr(mod, ly->Wo), NULL, L, D, D);
+    f32 *dsc = gptr(mod, ly->scalars);
+    const f32 *lap_a_raw = ly->scalars + 1 + H, *lap_w = lap_a_raw + C, *lap_mix = lap_w + C;
+    const f32 *bw_raw_all = ly->scalars + 1 + H + 3 * C;
+    const f32 *sp_mix_all = ly->scalars + 1 + 2 * H + 3 * C;
+    f32 *dlap_a = dsc + 1 + H, *dlap_w = dlap_a + C, *dlap_m = dlap_w + C;
+
+    /* 1. 100% Untouched 1D Laplace Context Bank Backward */
+    for (int ci = 0; ci < C; ++ci) {
+        f32 r = expf(-(softplus_f32(lap_a_raw[ci]) + (f32)1e-4));
+        f32 cw = cosf(lap_w[ci]), sw = sinf(lap_w[ci]), a_re = r * cw, a_im = r * sw, b_sc = (f32)1.0 - r;
+        f32 dhr = 0, dhi = 0, da_re = 0, da_im = 0, db_sc = 0, dmix = 0;
+        for (int t = L - 1; t >= 0; --t) {
+            const f32 *dt = do_t + (size_t)t * D, *xt = X + (size_t)t * D; f32 *dxt = dX + (size_t)t * D;
+            f32 lr_c = lap_re[(size_t)(t + 1) * C + ci], li_c = lap_im[(size_t)(t + 1) * C + ci];
+            f32 lr_p = lap_re[(size_t)t * C + ci], li_p = lap_im[(size_t)t * C + ci];
+            dmix += dt[2 * ci] * lr_c + dt[2 * ci + 1] * li_c;
+            f32 gr = dhr + lap_mix[ci] * dt[2 * ci], gi = dhi + lap_mix[ci] * dt[2 * ci + 1];
+            da_re += gr * lr_p + gi * li_p; da_im += -gr * li_p + gi * lr_p;
+            db_sc += gr * xt[2 * ci] + gi * xt[2 * ci + 1];
+            dxt[2 * ci] += gr * b_sc; dxt[2 * ci + 1] += gi * b_sc;
+            dhr = a_re * gr + a_im * gi; dhi = -a_im * gr + a_re * gi;
+        }
+        f32 dr = da_re * cw + da_im * sw - db_sc;
+        dlap_a[ci] += dr * (-r) * sig_f32(lap_a_raw[ci]);
+        dlap_w[ci] += -da_re * r * sw + da_im * r * cw;
+        dlap_m[ci] += dmix;
+    }
+
+    const f32 *Om_all = ly->W_aux;
+    f32 *dOm_all = gptr(mod, ly->W_aux);
+    f32 *dph_all = dOm_all + (size_t)H * F * d;
+
+    #pragma omp parallel for schedule(dynamic, 1) if(H >= 2 && L >= 32)
+    for (int h = 0; h < H; ++h) {
+        /* A. EXACT KHL-v3 BACKWARD FOR HEAD h (writes initial dq, dk, dv for head h) */
+        {
+            f32 *dS = dSP_v3 + (size_t)(2 * h) * dd, *dP = dSP_v3 + (size_t)(2 * h + 1) * dd;
+            memset(dS, 0, (size_t)dd * sizeof(f32)); memset(dP, 0, (size_t)dd * sizeof(f32));
+            f32 dS_mid_loc[1024], dP_mid_loc[1024], dqS[64], dz[64], du[64], dp_v[64], e_v[64], dP_kt[64];
+
+            for (int t = L - 1; t >= 0; --t) {
+                f32 lt = lam[(size_t)t * H + h],    wt = w_gate[(size_t)t * H + h];
+                f32 gv = gam_v3[(size_t)t * H + h], tt = tau[(size_t)t * H + h];
+                f32 et = eta_sc[(size_t)t * H + h], sd = s_den[(size_t)t * H + h], zt_sc = zeta_sv[(size_t)t * H + h];
+                const f32 *Sp = S_v3   + ((size_t)t * H + h) * dd, *Sm = S_mid  + ((size_t)t * H + h) * dd;
+                const f32 *Sc = S_v3   + ((size_t)(t + 1) * H + h) * dd, *Pp = P + ((size_t)t * H + h) * dd;
+                const f32 *Pt = Ptilde + ((size_t)t * H + h) * dd, *Pm = P_mid  + ((size_t)t * H + h) * dd;
+                const f32 *kt = k + (size_t)t * D + h * d, *qt = q + (size_t)t * D + h * d, *vt = v + (size_t)t * D + h * d;
+                const f32 *ut = u_vec + (size_t)t * D + h * d, *pt = p_v3 + (size_t)t * D + h * d;
+                const f32 *qst = qS_vec + (size_t)t * D + h * d, *zv = z_vec + (size_t)t * D + h * d;
+                const f32 *otg = do_t + (size_t)t * D + h * d;
+                f32 *dqt = dq + (size_t)t * D + h * d, *dkt = dk + (size_t)t * D + h * d, *dvt = dv + (size_t)t * D + h * d;
+
+                for (int j = 0; j < d; ++j) dqt[j] = 0;
+                for (int i = 0; i < d; ++i) {
+                    f32 gi = otg[i]; const f32 *sc_r = Sc + i * d; f32 *ds_r = dS + i * d;
+                    for (int j = 0; j < d; ++j) { dqt[j] += sc_r[j] * gi; ds_r[j] += gi * qt[j]; }
+                }
+                f32 dtau = 0, dzeta = 0;
+                for (int i = 0; i < d; ++i) {
+                    const f32 *ds_r = dS + i * d, *dp_r = dP + i * d;
+                    f32 acc_s = 0, acc_p1 = 0;
+                    for (int j = 0; j < d; ++j) { acc_s += ds_r[j] * kt[j]; acc_p1 += dp_r[j] * kt[j]; }
+                    dqS[i] = -tt * acc_s; dtau -= qst[i] * acc_s; dP_kt[i] = acc_p1;
+                }
+                f32 kt_dP_kt = 0, kt_dP_z = 0, z_dP_kt = 0;
+                for (int i = 0; i < d; ++i) {
+                    kt_dP_kt += kt[i] * dP_kt[i]; z_dP_kt += zv[i] * dP_kt[i];
+                    f32 col_dp_kt = 0;
+                    for (int r = 0; r < d; ++r) col_dp_kt += dP[r * d + i] * kt[r];
+                    dz[i] = -tt * (dP_kt[i] + col_dp_kt); kt_dP_z += col_dp_kt * zv[i];
+                }
+                dtau += -(z_dP_kt + kt_dP_z) + (f32)2.0 * tt * zt_sc * kt_dP_kt;
+                dzeta = tt * tt * kt_dP_kt;
+                draw_t[(size_t)t * H + h] = dtau * tt * ((f32)1.0 - (f32)0.5 * tt);
+
+                for (int j = 0; j < d; ++j) dkt[j] = 0;
+                for (int i = 0; i < d; ++i) {
+                    const f32 *ds_r = dS + i * d, *dp_r = dP + i * d;
+                    f32 qsi = qst[i], zi = zv[i], ki = kt[i];
+                    for (int j = 0; j < d; ++j) {
+                        f32 dp_ij = dp_r[j];
+                        dkt[j] += -tt * qsi * ds_r[j] + (-tt * zi + tt * tt * zt_sc * ki) * dp_ij;
+                        dkt[i] += (-tt * zv[j] + tt * tt * zt_sc * kt[j]) * dp_ij;
+                    }
+                }
+                for (int i = 0; i < d; ++i) { dkt[i] += dzeta * zv[i]; dz[i] += dzeta * kt[i]; }
+                for (int i = 0; i < d; ++i) {
+                    const f32 *ds_r = dS + i * d, *dp_r = dP + i * d, *sm_r = Sm + i * d, *pm_r = Pm + i * d;
+                    f32 *dsm_r = dS_mid_loc + i * d, *dpm_r = dP_mid_loc + i * d, dqsi = dqS[i], dzi = dz[i];
+                    for (int j = 0; j < d; ++j) {
+                        dsm_r[j] = ds_r[j] + dqsi * kt[j]; dpm_r[j] = dp_r[j] + dzi * kt[j];
+                        dkt[j] += dqsi * sm_r[j] + dzi * pm_r[j];
+                    }
+                }
+                f32 deta = 0, dgam = 0;
+                for (int i = 0; i < d; ++i) { du[i] = 0; dp_v[i] = 0; e_v[i] = vt[i] - gv * pt[i]; }
+                for (int i = 0; i < d; ++i) {
+                    const f32 *dsm_r = dS_mid_loc + i * d, *dpm_r = dP_mid_loc + i * d, *sp_r = Sp + i * d;
+                    f32 acc_su = 0, acc_pu = 0;
+                    for (int j = 0; j < d; ++j) {
+                        acc_su += dsm_r[j] * ut[j]; acc_pu += dpm_r[j] * ut[j]; dgam += dsm_r[j] * sp_r[j];
+                    }
+                    deta += e_v[i] * acc_su - ut[i] * acc_pu;
+                    dvt[i] = et * acc_su; dp_v[i] = -gv * et * acc_su;
+                    dgam -= pt[i] * et * acc_su; du[i] -= et * acc_pu;
+                }
+                for (int i = 0; i < d; ++i) {
+                    const f32 *dsm_r = dS_mid_loc + i * d, *dpm_r = dP_mid_loc + i * d;
+                    f32 e_et = et * e_v[i], u_et = et * ut[i];
+                    for (int j = 0; j < d; ++j) du[j] += e_et * dsm_r[j] - u_et * dpm_r[j];
+                }
+                draw_gv[(size_t)t * H + h] = dgam * gv * ((f32)1.0 - gv);
+                f32 dw_val = deta / (sd * sd), dalpha = -deta * et * et;
+                draw_w[(size_t)t * H + h] = dw_val * wt * ((f32)1.0 - wt);
+                for (int i = 0; i < d; ++i) { dkt[i] += dalpha * ut[i]; du[i] += dalpha * kt[i]; }
+                f32 dlam_val = 0;
+                for (int i = 0; i < d; ++i) {
+                    const f32 *dsm_r = dS_mid_loc + i * d, *dpm_r = dP_mid_loc + i * d;
+                    const f32 *sp_r = Sp + i * d, *pp_r = Pp + i * d, *pt_r = Pt + i * d;
+                    f32 *ds_r = dS + i * d, *dp_r = dP + i * d, dpi = dp_v[i], dui = du[i];
+                    for (int j = 0; j < d; ++j) {
+                        dkt[j] += dpi * sp_r[j] + dui * pt_r[j];
+                        f32 dpt_ij = dpm_r[j] + dui * kt[j];
+                        dlam_val += dpt_ij * (pp_r[j] - (i == j ? (f32)1.0 : (f32)0.0));
+                        ds_r[j] = gv * dsm_r[j] + dpi * kt[j];
+                        dp_r[j] = lt * dpt_ij;
+                    }
+                }
+                draw_l[(size_t)t * H + h] = dlam_val * lt * ((f32)1.0 - lt);
+            }
+            f32 tr = 0;
+            for (int i = 0; i < d; ++i) tr += dS[i * d + i];
+            dsc[1 + h] += tr;
+        }
+
+        /* B. PARALLEL SPECTRAL-LAPLACE (M=64) BACKWARD FOR HEAD h (accumulates += onto dq, dk, dv) */
+        {
+            const f32 *Om = Om_all + (size_t)h * F * d;
+            f32 *dOm = dOm_all + (size_t)h * F * d, *dph = dph_all + (size_t)h * F;
+            f32 bw   = softplus_f32(bw_raw_all[h]) + (f32)0.5, dbw = 0;
+            f32 sp_m = sp_mix_all[h], dsp_m = 0;
+            f32 *dSh = dS_sp + (size_t)h * dM;
+            memset(dSh, 0, (size_t)dM * sizeof(f32));
+            f32 dp_v[64], e_v[64], dphi_q[P5_SPEC_M], dphi_k[P5_SPEC_M];
+
+            for (int t = L - 1; t >= 0; --t) {
+                f32 bt = beta_sp[(size_t)t * H + h], gt = gam_sp[(size_t)t * H + h];
+                const f32 *Sp  = S_sp  + ((size_t)t * H + h) * dM;
+                const f32 *Sc  = S_sp  + ((size_t)(t + 1) * H + h) * dM;
+                const f32 *kt  = k     + (size_t)t * D + h * d;
+                const f32 *qt  = q     + (size_t)t * D + h * d;
+                const f32 *vt  = v     + (size_t)t * D + h * d;
+                const f32 *pt  = p_sp  + (size_t)t * D + h * d;
+                const f32 *osp = o_sp  + (size_t)t * D + h * d;
+                const f32 *otg = do_t  + (size_t)t * D + h * d;
+                const f32 *pq  = phi_q + ((size_t)t * H + h) * M;
+                const f32 *pk  = phi_k + ((size_t)t * H + h) * M;
+                f32 *dqt = dq + (size_t)t * D + h * d;
+                f32 *dkt = dk + (size_t)t * D + h * d;
+                f32 *dvt = dv + (size_t)t * D + h * d;
+
+                for (int j = 0; j < M; ++j) { dphi_q[j] = 0; dphi_k[j] = 0; }
+                for (int i = 0; i < d; ++i) {
+                    dsp_m += otg[i] * osp[i];
+                    f32 gi = sp_m * otg[i];
+                    const f32 *sc_r = Sc + i * M; f32 *ds_r = dSh + i * M;
+                    for (int j = 0; j < M; ++j) { dphi_q[j] += sc_r[j] * gi; ds_r[j] += gi * pq[j]; }
+                }
+                f32 dbeta = 0, dgam_p = 0;
+                for (int i = 0; i < d; ++i) {
+                    const f32 *ds_r = dSh + i * M;
+                    f32 acc = 0;
+                    for (int j = 0; j < M; ++j) acc += ds_r[j] * pk[j];
+                    e_v[i]  = vt[i] - gt * pt[i];
+                    dbeta  += e_v[i] * acc;
+                    dgam_p += pt[i] * acc;
+                    dvt[i] += bt * acc;
+                    dp_v[i] = -bt * gt * acc;
+                }
+                f32 tr_ds_sp = 0;
+                for (int i = 0; i < d; ++i) {
+                    f32 bei = bt * e_v[i], dpi = dp_v[i];
+                    const f32 *ds_r = dSh + i * M, *sp_r = Sp + i * M;
+                    for (int j = 0; j < M; ++j) {
+                        dphi_k[j] += bei * ds_r[j] + dpi * sp_r[j];
+                        tr_ds_sp  += ds_r[j] * sp_r[j];
+                    }
+                }
+                draw_bsp[(size_t)t * H + h] = dbeta * bt * ((f32)1.0 - (f32)0.5 * bt);
+                draw_gsp[(size_t)t * H + h] = (tr_ds_sp - bt * dgam_p) * gt * ((f32)1.0 - gt);
+
+                for (int i = 0; i < d; ++i) {
+                    f32 dpi = dp_v[i]; f32 *ds_r = dSh + i * M;
+                    for (int j = 0; j < M; ++j) ds_r[j] = gt * ds_r[j] + dpi * pk[j];
+                }
+                for (int f = 0; f < F; ++f) {
+                    f32 dthq = -dphi_q[2 * f] * pq[2 * f + 1] + dphi_q[2 * f + 1] * pq[2 * f];
+                    f32 dthk = -dphi_k[2 * f] * pk[2 * f + 1] + dphi_k[2 * f + 1] * pk[2 * f];
+                    dph[f] += dthq + dthk;
+                    const f32 *of = Om + f * d; f32 *dof = dOm + f * d;
+                    f32 oq = 0, ok_v = 0;
+                    for (int i = 0; i < d; ++i) {
+                        f32 ofi = of[i];
+                        oq += ofi * qt[i]; ok_v += ofi * kt[i];
+                        dqt[i] += bw * dthq * ofi;
+                        dkt[i] += bw * dthk * ofi;
+                        dof[i] += bw * (dthq * qt[i] + dthk * kt[i]);
+                    }
+                    dbw += dthq * oq + dthk * ok_v;
+                }
+            }
+            dsc[1 + H + 3 * C + h]     += dbw * sig_f32(bw_raw_all[h]);
+            dsc[1 + 2 * H + 3 * C + h] += dsp_m;
+        }
+    }
+
+    f32 tmp_dvt[1024], dm_t[1024];
+    for (int t = 0; t < L; ++t) {
+        memset(dm_t, 0, (size_t)D * sizeof(f32));
+        bind_norm_bwd(q0 + (size_t)t * D, m + (size_t)t * D, q + (size_t)t * D,
+                      q_invn + (size_t)t * H, dq + (size_t)t * D, dq0 + (size_t)t * D, dm_t, tmp_dvt, D, H, d);
+        bind_norm_bwd(k0 + (size_t)t * D, m + (size_t)t * D, k + (size_t)t * D,
+                      k_invn + (size_t)t * H, dk + (size_t)t * D, dk0 + (size_t)t * D, dm_t, tmp_dvt, D, H, d);
+        const f32 *mt = m + (size_t)t * D; f32 *dmr = dm_raw + (size_t)t * D;
+        for (int i = 0; i < D; ++i) dmr[i] = dm_t[i] * ((f32)1.0 - mt[i] * mt[i]);
+    }
+    gemm_nt_bwd(X, ly->Wq, dq0, dX, gptr(mod, ly->Wq), NULL, L, D, D);
+    gemm_nt_bwd(X, ly->Wk, dk0, dX, gptr(mod, ly->Wk), NULL, L, D, D);
+    gemm_nt_bwd(X, ly->Wv, dv,  dX, gptr(mod, ly->Wv), NULL, L, D, D);
+    gemm_nt_bwd(X, ly->W_g1, draw_l,   dX, gptr(mod, ly->W_g1), gptr(mod, ly->b_g1), L, H, D);
+    gemm_nt_bwd(X, ly->W_g2, draw_w,   dX, gptr(mod, ly->W_g2), gptr(mod, ly->b_g2), L, H, D);
+    gemm_nt_bwd(X, ly->W_g3, draw_gv,  dX, gptr(mod, ly->W_g3), gptr(mod, ly->b_g3), L, H, D);
+    gemm_nt_bwd(X, ly->W_g4, draw_t,   dX, gptr(mod, ly->W_g4), gptr(mod, ly->b_g4), L, H, D);
+    gemm_nt_bwd(X, ly->W_g5, draw_bsp, dX, gptr(mod, ly->W_g5), gptr(mod, ly->b_g5), L, H, D);
+    gemm_nt_bwd(X, ly->W_g6, draw_gsp, dX, gptr(mod, ly->W_g6), gptr(mod, ly->b_g6), L, H, D);
+
+    memset(dc_in, 0, (size_t)L * D * sizeof(f32));
+    gemm_nt_bwd(c, ly->W_bind, dm_raw, dc_in, gptr(mod, ly->W_bind), NULL, L, D, D);
+    f32 rho_c = sig_f32(ly->scalars[0]), drho_c = 0, dc_carry[1024];
+    memset(dc_carry, 0, (size_t)D * sizeof(f32));
+    for (int t = L - 1; t >= 0; --t) {
+        const f32 *cp = c + (size_t)t * D, *xt = X + (size_t)t * D, *dci = dc_in + (size_t)t * D;
+        f32 *dxt = dX + (size_t)t * D;
+        for (int i = 0; i < D; ++i) {
+            f32 g = dc_carry[i];
+            drho_c += g * (cp[i] - xt[i]); dxt[i] += g * ((f32)1.0 - rho_c);
+            dc_carry[i] = g * rho_c + dci[i];
+        }
+    }
+    dsc[0] += drho_c * rho_c * ((f32)1.0 - rho_c);
+}
+
 /* ---------- Full Model Forward / Backward / AdamW ---------- */
 
 typedef struct {
@@ -2955,6 +3570,7 @@ double p5_forward(P5Model *m, const int *tokens, const int *targets, int L, f32 
             case P5_KHL_V4_SPECTRAL:  khl_v4_seq_fwd(ly, a.x_n1, a.seq_out, L, D, H, sws); break;
             case P5_GATED_DELTANET:   gated_deltanet_seq_fwd(ly, a.x_n1, a.seq_out, L, D, H, sws); break;
             case P5_KHL_HYBRID:       khl_hybrid_seq_fwd(ly, a.x_n1, a.seq_out, L, D, H, sws); break;
+            case P5_KHL_V3_SPECADD:   khl_v3_specadd_seq_fwd(ly, a.x_n1, a.seq_out, L, D, H, sws); break;
             default: break;
         }
         for (size_t i = 0; i < (size_t)L * D; ++i) a.x_mid[i] = a.x_in[i] + a.seq_out[i];
@@ -3061,6 +3677,7 @@ double p5_forward_backward(P5Model *m, const int *tokens, const int *targets, in
             case P5_KHL_V4_SPECTRAL:  khl_v4_seq_bwd(m, ly, a.x_n1, dTmp1, dTmp2, L, D, H, sws, sub_gb); break;
             case P5_GATED_DELTANET:   gated_deltanet_seq_bwd(m, ly, a.x_n1, dTmp1, dTmp2, L, D, H, sws, sub_gb); break;
             case P5_KHL_HYBRID:       khl_hybrid_seq_bwd(m, ly, a.x_n1, dTmp1, dTmp2, L, D, H, sws, sub_gb); break;
+            case P5_KHL_V3_SPECADD:   khl_v3_specadd_seq_bwd(m, ly, a.x_n1, dTmp1, dTmp2, L, D, H, sws, sub_gb); break;
             default: break;
         }
         memcpy(dX, dTmp1, (size_t)L * D * sizeof(f32));
