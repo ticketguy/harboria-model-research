@@ -24,6 +24,8 @@ This directory contains zero-dependency C11 benchmarks, model implementations, a
 | `harboria_v01_longctx_eval.c` | **v0.1 32× Eval** | 32× extrapolation (`T=128..4096` B), Organ-B ablation, and `.hmem` cross-session state eval |
 | `train_bpe_corpus.py` | **v0.2 Tokenizer** | Deterministic BPE-2048 tokenizer (`2.40 B/tok` train, `2.63 B/tok` unseen val) |
 | `harboria_v02_bpe_sieve.c` | **Harboria v0.2 (1.36M)** | **BPE-2048 + 256-slot 2-bit `Sieve` (`-mpopcnt`) Top-8 Organ B vs. matched RoPE Transformer** |
+| `harboria_scale_1m_10m_100m.c` | **1M / 10M / 100M Scale** | `q4_0` footprint, `O(1)` vs `O(L)` KV RAM, decode `ms/tok`, `% FFN` share, `T=4096` stability |
+| `harboria_train_10m.c` | **10.4M Real Training** | 10.4M Harboria vs. 10.4M RoPE-TF real BPE-2048 training & 8x extrapolation (`T=64..512`) |
 
 ---
 
@@ -49,3 +51,23 @@ This directory contains zero-dependency C11 benchmarks, model implementations, a
 - **32× Extrapolation (`T = 4096` B):** Harboria v0.1 (`1,017,447` params) held **`2.774 BPB` (`6.84 PPL`)** at `1290.7 us/B` in `80.5 KB` state vs. RoPE Transformer (`1,011,136` params) degrading to `4.474 BPB` (`22.22 PPL`) at `5426.8 us/B` (`18.00 MB` KV).
 - **`q4_0` Weight Quantization (`harboria_v01_real_1m.c`):** Compressing FP32 weights `6.4×` (`3.88 MB -> 0.61 MB`) cost only `+0.024 BPB` at `T=512` (`2.704 BPB` / `6.51 PPL`).
 - **Gate 1 & Gate 2:** `fabric_learn_exp.c` (`74.5%` at `12.8×` $S_5$ extrapolation, `48.5×` faster than Transformer) · `fabric_multiblock_exp.c` (`100.0%` Exact | `0.0%` StaleGhost | `1.000` Conflict F1 up to `K=128` with 2-bit `Sieve` + `q4_0`).
+---
+
+## 1M / 10M / 100M Scaling Validation (`harboria_scale_1m_10m_100m.c` & `harboria_train_10m.c`)
+
+Evaluated on `Intel(R) Core(TM) i5-5300U @ 2.30GHz` (4 OpenMP threads, `5,864 MB` RAM, no GPU):
+
+### Systems, `q4_0` Footprint, Decode Speedup (`T=4096`), `% FFN` Share & Stability
+
+| Tier | Harboria Params | `q4_0` MB | `O(1)` State vs TF KV (`T=4096`) | `T=4096` Decode (`HB` vs `TF`) | `FFN` Params / Compute | `4096`-Step Stability |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **1M** (`D=192, L=3`) | 1,363,303 | `0.80 MB` | `112.5 KB` vs `18.00 MB` (**164x**) | `5.013` vs `34.552 ms/tok` (**6.89x**) | `35.7%` / `20.5-34.5%` | `NaN/Inf = 0` (`max||S||_F=11.105`) |
+| **10M** (`D=384, L=7`) | 10,535,913 | `6.23 MB` | `577.0 KB` vs `84.00 MB` (**149x**) | `118.165` vs `145.191 ms/tok` (**1.23x**) | `51.9%` / `27.9-42.7%` | `NaN/Inf = 0` (`max||S||_F=21.476`) |
+| **100M** (`D=768, L=14`) | 101,162,617 | `60.00 MB` | `2,840.0 KB` vs `336.00 MB` (**121x**) | `368.300` vs `555.002 ms/tok` (**1.51x**) | **`65.2%`** / `34.5-37.7%` | `NaN/Inf = 0` (`max||S||_F=41.607`) |
+
+- **Key Bottleneck Exposed for Next Iteration:** By **100M**, the dense FFN consumes **`65.2%` of all parameters** (`65.6M` / `101.2M`) and **`34.5-37.7%` of decode compute** (while Organ A takes `58.4-61.0%` and 256-slot `Sieve` Organ B takes only `2.6-3.4%`).
+
+### 10.4M Real-Document Training & 8x Extrapolation (`harboria_train_10m.c`, 40 steps x `T=64`)
+
+- **Training Speed:** `HB-10M` (`2.09 s/step`, `83.6s` total, `loss 9.1987 -> 6.9814`) vs `TF-10M` (`2.38 s/step`, `95.2s` total, `loss 9.0801 -> 6.8374`).
+- **Unseen `val_bpe.bin`:** At `T=64` (`1x`), Harboria beat RoPE-TF (`4.032` vs `4.133` BPB; `1034.58` vs `1232.75` PPL) and stayed near parity at `T=256` (`3.987` vs `3.960`) and `T=512` (`3.909` vs `3.854`) with **`573.0 KB` `O(1)` state vs `10.50 MB` KV** (`18.8x` less RAM) and consistent Organ-B gains (`-0.005` to `-0.010 BPB`). *(Full 100M convergence training requires a GPU + larger corpus.)*
