@@ -1,0 +1,35 @@
+g++ -std=c++20 -O3 -march=native -fopenmp -fno-math-errno -Wall -Wextra -Werror -Iinclude -I../phase3_scale/include src/bench_h2h_1m.cpp build/p4_engine.o -o build/bench_h2h_1m -fopenmp -lm
+Loaded Real Project Gutenberg BPE Corpus: 5630080 train tokens, 731650 unseen test tokens (V=2048)
+
+=====================================================================================================
+  REGIME A: SAME-DATA HEAD-TO-HEAD (Design Test — Exact Same 204800 Book Tokens / Seed)
+  3 Seeds x 3 Parameter-Matched 1M Models (~1.08M) | Same 5,120 Held-Out Target Words @ 1x vs 4x
+  PRE-REGISTERED PASS MARK: KHL-v3 < RoPE AND KHL-v3 < Householder-Delta on ALL 3/3 seeds
+=====================================================================================================
+Architecture       | Seed |    Params |   Time |   Tok/s | SameTgt@1x | SameTgt@4x | Delta(4-1) |  Full@128
+-------------------+------+-----------+--------+---------+------------+------------+-----------+----------
+RoPE-Transformer   |    1 |   1083264 |  47.4s |    4322 |     151.41 |     180.61 |    +29.21 |    156.33
+Householder-Delta  |    1 |   1078731 |  47.6s |    4303 |     152.49 |     152.55 |     +0.06 |    156.82
+KHL-v3 (HPH^T)     |    1 |   1080891 |  54.1s |    3788 |     135.83 |     135.84 |     +0.01 |    138.57
+-------------------+------+-----------+--------+---------+------------+------------+-----------+----------
+RoPE-Transformer   |    2 |   1083264 |  46.8s |    4380 |     152.24 |     190.40 |    +38.15 |    159.12
+Householder-Delta  |    2 |   1078731 |  46.7s |    4384 |     157.11 |     157.28 |     +0.17 |    160.67
+KHL-v3 (HPH^T)     |    2 |   1080891 |  53.6s |    3822 |     137.64 |     137.65 |     +0.00 |    139.71
+-------------------+------+-----------+--------+---------+------------+------------+-----------+----------
+RoPE-Transformer   |    3 |   1083264 |  48.9s |    4187 |     148.42 |     175.34 |    +26.93 |    153.25
+Householder-Delta  |    3 |   1078731 |  50.6s |    4051 |     154.02 |     154.00 |     -0.01 |    157.56
+KHL-v3 (HPH^T)     |    3 |   1080891 |  58.9s |    3478 |     133.36 |     133.35 |     -0.01 |    136.03
+-------------------+------+-----------+--------+---------+------------+------------+-----------+----------
+
+--- REGIME A SUMMARY (3-Seed Mean +/- Std, Same 204800 Tokens) ---
+Architecture       |    Params |  Mean Tok/s |      SameTgt@1x |      SameTgt@4x |  Delta(4x-1x)
+-------------------+-----------+-------------+-----------------+-----------------+--------------
+RoPE-Transformer   |   1083264 |        4297 |  150.69 +/- 1.64 |  182.12 +/- 6.24 | +31.43 +/- 4.84
+Householder-Delta  |   1078731 |        4246 |  154.54 +/- 1.92 |  154.61 +/- 1.98 |  +0.07 +/- 0.08
+KHL-v3 (HPH^T)     |   1080891 |        3696 |  135.61 +/- 1.76 |  135.61 +/- 1.76 |  +0.00 +/- 0.01
+
+>>> PRE-REGISTERED SAME-DATA PASS MARK CHECK:
+    KHL-v3 < BOTH (RoPE & HDelta) on SameTgt@1x : 3/3 seeds -> PASS
+    KHL-v3 < BOTH (RoPE & HDelta) on SameTgt@4x : 3/3 seeds -> PASS
+    Kalman ablation (KHL-v3 < HDelta)           : 3/3 (@1x), 3/3 (@4x)
+

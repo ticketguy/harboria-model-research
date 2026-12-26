@@ -66,7 +66,8 @@ typedef struct {
     f32 *V_cache;
     /* Scratch for single-step decode */
     f32 *scratch;
-    size_t state_bytes;
+    size_t state_bytes;   /* Persistent sequence-state memory (KV cache vs recurrent S/P/c/Laplace) */
+    size_t scratch_bytes; /* Temporary single-step scratch allocation */
 } P3DecodeState;
 
 typedef struct {

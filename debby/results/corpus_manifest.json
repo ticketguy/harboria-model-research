@@ -1,0 +1,205 @@
+{
+  "corpus_name": "Harboria Debby Project Gutenberg 17-Book Corpus (Phase 3 & Phase 4)",
+  "tokenizer": {
+    "implementation": "debby/experiments/phase3_scale/src/bpe_tokenizer.cpp (C++20 byte-level BPE)",
+    "vocab_size": 2048,
+    "vocab_sha256": "abce5814d1265c7cddcd7038ef340307d474aca9f039042fee62256866c88259"
+  },
+  "summary": {
+    "train_books_included": 13,
+    "train_books_skipped": 1,
+    "test_books_included": 4,
+    "train_tokens": 5630080,
+    "test_tokens": 731650
+  },
+  "artifacts": {
+    "train_books.txt": {
+      "bytes": 16770512,
+      "sha256": "ac2c6a49cdf1186bbe76698b352cfa271019ddcc6643771f008d6fee409c62d7"
+    },
+    "test_books.txt": {
+      "bytes": 2239013,
+      "sha256": "e0cc7c47a86b56f65e566e434789ee059de2511f11d6746b63bba489ed64c863"
+    },
+    "bpe_vocab.bin": {
+      "bytes": 7816,
+      "sha256": "abce5814d1265c7cddcd7038ef340307d474aca9f039042fee62256866c88259",
+      "vocab_size": 2048
+    },
+    "train_tokens.bin": {
+      "bytes": 11260168,
+      "sha256": "ef36ac3010f8f0863d0b968c048a50fdb8cbdd40089d437a9ebc34dc9a65a35d",
+      "token_count": 5630080
+    },
+    "test_tokens.bin": {
+      "bytes": 1463308,
+      "sha256": "d55cad81b6cb16ece94fb7f9ad76d90a062193bc53a67e900636e67dac20a15c",
+      "token_count": 731650
+    }
+  },
+  "books": [
+    {
+      "gutenberg_id": 1342,
+      "title": "Pride and Prejudice (Jane Austen)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/1342/pg1342.txt",
+      "present": true,
+      "bytes": 728264,
+      "sha256": "20dfab170f2cd72a26d612f9480b46a3573703fe178e57828fbde9addaa0aa0d"
+    },
+    {
+      "gutenberg_id": 84,
+      "title": "Frankenstein (Mary Shelley)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/84/pg84.txt",
+      "present": true,
+      "bytes": 419318,
+      "sha256": "dfcf26b3b584ed77b17d58a6db94ef076c246ba9db9a7c1f9a46791a605011fc"
+    },
+    {
+      "gutenberg_id": 1661,
+      "title": "The Adventures of Sherlock Holmes (Arthur Conan Doyle)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/1661/pg1661.txt",
+      "present": true,
+      "bytes": 562328,
+      "sha256": "204445de2549cf193c5391f6ece29d55352074d1cb16ecb9556ac402dd168054"
+    },
+    {
+      "gutenberg_id": 2701,
+      "title": "Moby-Dick (Herman Melville)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/2701/pg2701.txt",
+      "present": true,
+      "bytes": 1220489,
+      "sha256": "a060bc30b6398de1861187fdc68f7cc69ff53cc2b17b1ab5973e0a6d60c07bff"
+    },
+    {
+      "gutenberg_id": 98,
+      "title": "A Tale of Two Cities (Charles Dickens)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/98/pg98.txt",
+      "present": true,
+      "bytes": 757406,
+      "sha256": "3ee3397a6739aae03907b6ef22b47739c98d5b56813d2d49b789aa1bbeb1b1ac"
+    },
+    {
+      "gutenberg_id": 345,
+      "title": "Dracula (Bram Stoker)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/345/pg345.txt",
+      "present": true,
+      "bytes": 845676,
+      "sha256": "7fbed97b85f5bca32791b785dc0d0eb78724f6d3d8581ef4274356f8dbb4e524"
+    },
+    {
+      "gutenberg_id": 1184,
+      "title": "The Count of Monte Cristo (Alexandre Dumas)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/1184/pg1184.txt",
+      "present": true,
+      "bytes": 2627245,
+      "sha256": "6ecb9caf6f659fc855a4dc5a50d47bc815cd7e87b6b3937ee16e06327b3d0954"
+    },
+    {
+      "gutenberg_id": 2600,
+      "title": "War and Peace (Leo Tolstoy)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/2600/pg2600.txt",
+      "present": true,
+      "bytes": 3208708,
+      "sha256": "e0ef7cafdb8f949bdcfe1ed75bf39c27fac704bcb9fe16762db0730f7ec0db25"
+    },
+    {
+      "gutenberg_id": 1228,
+      "title": "On the Origin of Species (Charles Darwin)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/1228/pg1228.txt",
+      "present": true,
+      "bytes": 933218,
+      "sha256": "f57acd36040c1aac269b7c349b388285661251c54559f40b3e5c80579eb364b1"
+    },
+    {
+      "gutenberg_id": 3300,
+      "title": "The Wealth of Nations (Adam Smith)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/3300/pg3300.txt",
+      "present": true,
+      "bytes": 2413023,
+      "sha256": "a2b3e8a8bceef9acd2ddcdd5afaa709ac18a93ddf10ef68086b26cc8df8ada86"
+    },
+    {
+      "gutenberg_id": 1497,
+      "title": "The Republic (Plato)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/1497/pg1497.txt",
+      "present": true,
+      "bytes": 1195263,
+      "sha256": "6877514ef9ce02e45a59ca39952e7f4a4b972267c01f405746480740897e52c4"
+    },
+    {
+      "gutenberg_id": 36,
+      "title": "The War of the Worlds (H. G. Wells)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/36/pg36.txt",
+      "present": true,
+      "bytes": 337609,
+      "sha256": "8ec81ca0128b5d6f6995e62691be7f393fccfb64c00eebc00d412b8af458625b"
+    },
+    {
+      "gutenberg_id": 4300,
+      "title": "Ulysses (James Joyce)",
+      "split": "train",
+      "url": "https://www.gutenberg.org/cache/epub/4300/pg4300.txt",
+      "present": true,
+      "bytes": 1521941,
+      "sha256": "1d11ad380bbc1d9cb8d359f99bd69b1631a127c28bc6bb30dce242c12b3d5872"
+    },
+    {
+      "gutenberg_id": 5001,
+      "title": "Relativity (Albert Einstein) [FAILED DOWNLOAD / SKIPPED]",
+      "split": "train_skipped",
+      "url": "https://www.gutenberg.org/cache/epub/5001/pg5001.txt",
+      "present": false,
+      "bytes": 0,
+      "sha256": null,
+      "note": "HTTP fetch failed during download; gracefully excluded before concatenation."
+    },
+    {
+      "gutenberg_id": 11,
+      "title": "Alice's Adventures in Wonderland (Lewis Carroll)",
+      "split": "test",
+      "url": "https://www.gutenberg.org/cache/epub/11/pg11.txt",
+      "present": true,
+      "bytes": 144792,
+      "sha256": "6adfae7919ff7bd903ac97bce56224498a5d4ba70a81529729360afa968e2623"
+    },
+    {
+      "gutenberg_id": 74,
+      "title": "The Adventures of Tom Sawyer (Mark Twain)",
+      "split": "test",
+      "url": "https://www.gutenberg.org/cache/epub/74/pg74.txt",
+      "present": true,
+      "bytes": 393509,
+      "sha256": "c6af5678813c425e476ea62b3267daa18791fb034e69ee66f2fdcff880a10435"
+    },
+    {
+      "gutenberg_id": 174,
+      "title": "The Picture of Dorian Gray (Oscar Wilde)",
+      "split": "test",
+      "url": "https://www.gutenberg.org/cache/epub/174/pg174.txt",
+      "present": true,
+      "bytes": 429450,
+      "sha256": "6ed0b0e04a80dcdc2ae86e198d5284838f34ce08f31d7f065e55f8872725f717"
+    },
+    {
+      "gutenberg_id": 4280,
+      "title": "The Critique of Pure Reason (Immanuel Kant)",
+      "split": "test",
+      "url": "https://www.gutenberg.org/cache/epub/4280/pg4280.txt",
+      "present": true,
+      "bytes": 1271256,
+      "sha256": "bb4894c836d4bab36efd4a835085386349a89bb51355a72596a2b05eed292ef4"
+    }
+  ]
+}

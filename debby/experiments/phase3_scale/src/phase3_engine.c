@@ -1507,8 +1507,12 @@ void p3_decode_state_init(P3DecodeState *st, const P3Model *m, int max_decode_L)
             st->state_bytes += (Lyr * H * dd + 2 * Lyr * C) * sizeof(f32);
         }
     }
-    size_t sc_n = 12 * D + 3 * (size_t)m->cfg.D_ff + 4 * H + (size_t)max_decode_L + 2 * dd + 256;
+    /* Audit fix: allocate context-length score buffer ONLY for RoPE-Transformer!
+     * Householder-Delta and KHL-v3 have strictly O(1) total decoder allocation. */
+    size_t score_cap = (st->arch == P3_ROPE_TRANSFORMER) ? (size_t)max_decode_L : 0ULL;
+    size_t sc_n = 12 * D + 3 * (size_t)m->cfg.D_ff + 4 * H + score_cap + 2 * dd + 256;
     st->scratch = (f32 *)calloc(sc_n, sizeof(f32));
+    st->scratch_bytes = sc_n * sizeof(f32);
     p3_decode_state_reset(st);
 }
 

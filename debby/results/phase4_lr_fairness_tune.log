@@ -1,0 +1,21 @@
+g++ -std=c++20 -O3 -march=native -fopenmp -fno-math-errno -Wall -Wextra -Werror -Iinclude -I../phase3_scale/include src/bench_h2h_1m.cpp build/p4_engine.o -o build/bench_h2h_1m -fopenmp -lm
+Loaded Real Project Gutenberg BPE Corpus: 5630080 train tokens, 731650 unseen test tokens (V=2048)
+
+==============================================================================================
+  PRE-FLIGHT LR FAIRNESS CHECK (Separate Tuning Seed=99, 200 Steps = 102,400 Tokens)
+  Ensuring RoPE-Transformer is NOT handicapped by suboptimal LR or unoptimized kernels
+==============================================================================================
+Architecture       |  LR_max |   Time |  Tok/sec | SameTgt@1x | SameTgt@4x | Delta(4-1)
+-------------------+---------+--------+----------+------------+------------+----------
+RoPE-Transformer   | 1.5e-03 |  23.1s |     4441 |     305.96 |     334.74 |    +28.78
+RoPE-Transformer   | 2.5e-03 |  22.0s |     4657 |     257.49 |     291.90 |    +34.40
+RoPE-Transformer   | 3.5e-03 |  23.6s |     4343 |     242.68 |     277.07 |    +34.39
+-------------------+---------+--------+----------+------------+------------+----------
+Householder-Delta  | 1.5e-03 |  23.8s |     4306 |     355.38 |     355.38 |     -0.01
+Householder-Delta  | 2.5e-03 |  23.5s |     4351 |     285.42 |     285.46 |     +0.03
+Householder-Delta  | 3.5e-03 |  25.9s |     3958 |     265.09 |     265.09 |     -0.00
+-------------------+---------+--------+----------+------------+------------+----------
+KHL-v3 (HPH^T)     | 1.5e-03 |  27.2s |     3759 |     248.27 |     248.28 |     +0.00
+KHL-v3 (HPH^T)     | 2.5e-03 |  26.7s |     3832 |     207.71 |     207.82 |     +0.11
+KHL-v3 (HPH^T)     | 3.5e-03 |  27.2s |     3771 |     191.66 |     191.64 |     -0.02
+-------------------+---------+--------+----------+------------+------------+----------

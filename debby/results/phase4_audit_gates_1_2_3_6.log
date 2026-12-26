@@ -1,0 +1,70 @@
+g++ -std=c++20 -O3 -march=native -fopenmp -fno-math-errno -Wall -Wextra -Werror -Iinclude -I../phase3_scale/include -DP4_USE_FP64 src/audit_gate_fp64_grad.cpp build/p4_engine_fp64.o -o build/audit_gate_fp64_grad -fopenmp -lm
+=========================================================================================
+  AUDIT GATE 1: EXHAUSTIVE FP64 GRADIENT CHECK (100% of Parameters, 2 Lengths x 2 Seeds)
+  Central Finite Differences (eps=1e-6) | Strict Pass Criterion: max_rel < 1.0e-6
+=========================================================================================
+Architecture       | Len | Seed |  Params | Checked |  MaxRelErr |  MaxAbsErr | Status
+-------------------+-----+------+---------+---------+------------+------------+-------
+RoPE-Transformer   |   8 |    1 |    1332 |    1332 |   4.31e-07 |   5.13e-10 | PASS
+RoPE-Transformer   |   8 |    2 |    1332 |    1332 |   4.02e-07 |   6.43e-10 | PASS
+RoPE-Transformer   |  24 |    1 |    1332 |    1332 |   3.62e-07 |   8.94e-10 | PASS
+RoPE-Transformer   |  24 |    2 |    1332 |    1332 |   2.97e-07 |   7.82e-10 | PASS
+-------------------+-----+------+---------+---------+------------+------------+-------
+Householder-Delta  |   8 |    1 |    1538 |    1538 |   3.34e-07 |   5.94e-10 | PASS
+Householder-Delta  |   8 |    2 |    1538 |    1538 |   2.69e-07 |   7.29e-10 | PASS
+Householder-Delta  |  24 |    1 |    1538 |    1538 |   4.19e-07 |   7.78e-10 | PASS
+Householder-Delta  |  24 |    2 |    1538 |    1538 |   4.73e-07 |   8.23e-10 | PASS
+-------------------+-----+------+---------+---------+------------+------------+-------
+KHL-v3 (HPH^T)     |   8 |    1 |    1634 |    1634 |   3.21e-07 |   7.46e-10 | PASS
+KHL-v3 (HPH^T)     |   8 |    2 |    1634 |    1634 |   2.79e-07 |   5.65e-10 | PASS
+KHL-v3 (HPH^T)     |  24 |    1 |    1634 |    1634 |   5.18e-07 |   8.87e-10 | PASS
+KHL-v3 (HPH^T)     |  24 |    2 |    1634 |    1634 |   6.10e-07 |   7.99e-10 | PASS
+-------------------+-----+------+---------+---------+------------+------------+-------
+
+Audit Gate 1 Verdict: ALL 12/12 PASSED (100% of parameters verified in double precision)
+=========================================================================================
+  AUDIT GATE 2: 16,384-STEP RECURRENT NUMERICAL STABILITY & EIGENVALUE AUDIT (FLOAT32)
+  Model: Trained 1.08M KHL-v3 (D=128, H=8, d=16, 3L) run on 16,384 real unseen book tokens
+=========================================================================================
+
+--- Mode: RAW Batched Math (NO explicit 0.5*(P+P^T) symmetrization) ---
+  Step | Max||S||F | Max||P||F |   MaxSymErr |   MinEig(P) | MaxCond(P) | NaN/Inf
+-------+-----------+-----------+-------------+-------------+------------+--------
+   256 |    2.9117 |    3.8160 |   5.960e-08 |     0.00000 | 19730155.421 |       0
+  1024 |    4.3231 |    3.8239 |   4.470e-08 |     0.00000 | 203229.162 |       0
+  4096 |    5.5593 |    3.7718 |   6.333e-08 |     0.00006 |  16275.704 |       0
+  8192 |    3.5464 |    3.8665 |   4.843e-08 |     0.00002 |  60049.873 |       0
+ 16384 |    2.9658 |    3.7613 |   7.451e-08 |     0.00001 |  74743.865 |       0
+
+--- Mode: SYMMETRIZED Decode Path (WITH explicit 0.5*(P+P^T) hygiene) ---
+  Step | Max||S||F | Max||P||F |   MaxSymErr |   MinEig(P) | MaxCond(P) | NaN/Inf
+-------+-----------+-----------+-------------+-------------+------------+--------
+   256 |    2.9117 |    3.8160 |   0.000e+00 |     0.00000 | 6527399.318 |       0
+  1024 |    4.3231 |    3.8239 |   0.000e+00 |     0.00000 | 200269.834 |       0
+  4096 |    5.5593 |    3.7718 |   0.000e+00 |     0.00006 |  16278.178 |       0
+  8192 |    3.5464 |    3.8665 |   0.000e+00 |     0.00002 |  59950.965 |       0
+ 16384 |    2.9658 |    3.7613 |   0.000e+00 |     0.00001 |  74799.133 |       0
+
+Audit Gate 2 Complete.
+=====================================================================================================
+  AUDIT GATE 3: FIXED DECODER MEMORY ACCOUNTING (100M Model, Persistent State + Total Decoder Alloc)
+  Verifies KHL-v3 & Householder-Delta have STRICTLY O(1) total decoder allocation from 256 -> 16,384
+=====================================================================================================
+Architecture       |   Params |    State@4K |    Total@4K |   State@16K |   Total@16K | O(1) Total?
+-------------------+----------+-------------+-------------+-------------+-------------+------------
+RoPE-Transformer   |    91.6M |   288.000MB |   288.085MB |  1152.000MB |  1152.132MB |   NO (O(L))
+Householder-Delta  |    99.2M |     1.160MB |     1.229MB |     1.160MB |     1.229MB | YES (EXACT)
+KHL-v3 (HPH^T)     |    99.6M |     2.320MB |     2.390MB |     2.320MB |     2.390MB | YES (EXACT)
+
+=====================================================================================================
+  AUDIT GATE 6: END-TO-END REAL-PREFIX CPU DECODE BENCHMARK (1.08M Parameter-Matched Models)
+  Actually feeds 16,384 REAL Project Gutenberg tokens step-by-step (ZERO synthetic cache fills!)
+  Measures sustained decode ms/token AFTER real prefixes of 256, 1,024, 4,096, and 16,384 tokens
+=====================================================================================================
+Architecture       |  Total@16K |  ms/t@256 |   ms/t@1K |   ms/t@4K |  ms/t@16K | 16K Prefill
+-------------------+------------+-----------+-----------+-----------+-----------+-----------
+RoPE-Transformer   |   48.269MB |   1.011ms |   1.169ms |   2.152ms |   8.835ms |     73.25s
+Householder-Delta  |    0.037MB |   0.929ms |   0.976ms |   0.862ms |   0.872ms |     15.31s
+KHL-v3 (HPH^T)     |    0.062MB |   0.934ms |   1.067ms |   0.904ms |   0.911ms |     15.10s
+
+Audit Gates 3 & 6 Complete.

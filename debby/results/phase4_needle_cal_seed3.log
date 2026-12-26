@@ -1,0 +1,99 @@
+==============================================================================================================
+  PHASE 4: CALIBRATED PASSCODE-NEEDLE MEMORY LADDER (Seeds 3..3, Identical Fixed Cap = 5000 Steps x B=8)
+  Task-Tuned Fair LR: 1.0e-03 for ALL 3 Models (verified RoPE=100% on 2p@0; book LR 3.5e-3 broke RoPE)
+  Pre-Registered Stage-1 Pass Mark: >= 95.0% on 4 passcodes + 2 updates @16 unseen book tokens
+  Tracks exact tokens to reach 95% (learning speed) vs final ladder accuracy (true memory capacity)
+  Chance baselines: Unconstrained V-way (V=100) = 1.00% | Constrained 16-passcode = 6.25%
+==============================================================================================================
+
+--- Seed 3 ---
+  RoPE-Transformer   | step  500/5000 (  48038 toks) | Unseen@16: 2p= 29.2% | 4p+2u: unc= 22.5% con= 22.5% upd= 25.8%
+  RoPE-Transformer   | step 1000/5000 (  96213 toks) | Unseen@16: 2p= 58.3% | 4p+2u: unc= 40.4% con= 40.4% upd= 32.5%
+  RoPE-Transformer   | step 1500/5000 ( 156076 toks) | Unseen@16: 2p= 88.3% | 4p+2u: unc= 78.8% con= 78.8% upd= 75.0%
+  RoPE-Transformer   | step 2000/5000 ( 264704 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc= 98.8% con= 98.8% upd=100.0%
+  RoPE-Transformer   | step 2500/5000 ( 372967 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  RoPE-Transformer   | step 3000/5000 ( 490823 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  RoPE-Transformer   | step 3500/5000 ( 622298 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  RoPE-Transformer   | step 4000/5000 ( 754570 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  RoPE-Transformer   | step 4500/5000 ( 886159 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  RoPE-Transformer   | step 5000/5000 (1017253 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  >> RoPE-Transformer   (params=105892, 69.5s, reached95=step 2000/264704 toks):
+     Dist[16/32/64/128/256/512] = 100.0 / 100.0 /  88.1 /  77.5 /  51.2 /  28.1%
+     Cap@16  [2/4/8/12/16] = 100.0 / 100.0 /  98.1 /  83.3 /  67.6%
+     Cap@128 [2/4/8/12/16] =  85.0 /  81.0 /  65.8 /  54.7 /  46.1%
+
+  Householder-Delta  | step  500/5000 (  48038 toks) | Unseen@16: 2p= 55.8% | 4p+2u: unc= 35.4% con= 35.4% upd= 41.7%
+  Householder-Delta  | step 1000/5000 (  96213 toks) | Unseen@16: 2p= 84.2% | 4p+2u: unc= 60.4% con= 60.4% upd= 60.8%
+  Householder-Delta  | step 1500/5000 ( 156076 toks) | Unseen@16: 2p= 99.2% | 4p+2u: unc= 88.3% con= 88.3% upd= 97.5%
+  Householder-Delta  | step 2000/5000 ( 264704 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc= 98.8% con= 98.8% upd= 99.2%
+  Householder-Delta  | step 2500/5000 ( 372967 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc= 99.6% con= 99.6% upd=100.0%
+  Householder-Delta  | step 3000/5000 ( 490823 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc= 99.6% con= 99.6% upd=100.0%
+  Householder-Delta  | step 3500/5000 ( 622298 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  Householder-Delta  | step 4000/5000 ( 754570 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  Householder-Delta  | step 4500/5000 ( 886159 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  Householder-Delta  | step 5000/5000 (1017253 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  >> Householder-Delta  (params=105150, 75.6s, reached95=step 2000/264704 toks):
+     Dist[16/32/64/128/256/512] = 100.0 / 100.0 / 100.0 / 100.0 / 100.0 /  89.4%
+     Cap@16  [2/4/8/12/16] = 100.0 / 100.0 /  98.8 /  86.2 /  72.5%
+     Cap@128 [2/4/8/12/16] = 100.0 / 100.0 /  95.5 /  80.8 /  69.2%
+
+  KHL-v3 (HPH^T)     | step  500/5000 (  48038 toks) | Unseen@16: 2p= 75.8% | 4p+2u: unc= 68.3% con= 68.3% upd= 64.2%
+  KHL-v3 (HPH^T)     | step 1000/5000 (  96213 toks) | Unseen@16: 2p= 85.8% | 4p+2u: unc= 88.8% con= 88.8% upd= 88.3%
+  KHL-v3 (HPH^T)     | step 1500/5000 ( 156076 toks) | Unseen@16: 2p= 99.2% | 4p+2u: unc= 93.8% con= 93.8% upd=100.0%
+  KHL-v3 (HPH^T)     | step 2000/5000 ( 264704 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc= 99.2% con= 99.2% upd=100.0%
+  KHL-v3 (HPH^T)     | step 2500/5000 ( 372967 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc= 98.8% con= 98.8% upd= 99.2%
+  KHL-v3 (HPH^T)     | step 3000/5000 ( 490823 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  KHL-v3 (HPH^T)     | step 3500/5000 ( 622298 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  KHL-v3 (HPH^T)     | step 4000/5000 ( 754570 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  KHL-v3 (HPH^T)     | step 4500/5000 ( 886159 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  KHL-v3 (HPH^T)     | step 5000/5000 (1017253 toks) | Unseen@16: 2p=100.0% | 4p+2u: unc=100.0% con=100.0% upd=100.0%
+  >> KHL-v3 (HPH^T)     (params=105614, 104.5s, reached95=step 2000/264704 toks):
+     Dist[16/32/64/128/256/512] = 100.0 / 100.0 / 100.0 /  99.1 /  99.4 /  87.5%
+     Cap@16  [2/4/8/12/16] = 100.0 /  99.6 /  98.1 /  90.1 /  76.4%
+     Cap@128 [2/4/8/12/16] = 100.0 / 100.0 /  96.2 /  84.7 /  68.9%
+
+==============================================================================================================
+  LEARNING SPEED: TOKENS TO REACH 95% STAGE-1 PASS MARK (4p+2u @16 Unseen Books)
+==============================================================================================================
+  RoPE-Transformer   :  S1=step 2000 (264704 toks)
+  Householder-Delta  :  S1=step 2000 (264704 toks)
+  KHL-v3 (HPH^T)     :  S1=step 2000 (264704 toks)
+
+==============================================================================================================
+  LADDER A: DISTANCE SCALING SUMMARY (1-Seed Mean +/- Std, 4 Passcodes + 2 Updates, Unconstrained V-way)
+==============================================================================================================
+Architecture       |  1x (@16 ID) |     2x (@32) |     4x (@64) |    8x (@128) |   16x (@256) |   32x (@512)
+-------------------+--------------+--------------+--------------+--------------+--------------+-------------
+RoPE-Transformer   | 100.0+/- 0.0 | 100.0+/- 0.0 |  88.1+/- 0.0 |  77.5+/- 0.0 |  51.2+/- 0.0 |  28.1+/- 0.0
+Householder-Delta  | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 |  89.4+/- 0.0
+KHL-v3 (HPH^T)     | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 |  99.1+/- 0.0 |  99.4+/- 0.0 |  87.5+/- 0.0
+
+--- LADDER A (CONSTRAINED 16-PASSCODE ARGMAX, chance=6.25%) ---
+RoPE-Transformer   | 100.0+/- 0.0 | 100.0+/- 0.0 |  88.1+/- 0.0 |  77.5+/- 0.0 |  51.2+/- 0.0 |  28.1+/- 0.0
+Householder-Delta  | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 |  89.4+/- 0.0
+KHL-v3 (HPH^T)     | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 |  99.1+/- 0.0 |  99.4+/- 0.0 |  87.5+/- 0.0
+
+--- LADDER A (UPDATED/OVERWRITTEN PASSCODES ONLY, Unconstrained) ---
+RoPE-Transformer   | 100.0+/- 0.0 | 100.0+/- 0.0 |  95.0+/- 0.0 |  85.0+/- 0.0 |  70.0+/- 0.0 |  30.0+/- 0.0
+Householder-Delta  | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0
+KHL-v3 (HPH^T)     | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 | 100.0+/- 0.0 |  98.8+/- 0.0
+
+=====================================================================================================
+  LADDER B: PASSCODE COUNT SCALING AT 1x DISTANCE (@16 Book Tokens, 1-Seed Mean +/- Std)
+=====================================================================================================
+Architecture       |   2 Passcodes |   4 Passcodes |   8 Passcodes |  12 Passcodes |  16 Passcodes
+-------------------+---------------+---------------+---------------+---------------+--------------
+RoPE-Transformer   | 100.0 +/- 0.0 | 100.0 +/- 0.0 |  98.1 +/- 0.0 |  83.3 +/- 0.0 |  67.6 +/- 0.0
+Householder-Delta  | 100.0 +/- 0.0 | 100.0 +/- 0.0 |  98.8 +/- 0.0 |  86.2 +/- 0.0 |  72.5 +/- 0.0
+KHL-v3 (HPH^T)     | 100.0 +/- 0.0 |  99.6 +/- 0.0 |  98.1 +/- 0.0 |  90.1 +/- 0.0 |  76.4 +/- 0.0
+
+=====================================================================================================
+  LADDER C: PASSCODE COUNT SCALING AT 8x DISTANCE (@128 Book Tokens, 1-Seed Mean +/- Std)
+=====================================================================================================
+Architecture       |   2 Passcodes |   4 Passcodes |   8 Passcodes |  12 Passcodes |  16 Passcodes
+-------------------+---------------+---------------+---------------+---------------+--------------
+RoPE-Transformer   |  85.0 +/- 0.0 |  81.0 +/- 0.0 |  65.8 +/- 0.0 |  54.7 +/- 0.0 |  46.1 +/- 0.0
+Householder-Delta  | 100.0 +/- 0.0 | 100.0 +/- 0.0 |  95.5 +/- 0.0 |  80.8 +/- 0.0 |  69.2 +/- 0.0
+KHL-v3 (HPH^T)     | 100.0 +/- 0.0 | 100.0 +/- 0.0 |  96.2 +/- 0.0 |  84.7 +/- 0.0 |  68.9 +/- 0.0
+
+Calibrated Passcode-Needle Ladder Complete.
