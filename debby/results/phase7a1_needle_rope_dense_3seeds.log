@@ -1,0 +1,45 @@
+==============================================================================================================
+  PHASE 7A-1 PASSCODE CURRICULUM CONTROL ON 512->2K & 16-PASSCODE WALL (Seed 1, Archs 0..0, DenseTrain 2..12p)
+  Protocol: Mixed-Distance Up To 512 (3,600 steps, lr=1.0e-3, ~105K matched params | Train 2-8p -> 2-12p)
+==============================================================================================================
+
+  RoPE-Transformer   | step 1500/3600 ( 156042 toks) | Unseen 4p+2u: @16= 79.4% @512= 11.0% (upd=  4.0%)
+  RoPE-Transformer   | step 2100/3600 ( 758408 toks) | Unseen 4p+2u: @16= 99.4% @512= 90.0% (upd=100.0%)
+  RoPE-Transformer   | step 2700/3600 (1476419 toks) | Unseen 4p+2u: @16=100.0% @512=100.0% (upd=100.0%)
+  RoPE-Transformer   | step 3600/3600 (2563222 toks) | Unseen 4p+2u: @16=100.0% @512=100.0% (upd=100.0%)
+  >> RoPE-Transformer   (params=105892, state=2048.0 KB, 117.0s, 21904 tok/s):
+     Dist [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 |  77.9 /  35.0%
+     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 |  98.6 /  40.0%
+     Cap@512 ID [2/4/8/12/16]              = 100.0 / 100.0 / 100.0 / 100.0 /  99.1%
+     Cap@1K OOD [2/4/8/12/16]              =  78.0 /  76.0 /  65.0 /  65.0 /  56.0%
+
+==============================================================================================================
+  PHASE 7A-1 PASSCODE CURRICULUM CONTROL ON 512->2K & 16-PASSCODE WALL (Seed 2, Archs 0..0, DenseTrain 2..12p)
+  Protocol: Mixed-Distance Up To 512 (3,600 steps, lr=1.0e-3, ~105K matched params | Train 2-8p -> 2-12p)
+==============================================================================================================
+
+  RoPE-Transformer   | step 1500/3600 ( 155877 toks) | Unseen 4p+2u: @16= 56.2% @512= 11.0% (upd=  2.0%)
+  RoPE-Transformer   | step 2100/3600 ( 760500 toks) | Unseen 4p+2u: @16=100.0% @512= 90.0% (upd= 98.0%)
+  RoPE-Transformer   | step 2700/3600 (1492939 toks) | Unseen 4p+2u: @16= 99.4% @512=100.0% (upd=100.0%)
+  RoPE-Transformer   | step 3600/3600 (2591823 toks) | Unseen 4p+2u: @16=100.0% @512=100.0% (upd=100.0%)
+  >> RoPE-Transformer   (params=105892, state=2048.0 KB, 116.2s, 22310 tok/s):
+     Dist [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 |  80.7 /  43.0%
+     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 | 100.0 /  44.0%
+     Cap@512 ID [2/4/8/12/16]              = 100.0 / 100.0 / 100.0 /  99.6 /  99.7%
+     Cap@1K OOD [2/4/8/12/16]              =  76.0 /  74.0 /  64.0 /  63.0 /  59.2%
+
+==============================================================================================================
+  PHASE 7A-1 PASSCODE CURRICULUM CONTROL ON 512->2K & 16-PASSCODE WALL (Seed 3, Archs 0..0, DenseTrain 2..12p)
+  Protocol: Mixed-Distance Up To 512 (3,600 steps, lr=1.0e-3, ~105K matched params | Train 2-8p -> 2-12p)
+==============================================================================================================
+
+  RoPE-Transformer   | step 1500/3600 ( 155970 toks) | Unseen 4p+2u: @16= 76.9% @512=  6.0% (upd=  6.0%)
+  RoPE-Transformer   | step 2100/3600 ( 768102 toks) | Unseen 4p+2u: @16= 99.4% @512= 83.0% (upd= 96.0%)
+  RoPE-Transformer   | step 2700/3600 (1503254 toks) | Unseen 4p+2u: @16= 99.4% @512=100.0% (upd=100.0%)
+  RoPE-Transformer   | step 3600/3600 (2610270 toks) | Unseen 4p+2u: @16=100.0% @512=100.0% (upd=100.0%)
+  >> RoPE-Transformer   (params=105892, state=2048.0 KB, 117.4s, 22230 tok/s):
+     Dist [ID: 16/64/256/512 | OOD: 1K/2K] =  99.6 / 100.0 / 100.0 / 100.0 |  74.3 /  35.0%
+     Upd  [ID: 16/64/256/512 | OOD: 1K/2K] = 100.0 / 100.0 / 100.0 / 100.0 |  98.6 /  30.0%
+     Cap@512 ID [2/4/8/12/16]              = 100.0 / 100.0 / 100.0 /  99.8 /  99.8%
+     Cap@1K OOD [2/4/8/12/16]              =  70.0 /  70.0 /  65.5 /  59.3 /  52.2%
+

@@ -153,6 +153,7 @@ int main(int argc, char **argv) {
     }
 
     int seed = 1, a_lo = 0, a_hi = P5_ARCH_COUNT - 1, d32_mode = 0;
+    bool dense_train = false;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--seed" && i + 1 < argc) seed = std::atoi(argv[++i]);
@@ -161,6 +162,7 @@ int main(int argc, char **argv) {
         else if (arg == "--arch" && i + 1 < argc) { a_lo = a_hi = std::atoi(argv[++i]); }
         else if (arg == "--gdn-d32") { a_lo = a_hi = P5_GATED_DELTANET; d32_mode = 1; }
         else if (arg == "--khl3-d32") { a_lo = a_hi = P5_KHL_V3; d32_mode = 2; }
+        else if (arg == "--dense-train") { dense_train = true; }
     }
 
     const int n_steps = 3600;
@@ -168,11 +170,16 @@ int main(int argc, char **argv) {
     const int DIST_GAPS[6] = { 16, 64, 256, 512, 1024, 2048 };
     const int CAP_N[5]     = { 2, 4, 8, 12, 16 };
 
-    const char *tag = (d32_mode == 1) ? ", GDN d=32" : ((d32_mode == 2) ? ", KHL-v3 d=32" : "");
+    std::string tag;
+    if (d32_mode == 1) tag += ", GDN d=32";
+    else if (d32_mode == 2) tag += ", KHL-v3 d=32";
+    if (dense_train) tag += ", DenseTrain 2..12p";
+
     std::printf("==============================================================================================================\n");
-    std::printf("  PHASE 5/6 MATHEMATICAL HEAD-TO-HEAD ON 512->2K & 16-PASSCODE WALL (Seed %d, Archs %d..%d%s)\n",
-                seed, a_lo, a_hi, tag);
-    std::printf("  Protocol: Identical Phase 4B Mixed-Distance Up To 512 (3,600 steps, lr=1.0e-3, ~105K matched params)\n");
+    std::printf("  PHASE 7A-1 PASSCODE CURRICULUM CONTROL ON 512->2K & 16-PASSCODE WALL (Seed %d, Archs %d..%d%s)\n",
+                seed, a_lo, a_hi, tag.c_str());
+    std::printf("  Protocol: Mixed-Distance Up To 512 (3,600 steps, lr=1.0e-3, ~105K matched params | %s)\n",
+                dense_train ? "Train 2-8p -> 2-12p" : "Baseline Train 2-4p");
     std::printf("==============================================================================================================\n\n");
     std::fflush(stdout);
 
@@ -193,9 +200,11 @@ int main(int argc, char **argv) {
                 if (step < 1500) {
                     n_p = 2; n_u = (step >= 1000) ? 1 : 0; tot_gap = (int)(rng() % 5);
                 } else if (step < 2100) {
-                    n_p = 2 + (int)(rng() % 3); n_u = n_p / 2; tot_gap = 16 + (int)(rng() % 241);
+                    n_p = dense_train ? (2 + (int)(rng() % 7)) : (2 + (int)(rng() % 3));
+                    n_u = n_p / 2; tot_gap = 16 + (int)(rng() % 241);
                 } else {
-                    n_p = 2 + (int)(rng() % 3); n_u = n_p / 2;
+                    n_p = dense_train ? (2 + (int)(rng() % 11)) : (2 + (int)(rng() % 3));
+                    n_u = n_p / 2;
                     if (rng() & 1ULL) tot_gap = 16  + (int)(rng() % 241);
                     else              tot_gap = 256 + (int)(rng() % 257);
                 }

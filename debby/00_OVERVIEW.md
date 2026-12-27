@@ -152,6 +152,17 @@ We ran the final pre-10M architecture gate: bolting a parallel additive `Spectra
 
 Full plain-English verdict report: **[09_phase6b1_specadd_verdict_report.md](09_phase6b1_specadd_verdict_report.md)**.
 
+## 12. Phase 7A — Verifying Our Own Limits (Passcode Curriculum & Staggered Decay)
+
+With **no architecture change**, we re-trained `KHL-v3 (d = 16)` and RoPE on a denser passcode curriculum (2–8 → 2–12 instead of 2–4), 3 seeds each:
+
+* **The 16-passcode "wall" was mostly the training curriculum:** KHL went from `64.8%` to **`93.9%`** at `16p @512` (all seeds > 90%) and `92.3%` at `16p @1K`, with `100%` at every distance up to 2K.
+* **Fair comparison with RoPE on the same curriculum:** RoPE leads in-window at `99.5%` (a gap of about 5.6 points) but drops beyond its training length (`55.8%` at `16p @1K`, `37.7%` at 2K distance), while using `2,048 KB` against KHL's `17 KB`.
+* **Staggered decay init (`b_g3` 1.5→6.0, zero params):** books `135.13` vs `135.69` same-data. The same-session same-time gain (`143.20` vs `146.42`) is CPU-speed noise. It is harmless, so we keep it as the default init.
+* **Frozen 10M recipe:** `KHL-v3 (d = 16)` + staggered decay init + dense curriculum + training length 128.
+
+Full report: **[10_phase7a_curriculum_and_decay_report.md](10_phase7a_curriculum_and_decay_report.md)**.
+
 
 
 

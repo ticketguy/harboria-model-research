@@ -98,8 +98,8 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    int seed_lo = 1, seed_hi = 1, n_steps = 400, d32_mode = 0;
-    bool same_time = false;
+    int seed_lo = 1, seed_hi = 1, n_steps = 400, d32_mode = 0, train_len = L_TRAIN;
+    bool same_time = false, stagger_decay = false;
     double time_budget = 45.0;
     std::vector<int> archs = { 0, 1, 2, 3, 4, 5 };
 
@@ -109,6 +109,8 @@ int main(int argc, char **argv) {
         else if (arg == "--seeds" && i + 1 < argc) { seed_lo = 1; seed_hi = std::atoi(argv[++i]); }
         else if (arg == "--seed-range" && i + 2 < argc) { seed_lo = std::atoi(argv[++i]); seed_hi = std::atoi(argv[++i]); }
         else if (arg == "--same-time") { same_time = true; }
+        else if (arg == "--stagger-decay") { stagger_decay = true; }
+        else if (arg == "--train-len" && i + 1 < argc) { train_len = std::atoi(argv[++i]); }
         else if (arg == "--compare-khl4") { archs = { 0, 1, 5 }; }
         else if (arg == "--compare-hybrid") { archs = { 6, 7 }; }
         else if (arg == "--compare-hybrid-full") { archs = { 0, 6, 1, 7 }; }
@@ -116,17 +118,24 @@ int main(int argc, char **argv) {
         else if (arg == "--khl3-d32") { archs = { 1 }; d32_mode = 2; }
         else if (arg == "--specadd") { archs = { 8 }; d32_mode = 0; }
         else if (arg == "--arch" && i + 1 < argc) { archs = { std::atoi(argv[++i]) }; }
+        else if (arg == "--p7a-pair") { archs = { 0, 1 }; }
     }
+    n_steps = 204800 / (BATCH_SZ * train_len);
 
-    const char *tag = (d32_mode == 1) ? " | GDN d=32" : ((d32_mode == 2) ? " | KHL-v3 d=32" : "");
+    std::string tag;
+    if (d32_mode == 1) tag += " | GDN d=32";
+    else if (d32_mode == 2) tag += " | KHL-v3 d=32";
+    if (stagger_decay) tag += " | Staggered b_g3 [1.5..6.0]";
+    if (train_len != L_TRAIN) tag += " | L_train=" + std::to_string(train_len);
+
     std::printf("==============================================================================================================\n");
     if (!same_time)
-        std::printf("  PHASE 6B-1 1M REAL BOOKS HEAD-TO-HEAD (Same-Data: 204,800 Tokens | Seeds %d..%d%s)\n",
-                    seed_lo, seed_hi, tag);
+        std::printf("  PHASE 7A-2 1M REAL BOOKS CONTROL (Same-Data: %d Tokens | Seeds %d..%d%s)\n",
+                    n_steps * BATCH_SZ * train_len, seed_lo, seed_hi, tag.c_str());
     else
-        std::printf("  PHASE 6B-1 1M REAL BOOKS HEAD-TO-HEAD (Same-Time: %.1fs CPU | Seeds %d..%d%s)\n",
-                    time_budget, seed_lo, seed_hi, tag);
-    std::printf("  Parameter-matched ~1.08M models | Fair LR=3.5e-3 | Same 5,120 Held-Out Words @ 1x vs 4x\n");
+        std::printf("  PHASE 7A-2 1M REAL BOOKS CONTROL (Same-Time: %.1fs CPU | Seeds %d..%d%s)\n",
+                    time_budget, seed_lo, seed_hi, tag.c_str());
+    std::printf("  Parameter-matched ~1.08M models | Fair LR=3.5e-3 | Same 5,120 Held-Out Words @ 1x(128) vs 4x(512)\n");
     std::printf("==============================================================================================================\n");
     std::printf("Sd | %-18s | %9s | %7s | %5s | %8s | %6s | %7s | %10s | %10s | %9s\n",
                 "Architecture", "Params", "StateKB", "Steps", "Tokens", "Time", "Tok/s", "SameTgt@1x", "SameTgt@4x", "Delta(4-1)");
@@ -143,9 +152,18 @@ int main(int argc, char **argv) {
             P5Model m;
             p5_model_init(&m, cfg, 10000ULL + (uint64_t)seed * 97ULL, 1);
 
+            if (stagger_decay && cfg.arch == P5_KHL_V3) {
+                for (int l = 0; l < cfg.n_layers; ++l) {
+                    for (int h = 0; h < cfg.H; ++h) {
+                        double frac = (cfg.H > 1) ? ((double)h / (double)(cfg.H - 1)) : 0.5;
+                        m.layers[l].b_g3[h] = (f32)(1.5 + 4.5 * frac); /* gamma0 in [0.818, 0.9975] */
+                    }
+                }
+            }
+
             std::mt19937_64 rng(70000ULL + (uint64_t)seed * 1009ULL);
-            std::uniform_int_distribution<size_t> pd(0, train_toks.size() - (size_t)L_TRAIN - 2);
-            std::vector<int> in_t(L_TRAIN), tg_t(L_TRAIN);
+            std::uniform_int_distribution<size_t> pd(0, train_toks.size() - (size_t)train_len - 2);
+            std::vector<int> in_t(train_len), tg_t(train_len);
 
             auto t0 = std::chrono::steady_clock::now();
             int steps = 0;
@@ -157,18 +175,18 @@ int main(int argc, char **argv) {
                 p5_model_zero_grad(&m);
                 for (int b = 0; b < BATCH_SZ; ++b) {
                     size_t st = pd(rng);
-                    for (int i = 0; i < L_TRAIN; ++i) {
+                    for (int i = 0; i < train_len; ++i) {
                         in_t[i] = (int)train_toks[st + (size_t)i];
                         tg_t[i] = (int)train_toks[st + (size_t)i + 1];
                     }
-                    p5_forward_backward(&m, in_t.data(), tg_t.data(), L_TRAIN);
+                    p5_forward_backward(&m, in_t.data(), tg_t.data(), train_len);
                 }
                 for (size_t i = 0; i < m.n_params; ++i) m.grads[i] /= (f32)BATCH_SZ;
                 p5_adamw_step(&m, cosine_lr_prog(prog, 3.5e-3f), 1e-3f, 1.0f);
                 steps++;
             }
             double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            size_t toks = (size_t)steps * (size_t)BATCH_SZ * (size_t)L_TRAIN;
+            size_t toks = (size_t)steps * (size_t)BATCH_SZ * (size_t)train_len;
             double tps  = (double)toks / std::max(1e-6, secs);
             EvalMetrics ev = evaluate_matched(&m, test_toks);
 
@@ -178,7 +196,8 @@ int main(int argc, char **argv) {
 
             const char *nm = (d32_mode == 1 && a == P5_GATED_DELTANET) ? "Gated-DeltaNet-d32"
                            : ((d32_mode == 2 && a == P5_KHL_V3)        ? "KHL-v3 (d=32)"
-                                                                        : p5_arch_name(cfg.arch));
+                           : ((stagger_decay && a == P5_KHL_V3)        ? "KHL-v3 (StagDec)"
+                                                                       : p5_arch_name(cfg.arch)));
             std::printf("%2d | %-18s | %9zu | %6.1fK | %5d | %8zu | %5.1fs | %7.0f | %10.2f | %10.2f | %+9.2f\n",
                         seed, nm, m.n_params, persistent_state_kb(cfg, L_LONG), steps, toks, secs, tps,
                         ev.ppl_1x, ev.ppl_4x, ev.delta_ppl);
@@ -199,7 +218,8 @@ int main(int argc, char **argv) {
             int a = archs[ai];
             const char *nm = (d32_mode == 1 && a == P5_GATED_DELTANET) ? "Gated-DeltaNet-d32"
                            : ((d32_mode == 2 && a == P5_KHL_V3)        ? "KHL-v3 (d=32)"
-                                                                        : p5_arch_name(static_cast<P5Arch>(a)));
+                           : ((stagger_decay && a == P5_KHL_V3)        ? "KHL-v3 (StagDec)"
+                                                                       : p5_arch_name(static_cast<P5Arch>(a))));
             std::printf("  %-18s | Mean Tok/s=%7.0f | Mean@1x=%7.2f | Mean@4x=%7.2f | Mean Delta=%+6.2f\n",
                         nm, mtps, mp1, mp4, mp4 - mp1);
         }
