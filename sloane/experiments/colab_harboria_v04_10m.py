@@ -499,7 +499,24 @@ def run_one(name: str, builder, tr_data, va_data, steps: int, batch_size: int,
                             device=device, is_harboria=is_harboria)
         res[L] = (bpb, ppl)
     state_kb = (model.state_bytes(t_train * 4) if not is_harboria else model.state_bytes()) / 1024.0
-    return n_params, state_kb, res, toks_seen / max(1e-6, time.time() - t0)
+    return model, n_params, state_kb, res, toks_seen / max(1e-6, time.time() - t0)
+
+
+@torch.no_grad()
+def generate_text(model, prompt: str, gen_len: int, device, is_harboria: bool, temperature: float = 0.8) -> str:
+    model.eval()
+    raw = list(prompt.encode("utf-8", errors="ignore"))
+    if not raw:
+        raw = [ord("T"), ord("h"), ord("e"), ord(" ")]
+    toks = torch.tensor([raw], dtype=torch.long, device=device)
+    for _ in range(gen_len):
+        ctx = toks[:, -512:]
+        out = model(ctx)
+        logits = (out[0] if is_harboria else out)[0, -1, :] / max(1e-5, temperature)
+        probs = F.softmax(logits, dim=-1)
+        nxt = torch.multinomial(probs, num_samples=1).unsqueeze(0)
+        toks = torch.cat([toks, nxt], dim=1)
+    return bytes(toks[0].tolist()).decode("utf-8", errors="replace")
 
 
 def main():
@@ -511,7 +528,12 @@ def main():
     ap.add_argument("--lr", type=float, default=1.5e-3)
     ap.add_argument("--train_file", type=str, default="")
     ap.add_argument("--val_file", type=str, default="")
+    ap.add_argument("--save_dir", type=str, default="harboria_10m_ckpts")
+    ap.add_argument("--prompt", type=str, default="The history of science shows that ")
+    ap.add_argument("--gen_len", type=int, default=200)
     args = ap.parse_args()
+
+    os.makedirs(args.save_dir, exist_ok=True)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"=== Harboria Labs: 10M Full-Parameter 3-Seed Benchmark ({device}) ===")
@@ -535,10 +557,11 @@ def main():
     summary = {name: {"params": 0, "state_kb": 0.0, "tps": [], "bpb": {L: [] for L in (args.t_train, args.t_train * 2, args.t_train * 4)}}
                for name, _, _ in configs}
 
+    last_models = {}
     for seed in seeds:
         print(f"\n==================== SEED {seed} ====================")
         for name, builder, is_hb in configs:
-            np_, skb, res, tps = run_one(
+            model, np_, skb, res, tps = run_one(
                 name, builder, tr_data, va_data, args.steps, args.batch, args.t_train, args.lr, seed, device, is_hb
             )
             summary[name]["params"] = np_
@@ -546,6 +569,10 @@ def main():
             summary[name]["tps"].append(tps)
             for L, (bpb, _) in res.items():
                 summary[name]["bpb"][L].append(bpb)
+            if seed == seeds[-1]:
+                last_models[name] = (model, is_hb)
+                slug = name.lower().replace(" ", "_").replace("(", "").replace(")", "").replace(".", "")
+                torch.save(model.state_dict(), os.path.join(args.save_dir, f"{slug}.pt"))
 
     L1, L2, L4 = args.t_train, args.t_train * 2, args.t_train * 4
     print("\n====================================================================================")
@@ -561,6 +588,12 @@ def main():
             return f"{mu:.3f} +- {sd:.3f}"
         tps_mu = sum(s["tps"]) / len(s["tps"])
         print(f"{name:<16} | {s['params']:>10,} | {s['state_kb']:>7.1f}KB | {ms(s['bpb'][L1]):>14} | {ms(s['bpb'][L2]):>14} | {ms(s['bpb'][L4]):>14} | {tps_mu:>9,.0f}")
+
+    print(f"\n=== SIDE-BY-SIDE SAMPLE GENERATION (prompt: {args.prompt!r}) ===")
+    for name, (model, is_hb) in last_models.items():
+        sample = generate_text(model, args.prompt, args.gen_len, device, is_hb)
+        print(f"\n--- {name} ---\n{sample}")
+    print(f"\n[Saved] Final checkpoints written to ./{args.save_dir}/")
 
 
 if __name__ == "__main__":
