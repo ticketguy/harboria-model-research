@@ -270,20 +270,48 @@ class OrganBFabric(nn.Module):
         rw_all = F.softmax(rq_val, dim=-1)
         ww_all = F.softmax(wk_val, dim=-1) * fg.unsqueeze(-1)
 
+        # Exact chunkwise parallel Organ B (chunk=32, zero 256-step Python loop!)
+        # Exact per-slot recurrence: m_t[s] = (1 - a_t[s]) * m_{t-1}[s] + a_t[s] * fv_t
+        chunk = 32
         mem = x.new_zeros(b, self.m_slots, self.d_fab)
         outs = []
-        for ti in range(t):
-            ri = r_idx[:, ti, :]
-            rw = rw_all[:, ti, :, None]
-            r_vals = torch.gather(mem, 1, ri.unsqueeze(-1).expand(-1, -1, self.d_fab))
-            outs.append((rw * r_vals).sum(dim=1))
+        for cs in range(0, t, chunk):
+            ce = min(t, cs + chunk)
+            cl = ce - cs
+            # Dense sparse-scatter write weights a: [B, C, M] & read weights rw: [B, C, M]
+            a = x.new_zeros(b, cl, self.m_slots)
+            a.scatter_add_(2, w_idx[:, cs:ce, :], ww_all[:, cs:ce, :])
+            a = a.clamp(0.0, 1.0 - 1e-6)
 
-            wi = w_idx[:, ti, :]
-            ww = ww_all[:, ti, :, None]
-            w_old = torch.gather(mem, 1, wi.unsqueeze(-1).expand(-1, -1, self.d_fab))
-            w_new = (1.0 - ww) * w_old + ww * fv[:, ti, None, :]
-            mem = mem.scatter(1, wi.unsqueeze(-1).expand(-1, -1, self.d_fab), w_new)
-        return x + self.wfo(torch.stack(outs, dim=1)), fg.mean()
+            rw = x.new_zeros(b, cl, self.m_slots)
+            rw.scatter_add_(2, r_idx[:, cs:ce, :], rw_all[:, cs:ce, :])
+
+            # Per-slot cumulative log-retention (always <= 0 -> never overflows)
+            # Read-before-write: read at step i uses state right after step i-1 (g_prev)
+            g = torch.cumsum(torch.log(1.0 - a), dim=1)          # [B, C, M]
+            g_prev = torch.cat([torch.zeros_like(g[:, :1, :]), g[:, :-1, :]], dim=1)
+            eg_prev = torch.exp(g_prev)                           # [B, C, M]
+            mask = torch.tril(torch.ones(cl, cl, device=x.device, dtype=torch.bool), diagonal=-1)
+            # g_diff[b, i, j, m] = g_prev[b, i, m] - g[b, j, m] for i > j
+            g_diff = g_prev.unsqueeze(2) - g.unsqueeze(1)         # [B, C, C, M]
+            dec = torch.exp(g_diff.masked_fill(~mask[None, :, :, None], -1e9)) * mask[None, :, :, None]
+
+            # Effective read->write coupling W[b, i, j] = sum_m rw[b, i, m] * dec[b, i, j, m] * a[b, j, m]
+            # (Avoids materializing [B, C, M, D] completely!)
+            rw_dec = (rw.unsqueeze(2) * dec)                      # [B, C, C, M]
+            w_eff = (rw_dec * a.unsqueeze(1)).sum(dim=-1)         # [B, C, C]
+            # Contribution from incoming chunk state mem:
+            rw_eg = rw * eg_prev                                  # [B, C, M]
+            y_init = torch.matmul(rw_eg, mem)                     # [B, C, D]
+            y_intra = torch.matmul(w_eff, fv[:, cs:ce, :])        # [B, C, D]
+            outs.append(y_init + y_intra)
+
+            # Update mem at end of chunk: [B, M, D]
+            g_last = g[:, -1:, :]                                 # [B, 1, M]
+            dec_end = torch.exp((g_last - g).clamp(max=0.0)) * a  # [B, C, M]
+            mem = torch.exp(g_last.squeeze(1)).unsqueeze(-1) * mem + torch.matmul(dec_end.transpose(1, 2), fv[:, cs:ce, :])
+
+        return x + self.wfo(torch.cat(outs, dim=1)), fg.mean()
 
 
 class GivensCRFFFN(nn.Module):
