@@ -24,7 +24,7 @@ Code: [`experiments/math_probe/src/r7_equal_bytes.c`](experiments/math_probe/src
 
 - **Equal bytes (sparse vs dense, 512 B/item):** as clean codebooks both are perfect up to M=128. As a *superposed bundle* the sparse union holds accuracy while the dense majority collapses (at M=128: sparse 1.00 vs dense 0.43) — but at M=128 the sparse bundle is 87% full, so it is carrying almost no information; the cue is doing the work. **The reviewer is right that "no blur" is too strong.**
 - **v3a (sign/Hamming read): 5.716 ± 0.051 bits/token vs v2 5.711 ± 0.056** — the same within noise. Changing the read maths alone did not improve the loss.
-- **v3b (hard-max read): 5.7625 bits/token (seed 1)** vs v2 seed-1 5.7693 — also the same within noise. Seeds 2–3 were still running when this report was written.
+- **v3b (hard-max read): 5.714 ± 0.043 bits/token** — also the same within noise (seeds: 5.7625, 5.6801, 5.6990).
 - **The honest lesson:** at 1M parameters and 204,800 tokens, the *read operator* is not the bottleneck. Whether the read is a dot-product softmax, a sign-bit Hamming score, or a hard max barely moves the loss — most of the learning is in the embeddings, the write controller, the working register h, and the FFN. So "a different read maths" is not where the next gain is; if we want v3 to matter, it has to change the **write** rule or the **representation**, not just the read.
 
 ---
@@ -76,20 +76,20 @@ All 3 modes pass the finite-difference gradient check on a small config (mean ab
 
 **Same within noise.** Training curves are also nearly identical (e.g., seed 1 at step 50: 6.146 vs 6.146; step 100: 5.997 vs 5.997). Changing the read from a dense dot product to sign-bit Hamming similarity changes nothing measurable at this scale.
 
-### 2.2 v3b — hard max (tropical) read (seed 1 so far)
+### 2.2 v3b — hard max (tropical) read (3 seeds)
 
 | Seed | Test bits/token |
 |---:|---:|
 | 1 | 5.7625 |
-| 2–3 | still running |
-| v2 seed 1 (for comparison) | 5.7693 |
-| v3a seed 1 (for comparison) | 5.7686 |
+| 2 | 5.6801 |
+| 3 | 5.6990 |
+| **mean ± sd** | **5.714 ± 0.043** |
 
-Seed 1 of the hard-max read lands in the same place as v2 and v3a (5.7625 vs 5.7693 vs 5.7686). The training curve is also the same shape (step 50: 6.137; step 100: 5.988; step 150: 5.875; step 200: 5.763).
+Three seeds of the hard-max read land in the same place as v2 and v3a (5.714 vs 5.711 vs 5.716). Training curves are the same shape (seed 1: step 50 6.137, step 100 5.988, step 150 5.875, step 200 5.763).
 
 ### 2.3 What the ablation says
 
-At 1M params and 204,800 tokens, the loss is **not** limited by the read operator. Swapping in a Boolean/Hamming read (3 seeds: 5.716 ± 0.051) or a hard-max read (seed 1: 5.7625) gives the same ~5.71–5.77 bits/token as the dot-product softmax baseline (5.711). Two readings:
+At 1M params and 204,800 tokens, the loss is **not** limited by the read operator. Swapping in a Boolean/Hamming read (5.716 ± 0.051) or a hard-max read (5.714 ± 0.043) gives the same ~5.71 bits/token as the dot-product softmax baseline (5.711 ± 0.056). Two readings:
 - If the read is mostly a small correction on top of x and h, then its precise formula is not what decides quality — the representation and the write rule are.
 - The next v3 step should change the **write** (windowed RLS / erase) or the **representation** (sparse codes, bit-level state), or test at a larger scale where the register file has to work harder.
 
@@ -103,14 +103,14 @@ At 1M params and 204,800 tokens, the loss is **not** limited by the read operato
 | Windowed RLS: remembers only last 16–64 items → long recall dies | **Open**; needs a long-range / non-stationary recall test. |
 | Windowed RLS cost is more than O(d·r) | **Confirmed**: implementation is O(r²d + r³); incremental Cholesky would be O(r²) per step. |
 | Rotation binding: rotation must come from content | **Open**; role-specific fixed permutations or a learned choice among K shifts. |
-| Max-plus read: confidently wrong; hard to train | v3b runs with STE; needs a confidence/calibration check. |
+| Max-plus read: confidently wrong; hard to train | v3b trained 3 seeds with STE: 5.714 ± 0.043, same as v2 — trains fine, no gain; calibration not yet measured. |
 | $\binom{4096}{64} \approx 10^{142}$ not $10^{122}$ | **Corrected**: log₁₀ = 141.87. Code space ≠ storage. |
-| Toy probes, not proof inside an LM | v3a tested inside the 1M LM: no gain (5.716 vs 5.711). |
+| Toy probes, not proof inside an LM | v3a and v3b tested inside the 1M LM: no gain (5.716 and 5.714 vs 5.711). |
 | Keep RF-LM separate from KHL | Done — separate track, different design. |
 
 ## 4. Next
 
-1. Finish v3b (hard-max) and the no-read control at 1M (mode 3).
+1. Run the no-read control at 1M (mode 3), already built as `results/rf2_1m_noread`.
 2. If read changes do nothing, switch the v3 target to the **write**: an explicit erase gate / set-difference erase, or a windowed-RLS write.
 3. Test sparse-set *representation* inside the LM (learned encoder → top-k binarise → popcount read) — the harder but more "different maths" path.
 4. Long-context test (1k–16k) to see the constant-state advantage vs a Transformer's KV cache.

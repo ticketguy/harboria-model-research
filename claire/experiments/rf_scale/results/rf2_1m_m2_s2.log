@@ -1,0 +1,9 @@
+train tokens 7927982, test tokens 1028106
+params: 1071936  (E 327680, out 327680, layer 207264 x 2)
+step     1  train 10.9985 bpt  test 10.9165 bpt
+step    50  train 6.2252 bpt  test 6.1725 bpt
+step   100  train 5.4128 bpt  test 5.9816 bpt
+step   150  train 5.8556 bpt  test 5.8155 bpt
+step   200  train 5.5379 bpt  test 5.6801 bpt
+FINAL: test 5.6801 bits/token  (656 tok/s eval)  params 1071936
+saved results/rf2_1071936_s2.bin

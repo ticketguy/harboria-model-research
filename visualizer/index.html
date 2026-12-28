@@ -177,11 +177,11 @@ const DATA = {
       },
       {
         title: "Read operator inside the 1M model (200 steps)",
-        lo: 5.0, hi: 7.0, note: "v3a = sign/Hamming (Boolean) read; v3b = hard-max (tropical) read; both with straight-through gradients. v3a = 5.716 ± 0.051 and v3b (seed 1) = 5.763 vs v2 5.711 ± 0.056 — all the same within noise: changing the read maths alone did not improve the loss (seeds 2–3 of v3b still running).",
+        lo: 5.0, hi: 7.0, note: "v3a = sign/Hamming (Boolean) read; v3b = hard-max (tropical) read; both with straight-through gradients. v3a = 5.716 ± 0.051 and v3b = 5.714 ± 0.043 vs v2 5.711 ± 0.056 — all the same within noise: changing the read maths alone did not improve the loss.",
         items: [
           {name: "v2 · dot-softmax", seeds: [5.7693, 5.6582, 5.7060], color: "#5eead4"},
           {name: "v3a · sign/Hamming", seeds: [5.7686, 5.6667, 5.7131], color: "#f472b6"},
-          {name: "v3b · hard-max (1 seed)", seeds: [5.7625], color: "#a78bfa"}
+          {name: "v3b · hard-max", seeds: [5.7625, 5.6801, 5.6990], color: "#a78bfa"}
         ]
       }
     ],
