@@ -591,140 +591,139 @@ static void gen_task_a(float *x, float *y, int D) {
 }
 
 static void run_task_a(void) {
-    printf("=== Task A: Higher-Order Nonlinear & Spectral Interference (D=%d, 300 steps, batch=16) ===\n", D_BENCH);
-    DenseFFN m0;    m0_init(&m0, D_BENCH, E_BENCH);
-    WaveFFN m1;     m1_init(&m1, D_BENCH, WAVE_STAGES);
-    CliffordFFN m2; m2_init(&m2, D_BENCH, CLIF_STAGES);
-    HWCRFFFN m3;    m3_init(&m3, D_BENCH, E_BENCH, K_RES_1M);
+    const uint64_t seeds[3] = { 0x9E3779B97F4A7C15ULL, 0xA5A5A5A55A5A5A5AULL, 0xDEADBEEFCAFEBABEULL };
+    const char *mnames[4] = { "M0 Dense MLP     ", "M1 FWHT-Wave     ", "M2 FWHT-Clifford ", "M3 HW-CRF v2     " };
+    int mparams[4] = {0};
+    double res[3][4] = {{0}};
 
-    const int steps = 300, bs = 16;
-    float x[D_BENCH], y_tgt[D_BENCH], y_pred[D_BENCH], dy[D_BENCH];
+    printf("=== Task A (3 Seeds): Higher-Order Nonlinear & Spectral Interference (D=%d, 300 steps) ===\n", D_BENCH);
+    for (int si = 0; si < 3; si++) {
+        rng_s = seeds[si];
+        DenseFFN m0;    m0_init(&m0, D_BENCH, E_BENCH);
+        WaveFFN m1;     m1_init(&m1, D_BENCH, WAVE_STAGES);
+        CliffordFFN m2; m2_init(&m2, D_BENCH, CLIF_STAGES);
+        HWCRFFFN m3;    m3_init(&m3, D_BENCH, E_BENCH, K_RES_1M);
+        mparams[0] = m0.pb.n; mparams[1] = m1.pb.n; mparams[2] = m2.pb.n; mparams[3] = m3.pb.n;
 
-    for (int st = 1; st <= steps; st++) {
-        pb_zero_g(&m0.pb); pb_zero_g(&m1.pb); pb_zero_g(&m2.pb); pb_zero_g(&m3.pb);
-        for (int b = 0; b < bs; b++) {
-            gen_task_a(x, y_tgt, D_BENCH);
-            /* M0 */
-            m0_fwd_bwd(&m0, x, NULL, y_pred, NULL);
-            for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f * (y_pred[i] - y_tgt[i]) / (float)D_BENCH;
-            m0_fwd_bwd(&m0, x, dy, y_pred, m0.pb.g);
-            /* M1 */
-            m1_fwd_bwd(&m1, x, NULL, y_pred, NULL);
-            for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f * (y_pred[i] - y_tgt[i]) / (float)D_BENCH;
-            m1_fwd_bwd(&m1, x, dy, y_pred, m1.pb.g);
-            /* M2 */
-            m2_fwd_bwd(&m2, x, NULL, y_pred, NULL);
-            for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f * (y_pred[i] - y_tgt[i]) / (float)D_BENCH;
-            m2_fwd_bwd(&m2, x, dy, y_pred, m2.pb.g);
-            /* M3 */
-            m3_fwd_bwd(&m3, x, NULL, y_pred, NULL);
-            for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f * (y_pred[i] - y_tgt[i]) / (float)D_BENCH;
-            m3_fwd_bwd(&m3, x, dy, y_pred, m3.pb.g);
+        const int steps = 300, bs = 16;
+        float x[D_BENCH], y_tgt[D_BENCH], y_pred[D_BENCH], dy[D_BENCH];
+        for (int st = 1; st <= steps; st++) {
+            pb_zero_g(&m0.pb); pb_zero_g(&m1.pb); pb_zero_g(&m2.pb); pb_zero_g(&m3.pb);
+            for (int b = 0; b < bs; b++) {
+                gen_task_a(x, y_tgt, D_BENCH);
+                m0_fwd_bwd(&m0, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f*(y_pred[i]-y_tgt[i])/(float)D_BENCH; m0_fwd_bwd(&m0, x, dy, y_pred, m0.pb.g);
+                m1_fwd_bwd(&m1, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f*(y_pred[i]-y_tgt[i])/(float)D_BENCH; m1_fwd_bwd(&m1, x, dy, y_pred, m1.pb.g);
+                m2_fwd_bwd(&m2, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f*(y_pred[i]-y_tgt[i])/(float)D_BENCH; m2_fwd_bwd(&m2, x, dy, y_pred, m2.pb.g);
+                m3_fwd_bwd(&m3, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f*(y_pred[i]-y_tgt[i])/(float)D_BENCH; m3_fwd_bwd(&m3, x, dy, y_pred, m3.pb.g);
+            }
+            pb_adam(&m0.pb, 3e-3f, 1.0f / bs); pb_adam(&m1.pb, 1e-2f, 1.0f / bs);
+            pb_adam(&m2.pb, 1e-2f, 1.0f / bs); pb_adam(&m3.pb, 5e-3f, 1.0f / bs);
+            m3_refresh_sieve(&m3);
         }
-        pb_adam(&m0.pb, 3e-3f, 1.0f / bs);
-        pb_adam(&m1.pb, 1e-2f, 1.0f / bs);
-        pb_adam(&m2.pb, 1e-2f, 1.0f / bs);
-        pb_adam(&m3.pb, 5e-3f, 1.0f / bs);
-        m3_refresh_sieve(&m3);
+        double mse[4] = {0}; const int n_eval = 200;
+        for (int t = 0; t < n_eval; t++) {
+            gen_task_a(x, y_tgt, D_BENCH);
+            m0_fwd_bwd(&m0, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i]-y_tgt[i]; mse[0]+=d*d; }
+            m1_fwd_bwd(&m1, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i]-y_tgt[i]; mse[1]+=d*d; }
+            m2_fwd_bwd(&m2, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i]-y_tgt[i]; mse[2]+=d*d; }
+            m3_fwd_bwd(&m3, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i]-y_tgt[i]; mse[3]+=d*d; }
+        }
+        double denom = (double)(n_eval * D_BENCH);
+        for (int mi = 0; mi < 4; mi++) res[si][mi] = mse[mi] / denom;
+        printf("  Seed %d: Dense=%.4f | Wave=%.4f | Clifford=%.4f | HW-CRF=%.4f\n",
+               si + 1, res[si][0], res[si][1], res[si][2], res[si][3]);
+        pb_free(&m0.pb); pb_free(&m1.pb); pb_free(&m2.pb); m3_free(&m3);
     }
-
-    double mse[4] = {0};
-    const int n_eval = 200;
-    for (int t = 0; t < n_eval; t++) {
-        gen_task_a(x, y_tgt, D_BENCH);
-        m0_fwd_bwd(&m0, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i]-y_tgt[i]; mse[0]+=d*d; }
-        m1_fwd_bwd(&m1, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i]-y_tgt[i]; mse[1]+=d*d; }
-        m2_fwd_bwd(&m2, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i]-y_tgt[i]; mse[2]+=d*d; }
-        m3_fwd_bwd(&m3, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i]-y_tgt[i]; mse[3]+=d*d; }
+    printf("  --- 3-Seed Mean +- Std ---\n");
+    for (int mi = 0; mi < 4; mi++) {
+        double mu = (res[0][mi] + res[1][mi] + res[2][mi]) / 3.0;
+        double v = ((res[0][mi]-mu)*(res[0][mi]-mu) + (res[1][mi]-mu)*(res[1][mi]-mu) + (res[2][mi]-mu)*(res[2][mi]-mu)) / 3.0;
+        printf("  %s (%6d params): Test MSE = %.4f +- %.4f\n", mnames[mi], mparams[mi], mu, sqrt(v));
     }
-    double denom = (double)(n_eval * D_BENCH);
-    printf("  M0 Dense MLP      (%6d params, 100.0%% active): Test MSE = %.4f\n", m0.pb.n, mse[0] / denom);
-    printf("  M1 FWHT-Wave      (%6d params,   ~1.0%% ops  ): Test MSE = %.4f\n", m1.pb.n, mse[1] / denom);
-    printf("  M2 FWHT-Clifford  (%6d params,   ~0.7%% ops  ): Test MSE = %.4f\n", m2.pb.n, mse[2] / denom);
-    printf("  M3 HW-CRF (Top-%2d)(%6d params,   ~8.0%% active): Test MSE = %.4f\n\n", K_RES_1M, m3.pb.n, mse[3] / denom);
-
-    pb_free(&m0.pb); pb_free(&m1.pb); pb_free(&m2.pb); m3_free(&m3);
+    printf("\n");
 }
 
 /* ============================================================================
- * TASK B: HIGH-CAPACITY STATIC ASSOCIATIVE RECALL (512 RANDOM PAIRS)
+ * TASK B: HIGH-CAPACITY STATIC ASSOCIATIVE RECALL (512 RANDOM PAIRS, 3 SEEDS)
  * ============================================================================ */
 #define N_PAIRS 512
 static void run_task_b(void) {
-    printf("=== Task B: 512-Pair Static Associative Recall in R^%d (400 steps, batch=16) ===\n", D_BENCH);
-    float (*keys)[D_BENCH] = malloc(N_PAIRS * sizeof(*keys));
-    float (*vals)[D_BENCH] = malloc(N_PAIRS * sizeof(*vals));
-    for (int p = 0; p < N_PAIRS; p++) {
-        float nk = 1e-12f, nv = 1e-12f;
-        for (int i = 0; i < D_BENCH; i++) {
-            keys[p][i] = rand_gauss(); nk += keys[p][i] * keys[p][i];
-            vals[p][i] = rand_gauss(); nv += vals[p][i] * vals[p][i];
-        }
-        float ik = 1.0f / sqrtf(nk), iv = 1.0f / sqrtf(nv);
-        for (int i = 0; i < D_BENCH; i++) { keys[p][i] *= ik; vals[p][i] *= iv; }
-    }
+    const uint64_t seeds[3] = { 0x9E3779B97F4A7C15ULL, 0xA5A5A5A55A5A5A5AULL, 0xDEADBEEFCAFEBABEULL };
+    const char *mnames[4] = { "M0 Dense MLP     ", "M1 FWHT-Wave     ", "M2 FWHT-Clifford ", "M3 HW-CRF v2     " };
+    int mparams[4] = {0};
+    double top1[3][4] = {{0}}, mses[3][4] = {{0}};
 
-    DenseFFN m0;    m0_init(&m0, D_BENCH, E_BENCH);
-    WaveFFN m1;     m1_init(&m1, D_BENCH, WAVE_STAGES);
-    CliffordFFN m2; m2_init(&m2, D_BENCH, CLIF_STAGES);
-    HWCRFFFN m3;    m3_init(&m3, D_BENCH, E_BENCH, K_RES_1M);
-
-    const int steps = 400, bs = 16;
-    float x[D_BENCH], y_pred[D_BENCH], dy[D_BENCH];
-    for (int st = 1; st <= steps; st++) {
-        pb_zero_g(&m0.pb); pb_zero_g(&m1.pb); pb_zero_g(&m2.pb); pb_zero_g(&m3.pb);
-        for (int b = 0; b < bs; b++) {
-            int p = (int)(xorshift64() % N_PAIRS);
-            for (int i = 0; i < D_BENCH; i++) x[i] = keys[p][i] + 0.03f * rand_gauss();
-
-            m0_fwd_bwd(&m0, x, NULL, y_pred, NULL);
-            for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f * (y_pred[i] - vals[p][i]);
-            m0_fwd_bwd(&m0, x, dy, y_pred, m0.pb.g);
-
-            m1_fwd_bwd(&m1, x, NULL, y_pred, NULL);
-            for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f * (y_pred[i] - vals[p][i]);
-            m1_fwd_bwd(&m1, x, dy, y_pred, m1.pb.g);
-
-            m2_fwd_bwd(&m2, x, NULL, y_pred, NULL);
-            for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f * (y_pred[i] - vals[p][i]);
-            m2_fwd_bwd(&m2, x, dy, y_pred, m2.pb.g);
-
-            m3_fwd_bwd(&m3, x, NULL, y_pred, NULL);
-            for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f * (y_pred[i] - vals[p][i]);
-            m3_fwd_bwd(&m3, x, dy, y_pred, m3.pb.g);
-        }
-        pb_adam(&m0.pb, 5e-3f, 1.0f / bs);
-        pb_adam(&m1.pb, 1e-2f, 1.0f / bs);
-        pb_adam(&m2.pb, 1e-2f, 1.0f / bs);
-        pb_adam(&m3.pb, 5e-3f, 1.0f / bs);
-        m3_refresh_sieve(&m3);
-    }
-
-    int hit[4] = {0}; double mse[4] = {0};
-    for (int p = 0; p < N_PAIRS; p++) {
-        for (int i = 0; i < D_BENCH; i++) x[i] = keys[p][i] + 0.03f * rand_gauss();
-        for (int mi = 0; mi < 4; mi++) {
-            if (mi == 0) m0_fwd_bwd(&m0, x, NULL, y_pred, NULL);
-            else if (mi == 1) m1_fwd_bwd(&m1, x, NULL, y_pred, NULL);
-            else if (mi == 2) m2_fwd_bwd(&m2, x, NULL, y_pred, NULL);
-            else m3_fwd_bwd(&m3, x, NULL, y_pred, NULL);
-
-            int best = 0; float bs_dot = -1e30f;
-            for (int q = 0; q < N_PAIRS; q++) {
-                float d = 0.0f; for (int i = 0; i < D_BENCH; i++) d += y_pred[i] * vals[q][i];
-                if (d > bs_dot) { bs_dot = d; best = q; }
+    printf("=== Task B (3 Seeds): 512-Pair Static Associative Recall in R^%d (400 steps) ===\n", D_BENCH);
+    for (int si = 0; si < 3; si++) {
+        rng_s = seeds[si];
+        float (*keys)[D_BENCH] = malloc(N_PAIRS * sizeof(*keys));
+        float (*vals)[D_BENCH] = malloc(N_PAIRS * sizeof(*vals));
+        for (int p = 0; p < N_PAIRS; p++) {
+            float nk = 1e-12f, nv = 1e-12f;
+            for (int i = 0; i < D_BENCH; i++) {
+                keys[p][i] = rand_gauss(); nk += keys[p][i] * keys[p][i];
+                vals[p][i] = rand_gauss(); nv += vals[p][i] * vals[p][i];
             }
-            if (best == p) hit[mi]++;
-            for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i] - vals[p][i]; mse[mi] += d * d; }
+            float ik = 1.0f / sqrtf(nk), iv = 1.0f / sqrtf(nv);
+            for (int i = 0; i < D_BENCH; i++) { keys[p][i] *= ik; vals[p][i] *= iv; }
         }
-    }
-    printf("  M0 Dense MLP      (%6d params): Top-1 = %5.1f%% | MSE = %.5f\n", m0.pb.n, 100.0 * hit[0] / N_PAIRS, mse[0] / N_PAIRS);
-    printf("  M1 FWHT-Wave      (%6d params): Top-1 = %5.1f%% | MSE = %.5f\n", m1.pb.n, 100.0 * hit[1] / N_PAIRS, mse[1] / N_PAIRS);
-    printf("  M2 FWHT-Clifford  (%6d params): Top-1 = %5.1f%% | MSE = %.5f\n", m2.pb.n, 100.0 * hit[2] / N_PAIRS, mse[2] / N_PAIRS);
-    printf("  M3 HW-CRF (Top-%2d)(%6d params): Top-1 = %5.1f%% | MSE = %.5f\n\n", K_RES_1M, m3.pb.n, 100.0 * hit[3] / N_PAIRS, mse[3] / N_PAIRS);
 
-    free(keys); free(vals);
-    pb_free(&m0.pb); pb_free(&m1.pb); pb_free(&m2.pb); m3_free(&m3);
+        DenseFFN m0;    m0_init(&m0, D_BENCH, E_BENCH);
+        WaveFFN m1;     m1_init(&m1, D_BENCH, WAVE_STAGES);
+        CliffordFFN m2; m2_init(&m2, D_BENCH, CLIF_STAGES);
+        HWCRFFFN m3;    m3_init(&m3, D_BENCH, E_BENCH, K_RES_1M);
+        mparams[0] = m0.pb.n; mparams[1] = m1.pb.n; mparams[2] = m2.pb.n; mparams[3] = m3.pb.n;
+
+        const int steps = 400, bs = 16;
+        float x[D_BENCH], y_pred[D_BENCH], dy[D_BENCH];
+        for (int st = 1; st <= steps; st++) {
+            pb_zero_g(&m0.pb); pb_zero_g(&m1.pb); pb_zero_g(&m2.pb); pb_zero_g(&m3.pb);
+            for (int b = 0; b < bs; b++) {
+                int p = (int)(xorshift64() % N_PAIRS);
+                for (int i = 0; i < D_BENCH; i++) x[i] = keys[p][i] + 0.03f * rand_gauss();
+                m0_fwd_bwd(&m0, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f*(y_pred[i]-vals[p][i]); m0_fwd_bwd(&m0, x, dy, y_pred, m0.pb.g);
+                m1_fwd_bwd(&m1, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f*(y_pred[i]-vals[p][i]); m1_fwd_bwd(&m1, x, dy, y_pred, m1.pb.g);
+                m2_fwd_bwd(&m2, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f*(y_pred[i]-vals[p][i]); m2_fwd_bwd(&m2, x, dy, y_pred, m2.pb.g);
+                m3_fwd_bwd(&m3, x, NULL, y_pred, NULL); for (int i = 0; i < D_BENCH; i++) dy[i] = 2.0f*(y_pred[i]-vals[p][i]); m3_fwd_bwd(&m3, x, dy, y_pred, m3.pb.g);
+            }
+            pb_adam(&m0.pb, 5e-3f, 1.0f / bs); pb_adam(&m1.pb, 1e-2f, 1.0f / bs);
+            pb_adam(&m2.pb, 1e-2f, 1.0f / bs); pb_adam(&m3.pb, 5e-3f, 1.0f / bs);
+            m3_refresh_sieve(&m3);
+        }
+
+        int hit[4] = {0}; double mse[4] = {0};
+        for (int p = 0; p < N_PAIRS; p++) {
+            for (int i = 0; i < D_BENCH; i++) x[i] = keys[p][i] + 0.03f * rand_gauss();
+            for (int mi = 0; mi < 4; mi++) {
+                if (mi == 0) m0_fwd_bwd(&m0, x, NULL, y_pred, NULL);
+                else if (mi == 1) m1_fwd_bwd(&m1, x, NULL, y_pred, NULL);
+                else if (mi == 2) m2_fwd_bwd(&m2, x, NULL, y_pred, NULL);
+                else m3_fwd_bwd(&m3, x, NULL, y_pred, NULL);
+                int best = 0; float bs_dot = -1e30f;
+                for (int q = 0; q < N_PAIRS; q++) {
+                    float d = 0.0f; for (int i = 0; i < D_BENCH; i++) d += y_pred[i] * vals[q][i];
+                    if (d > bs_dot) { bs_dot = d; best = q; }
+                }
+                if (best == p) hit[mi]++;
+                for (int i = 0; i < D_BENCH; i++) { float d = y_pred[i] - vals[p][i]; mse[mi] += d * d; }
+            }
+        }
+        for (int mi = 0; mi < 4; mi++) { top1[si][mi] = 100.0 * hit[mi] / N_PAIRS; mses[si][mi] = mse[mi] / N_PAIRS; }
+        printf("  Seed %d: Dense=%5.1f%% | Wave=%5.1f%% | Clifford=%5.1f%% | HW-CRF=%5.1f%%\n",
+               si + 1, top1[si][0], top1[si][1], top1[si][2], top1[si][3]);
+        free(keys); free(vals);
+        pb_free(&m0.pb); pb_free(&m1.pb); pb_free(&m2.pb); m3_free(&m3);
+    }
+    printf("  --- 3-Seed Mean +- Std ---\n");
+    for (int mi = 0; mi < 4; mi++) {
+        double mu_t = (top1[0][mi] + top1[1][mi] + top1[2][mi]) / 3.0;
+        double v_t  = ((top1[0][mi]-mu_t)*(top1[0][mi]-mu_t) + (top1[1][mi]-mu_t)*(top1[1][mi]-mu_t) + (top1[2][mi]-mu_t)*(top1[2][mi]-mu_t)) / 3.0;
+        double mu_m = (mses[0][mi] + mses[1][mi] + mses[2][mi]) / 3.0;
+        double v_m  = ((mses[0][mi]-mu_m)*(mses[0][mi]-mu_m) + (mses[1][mi]-mu_m)*(mses[1][mi]-mu_m) + (mses[2][mi]-mu_m)*(mses[2][mi]-mu_m)) / 3.0;
+        printf("  %s (%6d params): Top-1 = %5.1f%% +- %4.1f%% | MSE = %.4f +- %.4f\n",
+               mnames[mi], mparams[mi], mu_t, sqrt(v_t), mu_m, sqrt(v_m));
+    }
+    printf("\n");
 }
 
 /* ============================================================================

@@ -35,10 +35,11 @@
 
 #define T_TRAIN     128
 #define MAX_EVAL_T  1024
-#define TRAIN_STEPS 160
+#define DEFAULT_STEPS 120
 #define LOG_EVERY   40
 #define BATCH_SIZE  4
 #define LAMBDA_MAX  0.010f
+#define N_SEEDS     3
 
 typedef enum { FFN_DENSE = 0, FFN_WAVE = 1, FFN_HWCRF2 = 2 } FFNMode;
 
@@ -1032,103 +1033,133 @@ static float hlm_eval_o1(const HarboriaLM *m, HLMStateO1 *st, const uint16_t *to
     return (float)(total_loss / (double)(T - 1));
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     omp_set_num_threads(4);
-    init_tables();
+
+    int train_steps = DEFAULT_STEPS;
+    for (int i = 1; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--steps") == 0) train_steps = atoi(argv[i + 1]);
+    }
 
     BPECorpus tr = load_bpe_corpus("corpus/train_bpe.bin");
     BPECorpus va = load_bpe_corpus("corpus/val_bpe.bin");
     BPEVocab  vb = load_bpe_vocab("corpus/bpe_vocab.bin");
 
-    printf("=== Harboria v0.3: Real-Corpus Drop-In FFN Comparison (BPE-2048, T_train=%d, Steps=%d) ===\n",
-           T_TRAIN, TRAIN_STEPS);
+    printf("=== Harboria v0.3 (3 Seeds): Real-Corpus Drop-In FFN Comparison (BPE-2048, T_train=%d, Steps=%d) ===\n",
+           T_TRAIN, train_steps);
     printf("Train: %zu toks | Val: %zu toks | OpenMP threads: 4\n\n", tr.len, va.len);
 
-    size_t *batch_pos = (size_t *)malloc((size_t)(TRAIN_STEPS * BATCH_SIZE) * sizeof(size_t));
-    for (int i = 0; i < TRAIN_STEPS * BATCH_SIZE; i++) batch_pos[i] = (size_t)(xorshift64() % (tr.len - T_TRAIN - 1));
-
+    const uint64_t seeds[N_SEEDS] = { 0x123456789ABCDEF0ULL, 0xA5A5A5A55A5A5A5AULL, 0xDEADBEEFCAFEBABEULL };
     const char *names[3] = { "v0.2 Dense FFN", "v0.3 FWHT-Wave", "v0.3 HW-CRF v2" };
     FFNMode modes[3] = { FFN_DENSE, FFN_WAVE, FFN_HWCRF2 };
     int eval_lens[3] = { 128, 512, 1024 };
 
     int params[3] = {0};
-    float res_bpb[3][3] = {{0}}, res_ppl[3][3] = {{0}};
-    double res_us[3][3] = {{0}};
+    double res_bpb[N_SEEDS][3][3] = {{{0}}}, res_ppl[N_SEEDS][3][3] = {{{0}}}, res_us[N_SEEDS][3][3] = {{{0}}};
 
+    size_t *batch_pos = (size_t *)malloc((size_t)(train_steps * BATCH_SIZE) * sizeof(size_t));
     HLMWork *hw_thr[4];
     for (int t = 0; t < 4; t++) hw_thr[t] = (HLMWork *)malloc(sizeof(HLMWork));
     HLMStateO1 *st = (HLMStateO1 *)malloc(sizeof(HLMStateO1));
 
-    for (int mi = 0; mi < 3; mi++) {
-        rng_s = 0x123456789ABCDEF0ULL;
-        HarboriaLM hb; hlm_init(&hb, modes[mi]);
-        params[mi] = hb.pb.n;
-        float *g_thr[4];
-        for (int t = 0; t < 4; t++) g_thr[t] = (float *)calloc((size_t)hb.pb.n, sizeof(float));
-
-        printf("[%s] Params = %d (%.2f MB FP32)\n", names[mi], hb.pb.n, (double)hb.pb.n * 4.0 / (1024.0 * 1024.0));
-        double t0 = now_sec();
-
-        for (int step = 1; step <= TRAIN_STEPS; step++) {
-            hb.lambda_w = LAMBDA_MAX * ((float)step / (float)TRAIN_STEPS);
-            pb_zero_g(&hb.pb);
-            double loss_sum = 0.0;
-
-            #pragma omp parallel for reduction(+:loss_sum) schedule(static)
-            for (int b = 0; b < BATCH_SIZE; b++) {
-                int tid = omp_get_thread_num();
-                memset(g_thr[tid], 0, (size_t)hb.pb.n * sizeof(float));
-                size_t pos = batch_pos[(step - 1) * BATCH_SIZE + b];
-                loss_sum += (double)hlm_fwd_bwd(&hb, g_thr[tid], hw_thr[tid], &tr.toks[pos], T_TRAIN, 1, 1);
-            }
-            for (int t = 0; t < 4; t++)
-                for (int i = 0; i < hb.pb.n; i++) hb.pb.g[i] += g_thr[t][i];
-
-            float warm = (step <= 10) ? ((float)step / 10.0f) : 1.0f;
-            float prog = (float)(step - 1) / (float)TRAIN_STEPS;
-            float lr = 3e-3f * warm * (0.2f + 0.8f * 0.5f * (1.0f + cosf(3.14159265f * prog)));
-            pb_adamw(&hb.pb, lr, 0.01f, 1.0f / (float)BATCH_SIZE);
-            hlm_refresh_ffn_sieve(&hb);
-
-            if (step == 1 || step % LOG_EVERY == 0 || step == TRAIN_STEPS) {
-                float avg_l = (float)(loss_sum / (double)BATCH_SIZE);
-                printf("  step %3d/%d | loss=%.4f | tokPPL=%7.2f | %.1fs\n",
-                       step, TRAIN_STEPS, avg_l, expf(avg_l), now_sec() - t0);
-            }
+    for (int si = 0; si < N_SEEDS; si++) {
+        printf("================================================================================\n");
+        printf("SEED %d/%d (0x%016llx)\n", si + 1, N_SEEDS, (unsigned long long)seeds[si]);
+        printf("================================================================================\n");
+        rng_s = seeds[si];
+        init_tables();
+        for (int i = 0; i < train_steps * BATCH_SIZE; i++) {
+            batch_pos[i] = (size_t)(xorshift64() % (tr.len - T_TRAIN - 1));
         }
 
-        for (int ei = 0; ei < 3; ei++) {
-            int T = eval_lens[ei];
-            double ce = 0.0, us = 0.0; size_t nb = 0; int nw = 3;
-            for (int w = 0; w < nw; w++) {
-                size_t pos = (size_t)w * (size_t)T;
-                if (pos + T >= va.len) pos = 0;
-                double u1 = 0.0;
-                ce += (double)hlm_eval_o1(&hb, st, &va.toks[pos], T, &u1) * (double)(T - 1);
-                us += u1;
-                nb += count_bytes(&vb, &va.toks[pos], T);
+        for (int mi = 0; mi < 3; mi++) {
+            rng_s = seeds[si] ^ 0x517CC1B727220A95ULL;
+            HarboriaLM hb; hlm_init(&hb, modes[mi]);
+            params[mi] = hb.pb.n;
+            float *g_thr[4];
+            for (int t = 0; t < 4; t++) g_thr[t] = (float *)calloc((size_t)hb.pb.n, sizeof(float));
+
+            printf("[%s] Params = %d (%.2f MB FP32)\n", names[mi], hb.pb.n, (double)hb.pb.n * 4.0 / (1024.0 * 1024.0));
+            double t0 = now_sec();
+
+            for (int step = 1; step <= train_steps; step++) {
+                hb.lambda_w = LAMBDA_MAX * ((float)step / (float)train_steps);
+                pb_zero_g(&hb.pb);
+                double loss_sum = 0.0;
+
+                #pragma omp parallel for reduction(+:loss_sum) schedule(static)
+                for (int b = 0; b < BATCH_SIZE; b++) {
+                    int tid = omp_get_thread_num();
+                    memset(g_thr[tid], 0, (size_t)hb.pb.n * sizeof(float));
+                    size_t pos = batch_pos[(step - 1) * BATCH_SIZE + b];
+                    loss_sum += (double)hlm_fwd_bwd(&hb, g_thr[tid], hw_thr[tid], &tr.toks[pos], T_TRAIN, 1, 1);
+                }
+                for (int t = 0; t < 4; t++)
+                    for (int i = 0; i < hb.pb.n; i++) hb.pb.g[i] += g_thr[t][i];
+
+                float warm = (step <= 10) ? ((float)step / 10.0f) : 1.0f;
+                float prog = (float)(step - 1) / (float)train_steps;
+                float lr = 3e-3f * warm * (0.2f + 0.8f * 0.5f * (1.0f + cosf(3.14159265f * prog)));
+                pb_adamw(&hb.pb, lr, 0.01f, 1.0f / (float)BATCH_SIZE);
+                hlm_refresh_ffn_sieve(&hb);
+
+                if (step == 1 || step % LOG_EVERY == 0 || step == train_steps) {
+                    float avg_l = (float)(loss_sum / (double)BATCH_SIZE);
+                    printf("  step %3d/%d | loss=%.4f | tokPPL=%7.2f | %.1fs\n",
+                           step, train_steps, avg_l, expf(avg_l), now_sec() - t0);
+                }
             }
-            res_bpb[mi][ei] = (float)(ce / ((double)nb * log(2.0)));
-            res_ppl[mi][ei] = (float)exp(ce / (double)(nw * (T - 1)));
-            res_us[mi][ei] = us / (double)nw;
+
+            for (int ei = 0; ei < 3; ei++) {
+                int T = eval_lens[ei];
+                double ce = 0.0, us = 0.0; size_t nb = 0; int nw = 3;
+                for (int w = 0; w < nw; w++) {
+                    size_t pos = (size_t)w * (size_t)T;
+                    if (pos + T >= va.len) pos = 0;
+                    double u1 = 0.0;
+                    ce += (double)hlm_eval_o1(&hb, st, &va.toks[pos], T, &u1) * (double)(T - 1);
+                    us += u1;
+                    nb += count_bytes(&vb, &va.toks[pos], T);
+                }
+                res_bpb[si][mi][ei] = ce / ((double)nb * log(2.0));
+                res_ppl[si][mi][ei] = exp(ce / (double)(nw * (T - 1)));
+                res_us[si][mi][ei]  = us / (double)nw;
+            }
+            for (int t = 0; t < 4; t++) free(g_thr[t]);
+            pb_free(&hb.pb);
+        }
+
+        printf("\n[Seed %d Summary] T=128 / T=512 / T=1024 BPB:\n", si + 1);
+        for (int mi = 0; mi < 3; mi++) {
+            printf("  %-15s: %.3f / %.3f / %.3f (delta vs Dense at T=1024: %+.3f)\n",
+                   names[mi], res_bpb[si][mi][0], res_bpb[si][mi][1], res_bpb[si][mi][2],
+                   res_bpb[si][mi][2] - res_bpb[si][0][2]);
         }
         printf("\n");
-        for (int t = 0; t < 4; t++) free(g_thr[t]);
-        pb_free(&hb.pb);
     }
 
-    printf("=== UNSEEN VALIDATION & 8x EXTRAPOLATION SUMMARY (BPE-2048) ===\n");
-    printf("Model           |  Params | Active FFN | T=128 BPB (PPL) | T=512 BPB (PPL) | T=1024 BPB (PPL) | us/tok (T=1024)\n");
-    printf("----------------+---------+------------+-----------------+-----------------+------------------+----------------\n");
+    printf("================================================================================\n");
+    printf("=== 3-SEED MEAN +- STD UNSEEN VALIDATION & 8x EXTRAPOLATION (BPE-2048) ===\n");
+    printf("================================================================================\n");
+    printf("Model           |  Params | Active FFN | T=128 BPB      | T=512 BPB      | T=1024 BPB     | us/tok (T=1024)\n");
+    printf("----------------+---------+------------+----------------+----------------+----------------+----------------\n");
     const char *act_str[3] = { "100.0%", "  ~1.0%", "  ~7.8%" };
     for (int mi = 0; mi < 3; mi++) {
-        printf("%-15s | %7d | %10s | %5.3f (%7.2f) | %5.3f (%7.2f) | %6.3f (%7.2f) | %14.1f\n",
+        double mu[3] = {0}, sd[3] = {0}, mu_us = 0.0;
+        for (int ei = 0; ei < 3; ei++) {
+            for (int si = 0; si < N_SEEDS; si++) mu[ei] += res_bpb[si][mi][ei];
+            mu[ei] /= N_SEEDS;
+            double v = 0.0;
+            for (int si = 0; si < N_SEEDS; si++) { double d = res_bpb[si][mi][ei] - mu[ei]; v += d * d; }
+            sd[ei] = sqrt(v / N_SEEDS);
+        }
+        for (int si = 0; si < N_SEEDS; si++) mu_us += res_us[si][mi][2];
+        mu_us /= N_SEEDS;
+
+        printf("%-15s | %7d | %10s | %5.3f +- %.3f | %5.3f +- %.3f | %5.3f +- %.3f | %14.1f\n",
                names[mi], params[mi], act_str[mi],
-               res_bpb[mi][0], res_ppl[mi][0],
-               res_bpb[mi][1], res_ppl[mi][1],
-               res_bpb[mi][2], res_ppl[mi][2],
-               res_us[mi][2]);
+               mu[0], sd[0], mu[1], sd[1], mu[2], sd[2], mu_us);
     }
 
     for (int t = 0; t < 4; t++) free(hw_thr[t]);
