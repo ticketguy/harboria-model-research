@@ -28,6 +28,8 @@ This directory contains zero-dependency C11 benchmarks, model implementations, a
 | `harboria_train_10m.c` | **10.4M Real Training** | 10.4M Harboria vs. 10.4M RoPE-TF real BPE-2048 training & 8x extrapolation (`T=64..512`) |
 | `harboria_ffn_micro.c` | **FFN Micro-Falsification** | Orthogonal `FWHT-Wave`, `FWHT-Clifford` (Hamilton), `HW-CRF v2` (`SieveD`) vs. Dense MLP |
 | `harboria_v03_ffn_real.c` | **Harboria v0.3 (FFN)** | Real BPE-2048 drop-in FFN test (`Dense` vs `FWHT-Wave` vs `HW-CRF v2`) through `T=1024` |
+| `harboria_clifford_physics_3seed.c` | **Clifford & Physics FFN Lab** | 3-seed test of `HC-CRF`, Multi-Band Clifford (`MB-Clifford`), and exact energy-preserving `Local-Givens` |
+| `harboria_orga_lean_100m.c` | **Leaner Organ A (1M-100M)** | `Wave-KQ` & `16x16` cache-hot state across 1M/10M/100M + 3-seed 4,096-step swap/overwrite check |
 
 ---
 
@@ -99,3 +101,31 @@ To attack the **65.2% parameter / 35.9% compute** dense FFN bottleneck exposed a
 | **Harboria v0.2 Dense FFN** | 1,363,303 | `100.0%` | `3.331 +- 0.026` | `3.128 +- 0.007` | `3.265 +- 0.015` | `2711.2` |
 | **Harboria v0.3 `FWHT-Wave`** | **881,271** (`-35.4%`) | `~1.0%` | `3.359 +- 0.019` | `3.162 +- 0.033` | `3.284 +- 0.020` | **`1767.2`** (**1.53x**) |
 | **Harboria v0.3 `HW-CRF v2`** | 1,364,455 | `~7.8%` | `3.365 +- 0.011` | `3.163 +- 0.023` | **`3.269 +- 0.015`** | `1889.7` (**1.43x**) |
+---
+
+## Clifford & Physics FFN Lab — 3-Seed Results (`harboria_clifford_physics_3seed.c`)
+
+Tested 5 FFN designs across 3 distinct seeds (`Local-Givens` energy conservation error: `0.00e+00`, finite-diff grad errors: `4.12e-04` to `8.41e-04`):
+
+| Model | Params | Task A MSE (Mixing, 3-Seed) | Task B 512-Pair Top-1 (3-Seed) | 100M FFN (`us/tok`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **M0 Dense MLP** | 172,672 | `0.7995 +- 0.0056` | `61.0% +- 2.0%` | `26,718.62` |
+| **M1 `HW-CRF v2`** (`Wave` + `SieveD`) | 173,056 | `0.8047 +- 0.0045` | **`81.0% +- 1.7%`** | `1,503.44` (**17.8x**) |
+| **M2 `HC-CRF`** (`Clifford` + `SieveD`) | 173,056 | `0.8052 +- 0.0054` | **`79.1% +- 1.3%`** | `1,750.53` (**15.3x**) |
+| **M3 `MB-Clifford`** (4 parallel bands) | **2,304** | `0.7532 +- 0.0061` | `13.1% +- 0.3%` *(~3x single-band)* | `590.96` (**45.2x**) |
+| **M4 `Local-Givens`** (energy-preserving) | **1,344** | **`0.6932 +- 0.0046`** | `5.2% +- 0.8%` | **`420.52`** (**63.5x**) |
+
+---
+
+## Leaner & Faster Organ A (`harboria_orga_lean_100m.c`, 1M / 10M / 100M)
+
+Replacing dense `Wk`/`Wq` (and optionally `Wv`/`Wo`) with exact orthogonal `W_D` + dials and splitting state into cache-hot `16x16` blocks:
+
+| 100M Design (`D=768, L=14`) | Organ-A Params | `q4_0` MB | State RAM | Speedup vs `OA-0` | `NaN/Inf` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **OA-0 Baseline (Dense)** | 33,417,720 | `19.69 MB` | `2,688.0 KB` | `1.00x` | `0` |
+| **OA-1 `Wave-KQ`** | 16,945,656 (`-49%`) | `10.01 MB` | `2,688.0 KB` | **5.29x** | `0` |
+| **OA-2 `Wave-KQ + 16x16`** | 18,108,384 (`-46%`) | `10.01 MB` | **`672.0 KB`** (**4x**) | **5.40x** | `0` |
+| **OA-3 `Full-Wave + 16x16`** | **1,636,320** (`-95%`) | **`0.33 MB`** (**60x**) | **`672.0 KB`** (**4x**) | **7.28x** | `0` |
+
+- **3-Seed Functional Check (`Wave-KQ`):** Orthogonality error `1.19e-07`, **`100.0%` recall** across all 3 seeds after 4,096 consecutive swaps & overwrites.
