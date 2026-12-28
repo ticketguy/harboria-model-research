@@ -1,0 +1,8 @@
+train tokens 7927982, test tokens 1028106
+params: 1071936  (E 327680, out 327680, layer 207264 x 2)
+step     1  train 11.0028 bpt  test 10.9142 bpt
+step    50  train 6.3557 bpt  test 6.1450 bpt
+step   100  train 5.6686 bpt  test 5.9960 bpt
+step   150  train 5.6706 bpt  test 5.8688 bpt
+step   200  train 5.1186 bpt  test 5.7693 bpt
+FINAL: test 5.7693 bits/token  (1963 tok/s eval)  params 1071936
