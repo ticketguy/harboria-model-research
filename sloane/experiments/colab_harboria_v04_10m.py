@@ -185,18 +185,62 @@ class HouseholderDeltaOrganA(nn.Module):
         v = v.view(b, t, self.n_heads, self.dh)
         q = q.view(b, t, self.n_heads, self.dh)
 
+        # Transpose to [B, H, T, dh] for fast chunkwise parallel WY math (GPU & CPU!)
+        k = k.transpose(1, 2).contiguous()          # [B, H, T, dh]
+        v = v.transpose(1, 2).contiguous()
+        q = q.transpose(1, 2).contiguous()
+        al = alpha.transpose(1, 2).contiguous()     # [B, H, T]
+        be = beta.transpose(1, 2).contiguous()
+        ga = gamma.transpose(1, 2).contiguous()
+
+        chunk = 32
         s = x.new_zeros(b, self.n_heads, self.dh, self.dh)
         ys = []
-        for ti in range(t):
-            kt, vt, qt = k[:, ti], v[:, ti], q[:, ti]
-            al = alpha[:, ti, :, None, None]
-            be = beta[:, ti, :, None]
-            ga = gamma[:, ti, :, None]
-            proj = torch.einsum("bhij,bhj->bhi", s, kt)
-            m = ga * vt - alpha[:, ti, :, None] * be * proj
-            s = al * s + m.unsqueeze(-1) * kt.unsqueeze(-2)
-            ys.append(torch.einsum("bhij,bhj->bhi", s, qt))
-        return self.wo(torch.stack(ys, dim=1).reshape(b, t, d))
+        for cs in range(0, t, chunk):
+            ce = min(t, cs + chunk)
+            cl = ce - cs
+            kc = k[:, :, cs:ce, :]                  # [B, H, C, dh]
+            vc = v[:, :, cs:ce, :]
+            qc = q[:, :, cs:ce, :]
+            alc = al[:, :, cs:ce].clamp(1e-6, 1.0 - 1e-6)
+            bec = be[:, :, cs:ce]
+            gac = ga[:, :, cs:ce]
+
+            log_a = torch.log(alc)                  # <= 0 always
+            g = torch.cumsum(log_a, dim=-1)         # [B, H, C]
+            g_diff = g.unsqueeze(-1) - g.unsqueeze(-2)  # [B, H, C, C]
+
+            strict_mask = torch.tril(torch.ones(cl, cl, device=x.device, dtype=torch.bool), diagonal=-1)
+            incl_mask = torch.tril(torch.ones(cl, cl, device=x.device, dtype=torch.bool), diagonal=0)
+            dec_strict = torch.exp(g_diff.masked_fill(~strict_mask, -1e9)) * strict_mask
+            dec_incl = torch.exp(g_diff.masked_fill(~incl_mask, -1e9)) * incl_mask
+            eg = torch.exp(g)                       # [B, H, C]
+
+            # (I + L) M = R where L_ij = beta_i * exp(g_i - g_j) * (k_i^T k_j) for i > j
+            kkt = torch.matmul(kc, kc.transpose(-1, -2))           # [B, H, C, C]
+            Lmat = (bec.unsqueeze(-1) * dec_strict) * kkt
+            eye = torch.eye(cl, device=x.device, dtype=x.dtype)
+            sk = torch.matmul(kc, s.transpose(-1, -2))             # [B, H, C, dh] (S0 @ k_i)^T
+            Rmat = gac.unsqueeze(-1) * vc - (bec * eg).unsqueeze(-1) * sk
+
+            M = torch.linalg.solve_triangular(
+                eye + Lmat, Rmat, upper=False, unitriangular=True
+            )                                                      # [B, H, C, dh]
+
+            # Outputs inside chunk: pure parallel matmuls!
+            sq = torch.matmul(qc, s.transpose(-1, -2))             # [B, H, C, dh]
+            qkt = torch.matmul(qc, kc.transpose(-1, -2))           # [B, H, C, C]
+            yc = eg.unsqueeze(-1) * sq + torch.matmul(qkt * dec_incl, M)
+            ys.append(yc)
+
+            # Update state at end of chunk
+            g_last = g[:, :, -1:]                                  # [B, H, 1]
+            e_last = torch.exp(g_last)                             # [B, H, 1]
+            m_scale = torch.exp((g_last - g).clamp(max=0.0))       # [B, H, C]
+            s = e_last.unsqueeze(-1) * s + torch.matmul((M * m_scale.unsqueeze(-1)).transpose(-1, -2), kc)
+
+        y = torch.cat(ys, dim=2).transpose(1, 2).contiguous().reshape(b, t, d)
+        return self.wo(y)
 
 
 class OrganBFabric(nn.Module):
