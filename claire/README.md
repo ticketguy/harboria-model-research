@@ -31,6 +31,7 @@ Supporting: [references.md](references.md), [CROSSWALK.md](CROSSWALK.md) (mappin
 14. [Register-Fabric Language Model (RF-LM)](14_register_fabric_lm.md) — zero-attention architecture: explicit register file (soft overwrite / supersession writes, content-addressed reads) + working register. C11, BPTT+Adam, same English benchmark as the team. Code `experiments/math_probe/src/rf_lm.c` and `rnn_lm.c`, logs in `experiments/math_probe/results/rf_lm_*`, `rnn_lm_run.txt`.
 15. [RF-LM scaling: 1M and 10M parameters, 3 seeds](15_rf_lm_scaling.md) — scaled on the team's Gutenberg books (BPE-2048): 1M = 5.71 ± 0.06 bits/token / 2.62 bits/char at 204,800 tokens (3 seeds); 10M = 6.30 ± 0.03 bits/token at 25,600 tokens (3 seeds, CPU-limited); at equal tokens 10M beats 1M by 0.43 bits/token. Code and logs in `experiments/rf_scale/`.
 16. [RF-LM v3 ablations + equal-byte sparse-set check](16_rf_lm_v3_ablation.md) — reviewer-driven: equal-bytes sparse vs dense bundles (R7); sign/Hamming read and hard-max read inside the 1M model vs dot-softmax — the read operator is not the bottleneck. Shared visualizer: `../visualizer/index.html`.
+- Colab 10M notebook (same protocol as Sloane's 10M run): `experiments/rf_scale/colab_rf_lm_10m.ipynb` + `colab_rf_lm_10m.py`. ~10.0M params (D=384, L=7, K=64, m=96, H=256, F=993 → 10,001,582), WikiText-2 bytes, 1200 steps, batch 16, T=256, 3 seeds (42/123/999), BPB at 1×/2×/4×, constant state 175 KB.
 - Code and raw results: [`experiments/math_probe/`](experiments/math_probe/)
 
 ### 4. Programme package (mirrored from Downloads, unmodified)
