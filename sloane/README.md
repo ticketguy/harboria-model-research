@@ -30,6 +30,7 @@ This directory contains zero-dependency C11 benchmarks, model implementations, a
 | `harboria_v03_ffn_real.c` | **Harboria v0.3 (FFN)** | Real BPE-2048 drop-in FFN test (`Dense` vs `FWHT-Wave` vs `HW-CRF v2`) through `T=1024` |
 | `harboria_clifford_physics_3seed.c` | **Clifford & Physics FFN Lab** | 3-seed test of `HC-CRF`, Multi-Band Clifford (`MB-Clifford`), and exact energy-preserving `Local-Givens` |
 | `harboria_orga_lean_100m.c` | **Leaner Organ A (1M-100M)** | `Wave-KQ` & `16x16` cache-hot state across 1M/10M/100M + 3-seed 4,096-step swap/overwrite check |
+| `harboria_v04_givens_oa2.c` | **Harboria v0.4 (3-Seed)** | Real BPE-2048 3-seed test combining `Givens-CRF` FFN + leaner `OA-2` Organ A (`Wave-KQ` + `16x16` blocks) |
 
 ---
 
@@ -129,3 +130,19 @@ Replacing dense `Wk`/`Wq` (and optionally `Wv`/`Wo`) with exact orthogonal `W_D`
 | **OA-3 `Full-Wave + 16x16`** | **1,636,320** (`-95%`) | **`0.33 MB`** (**60x**) | **`672.0 KB`** (**4x**) | **7.28x** | `0` |
 
 - **3-Seed Functional Check (`Wave-KQ`):** Orthogonality error `1.19e-07`, **`100.0%` recall** across all 3 seeds after 4,096 consecutive swaps & overwrites.
+---
+
+## Harboria v0.4 — 3-Seed Real-Corpus Breakthrough (`harboria_v04_givens_oa2.c`)
+
+Combining our two winning upgrades on real workspace documents (`BPE-2048`, `100` steps x `T_train=128`, 3 seeds, grad check max error `5.36e-04`):
+- **`Givens-CRF` FFN:** Replaces `FWHT-Wave` with 2 staggered layers of energy-preserving `Local-Givens` rotations + self-addressed `SieveD` Top-32 sparse atoms.
+- **`OA-2` Organ A:** Replaces dense `Wk`/`Wq` with exact orthogonal `W_D` + dials (`Wave-KQ`) and splits state into cache-hot `16x16` sub-head blocks (`12` sub-heads instead of `6`).
+
+| Model Variant | Params | State RAM | `T=128` (`1x`) BPB | `T=512` (`4x`) BPB | `T=1024` (`8x`) BPB | Decode `us/tok` (`T=1024`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`v0.2` Dense** (baseline) | 1,363,303 | `108.5 KB` | `3.390 +- 0.020` | `3.199 +- 0.010` | `3.338 +- 0.013` | `5,867.5` (`1.00x`) |
+| **`v0.3` `HW-CRF v2`** (`Wave` + `SieveD`) | 1,364,455 | `108.5 KB` | `3.439 +- 0.004` | `3.239 +- 0.009` | `3.359 +- 0.008` | `3,666.6` (`1.60x`) |
+| **`v0.4a` `Givens-CRF`** (Dense OA) | 1,365,031 | `108.5 KB` | `3.396 +- 0.027` | `3.192 +- 0.035` | `3.317 +- 0.036` | `3,467.6` (`1.69x`) |
+| **`v0.4b` Full `v0.4`** (`OA-2` + `Givens-CRF`) | **1,156,573** (`-15.2%`) | **`72.5 KB`** (`-33.2%`) | **`3.254 +- 0.020`** (`-0.136`) | **`3.054 +- 0.027`** (`-0.145`) | **`3.214 +- 0.010`** (`-0.124`) | **`2,533.7`** (**2.32x**) |
+
+- **3/3 seeds won cleanly:** `v0.4b` beat `v0.2 Dense` on every seed (`3.225` vs `3.322`, `3.216` vs `3.355`, `3.201` vs `3.339` at `T=1024`) while using **15% fewer parameters**, **33% less working memory**, and running **2.32x faster**.
