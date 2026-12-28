@@ -46,6 +46,15 @@
 #endif
 #define MAXV 2048
 
+/* read operator: 0 = dot-product softmax (v2), 1 = sign/Hamming (Boolean) read
+ * with straight-through gradients, 2 = hard max (tropical) with STE. */
+#ifndef READ_MODE
+#define READ_MODE 0
+#endif
+#ifndef RBETA
+#define RBETA 8.0f
+#endif
+
 /* ---------------- parameter layout (flat arrays) ---------------- */
 static float *P, *AM, *AV;
 static _Thread_local float *G;
@@ -95,6 +104,7 @@ typedef struct {
     float sa[LAYERS][T][K], gs[LAYERS][T], vs[LAYERS][T][M], ps[LAYERS][T][K];
     float Mst[LAYERS][T][K][M];
     float qs[LAYERS][T][M], alpha[LAYERS][T][K], rs[LAYERS][T][M], hs[LAYERS][T][H];
+    float scs[LAYERS][T][K], bsoft[LAYERS][T][K];
     float z[LAYERS][T][D + M + H], fact[LAYERS][T][F];
     float out_x[T][D];
     float probs[T][MAXV];
@@ -128,11 +138,29 @@ static double fwd_one(const int *tokens, const int *targets) {
             for (int k = 0; k < K; k++) memcpy(C->Mst[l][t][k], Mstate[l][k], sizeof(float) * M);
             /* read */
             for (int i = 0; i < M; i++) C->qs[l][t][i] = dot_(P + lo + lWq + (size_t)i * D, x, D);
-            float sc[K], al[K];
-            for (int k = 0; k < K; k++) sc[k] = dot_(C->qs[l][t], Mstate[l][k], M) / sqrtf((float)M);
-            softmax_(sc, al, K); for (int k = 0; k < K; k++) C->alpha[l][t][k] = al[k];
+            float sc[K], al[K], sob[K];
+            for (int k = 0; k < K; k++) {
+#if READ_MODE == 1
+                float s = 0;
+                for (int i = 0; i < M; i++) s += (C->qs[l][t][i] >= 0 ? 1.0f : -1.0f) * (Mstate[l][k][i] >= 0 ? 1.0f : -1.0f);
+                sc[k] = RBETA * 0.5f * (1.0f + s / (float)M);
+#else
+                sc[k] = dot_(C->qs[l][t], Mstate[l][k], M) / sqrtf((float)M);
+#endif
+            }
+            softmax_(sc, sob, K);
+            for (int k = 0; k < K; k++) C->bsoft[l][t][k] = sob[k];
+#if READ_MODE == 2
+            { int am = 0; for (int k = 1; k < K; k++) if (sc[k] > sc[am]) am = k;
+              for (int k = 0; k < K; k++) al[k] = (k == am) ? 1.0f : 0.0f; }
+#else
+            for (int k = 0; k < K; k++) al[k] = sob[k];
+#endif
+            for (int k = 0; k < K; k++) C->alpha[l][t][k] = al[k];
             float r[M]; for (int i = 0; i < M; i++) r[i] = 0;
+#if READ_MODE != 3
             for (int k = 0; k < K; k++) for (int i = 0; i < M; i++) r[i] += al[k] * Mstate[l][k][i];
+#endif
             for (int i = 0; i < M; i++) C->rs[l][t][i] = r[i];
             /* working register */
             float hcur[H];
@@ -226,15 +254,37 @@ static void bwd_one(float scale) {
                 }
             }
             memcpy(dhcarry[l], dh_next, sizeof(dh_next));
-            float dalpha[K], ds[K];
+            float dalpha[K], ds[K], dq[M];
             for (int k = 0; k < K; k++) dalpha[k] = dot_(dr, C->Mst[l][t][k], M);
-            float mean_a = 0; for (int k = 0; k < K; k++) mean_a += C->alpha[l][t][k] * dalpha[k];
-            for (int k = 0; k < K; k++) ds[k] = C->alpha[l][t][k] * (dalpha[k] - mean_a);
-            float dq[M];
-            for (int i = 0; i < M; i++) { float s = 0; for (int k = 0; k < K; k++) s += ds[k] * C->Mst[l][t][k][i]; dq[i] = s / sqrtf((float)M); }
+            for (int i = 0; i < M; i++) dq[i] = 0;
             float dMtot[K][M];
-            for (int k = 0; k < K; k++) for (int i = 0; i < M; i++)
-                dMtot[k][i] = dM[l][k][i] + C->alpha[l][t][k] * dr[i] + ds[k] * C->qs[l][t][i] / sqrtf((float)M);
+            for (int k = 0; k < K; k++) for (int i = 0; i < M; i++) dMtot[k][i] = dM[l][k][i];
+#if READ_MODE == 0
+            { float mean_a = 0; for (int k = 0; k < K; k++) mean_a += C->alpha[l][t][k] * dalpha[k];
+              for (int k = 0; k < K; k++) ds[k] = C->alpha[l][t][k] * (dalpha[k] - mean_a);
+              for (int i = 0; i < M; i++) { float s = 0; for (int k = 0; k < K; k++) s += ds[k] * C->Mst[l][t][k][i]; dq[i] = s / sqrtf((float)M); }
+              for (int k = 0; k < K; k++) for (int i = 0; i < M; i++)
+                  dMtot[k][i] += C->alpha[l][t][k] * dr[i] + ds[k] * C->qs[l][t][i] / sqrtf((float)M); }
+#elif READ_MODE == 1
+            { float mean_a = 0; for (int k = 0; k < K; k++) mean_a += C->bsoft[l][t][k] * dalpha[k];
+              for (int k = 0; k < K; k++) ds[k] = C->bsoft[l][t][k] * (dalpha[k] - mean_a) * RBETA;
+              for (int k = 0; k < K; k++) for (int i = 0; i < M; i++) {
+                  float sq = (C->qs[l][t][i] >= 0) ? 1.0f : -1.0f;
+                  float sm = (C->Mst[l][t][k][i] >= 0) ? 1.0f : -1.0f;
+                  dq[i] += ds[k] * sm / (2.0f * (float)M);
+                  dMtot[k][i] += C->alpha[l][t][k] * dr[i] + ds[k] * sq / (2.0f * (float)M);
+              } }
+#elif READ_MODE == 2
+            { float mean_a = 0; for (int k = 0; k < K; k++) mean_a += C->bsoft[l][t][k] * dalpha[k];
+              for (int k = 0; k < K; k++) ds[k] = C->bsoft[l][t][k] * (dalpha[k] - mean_a);
+              for (int k = 0; k < K; k++) for (int i = 0; i < M; i++) {
+                  dq[i] += ds[k] * C->Mst[l][t][k][i] / sqrtf((float)M);
+                  dMtot[k][i] += C->alpha[l][t][k] * dr[i] + ds[k] * C->qs[l][t][i] / sqrtf((float)M);
+              } }
+#elif READ_MODE == 3
+            /* no register read: r = 0, no gradient through the read */
+            (void)dalpha; (void)ds; (void)dq;
+#endif
             float dp[K], dv[M], dg = 0;
             for (int k = 0; k < K; k++) {
                 float s = 0;

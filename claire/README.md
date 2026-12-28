@@ -30,6 +30,7 @@ Supporting: [references.md](references.md), [CROSSWALK.md](CROSSWALK.md) (mappin
 13. [Experiments round 3 report](13_experiments_round3_epistemic_fabric.md) — epistemic, versioned Memory Fabric semantics layer (append-only log, supersession, conflict preservation, provenance, source independence, retraction, as-of queries)
 14. [Register-Fabric Language Model (RF-LM)](14_register_fabric_lm.md) — zero-attention architecture: explicit register file (soft overwrite / supersession writes, content-addressed reads) + working register. C11, BPTT+Adam, same English benchmark as the team. Code `experiments/math_probe/src/rf_lm.c` and `rnn_lm.c`, logs in `experiments/math_probe/results/rf_lm_*`, `rnn_lm_run.txt`.
 15. [RF-LM scaling: 1M and 10M parameters, 3 seeds](15_rf_lm_scaling.md) — scaled on the team's Gutenberg books (BPE-2048): 1M = 5.71 ± 0.06 bits/token / 2.62 bits/char at 204,800 tokens (3 seeds); 10M = 6.30 ± 0.03 bits/token at 25,600 tokens (3 seeds, CPU-limited); at equal tokens 10M beats 1M by 0.43 bits/token. Code and logs in `experiments/rf_scale/`.
+16. [RF-LM v3 ablations + equal-byte sparse-set check](16_rf_lm_v3_ablation.md) — reviewer-driven: equal-bytes sparse vs dense bundles (R7); sign/Hamming read and hard-max read inside the 1M model vs dot-softmax — the read operator is not the bottleneck. Shared visualizer: `../visualizer/index.html`.
 - Code and raw results: [`experiments/math_probe/`](experiments/math_probe/)
 
 ### 4. Programme package (mirrored from Downloads, unmodified)

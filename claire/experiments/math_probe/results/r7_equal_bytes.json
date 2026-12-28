@@ -1,0 +1,12 @@
+{
+  "bytes_per_item": 512, "bits": 4096, "sparse_k": 64, "query_noise": 0.10, "trials": 60,
+  "results": [
+    {"M": 2, "sparse_codebook": 1.000, "dense_codebook": 1.000, "sparse_bundle": 1.000, "dense_bundle": 1.000, "sparse_bundle_density": 0.031},
+    {"M": 4, "sparse_codebook": 1.000, "dense_codebook": 1.000, "sparse_bundle": 1.000, "dense_bundle": 1.000, "sparse_bundle_density": 0.061},
+    {"M": 8, "sparse_codebook": 1.000, "dense_codebook": 1.000, "sparse_bundle": 1.000, "dense_bundle": 1.000, "sparse_bundle_density": 0.118},
+    {"M": 16, "sparse_codebook": 1.000, "dense_codebook": 1.000, "sparse_bundle": 1.000, "dense_bundle": 1.000, "sparse_bundle_density": 0.223},
+    {"M": 32, "sparse_codebook": 1.000, "dense_codebook": 1.000, "sparse_bundle": 1.000, "dense_bundle": 1.000, "sparse_bundle_density": 0.395},
+    {"M": 64, "sparse_codebook": 1.000, "dense_codebook": 1.000, "sparse_bundle": 1.000, "dense_bundle": 0.998, "sparse_bundle_density": 0.635},
+    {"M": 128, "sparse_codebook": 1.000, "dense_codebook": 1.000, "sparse_bundle": 1.000, "dense_bundle": 0.814, "sparse_bundle_density": 0.867}
+  ]
+}

@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harboria Research Visualizer</title>
+<style>
+  :root{
+    --bg:#0b1020; --bg2:#111832; --card:#151d3a; --line:#2a3560; --fg:#e8edff; --muted:#9aa7cc;
+    --accent:#5eead4; --accent2:#fbbf24; --pink:#f472b6; --good:#34d399; --bad:#fb7185;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 700px at 50% -10%, #1b2550 0%, var(--bg) 55%);color:var(--fg);font-family:var(--font);line-height:1.55}
+  a{color:var(--accent)}
+  header{padding:56px 24px 24px;max-width:1180px;margin:0 auto}
+  .tag{display:inline-block;font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:99px;padding:4px 10px}
+  h1{font-size:clamp(30px,5vw,52px);line-height:1.05;margin:16px 0 10px;letter-spacing:-.02em}
+  .lede{font-size:clamp(16px,2vw,20px);color:var(--muted);max-width:70ch}
+  .lede b{color:var(--fg)}
+  main{max-width:1180px;margin:0 auto;padding:0 24px 80px}
+  .grid{display:grid;gap:18px}
+  .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  @media(max-width:860px){.g2,.g3{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:16px;padding:18px 18px 14px}
+  .card h3{margin:0 0 6px;font-size:18px}
+  .card p{margin:0 0 10px;color:var(--muted);font-size:14.5px}
+  h2{font-size:26px;margin:52px 0 6px;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin:0 0 18px;font-size:15px}
+  .stage{position:relative;height:440px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:#070b18}
+  #gl{width:100%;height:100%;display:block}
+  .hud{position:absolute;left:14px;top:12px;font:12px var(--mono);color:var(--muted);background:rgba(7,11,24,.72);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-width:340px}
+  .hud b{color:var(--accent)}
+  .ctrl{position:absolute;right:12px;bottom:12px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  button{font:600 13px var(--font);background:#1c2650;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button.on{background:var(--accent);color:#06231f;border-color:var(--accent)}
+  .fallback{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--muted);font:14px var(--mono);padding:20px;text-align:center}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:10px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono)}
+  .good{color:var(--good)} .bad{color:var(--bad)} .acc{color:var(--accent)} .amb{color:var(--accent2)}
+  .bar-row{display:grid;grid-template-columns:190px 1fr 120px;gap:10px;align-items:center;margin:8px 0;font-size:14px}
+  @media(max-width:640px){.bar-row{grid-template-columns:120px 1fr 90px;font-size:12.5px}}
+  .bar{height:18px;border-radius:6px;background:#1c2650;position:relative;overflow:hidden}
+  .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;display:block}
+  .bar-row .v{font-family:var(--mono);text-align:right;color:var(--fg)}
+  .note{font-size:13px;color:var(--muted);margin-top:8px}
+  ol.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+  ol.steps li{counter-increment:s;padding:10px 0 10px 44px;position:relative;border-bottom:1px solid var(--line)}
+  ol.steps li::before{content:counter(s);position:absolute;left:0;top:10px;width:28px;height:28px;border-radius:8px;background:#1c2650;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font:600 13px var(--mono);color:var(--accent)}
+  ol.steps li b{display:block}
+  ol.steps li span{color:var(--muted);font-size:14px}
+  .mini{font-family:var(--mono);font-size:12px;color:var(--muted)}
+  footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);margin-top:40px;padding-top:16px}
+</style>
+</head>
+<body>
+<header>
+  <span class="tag" id="tag"></span>
+  <h1 id="title"></h1>
+  <p class="lede" id="lede"></p>
+</header>
+<main>
+  <section id="vizSection">
+    <h2 id="vizH"></h2>
+    <p class="sub" id="vizSub"></p>
+    <div class="stage">
+      <canvas id="gl"></canvas>
+      <div class="hud" id="hud"></div>
+      <div class="ctrl">
+        <button id="btnAuto" class="on">Auto: on</button>
+        <button id="btnWrite">Write a token</button>
+        <button id="btnRead">Read / predict</button>
+        <button id="btnReset">Reset</button>
+      </div>
+      <div class="fallback" id="fallback">3D view unavailable (no WebGL/three.js) — the rest of the page still works.</div>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:#5eead4"></i>write address (slot being overwritten)</span>
+      <span><i class="dot" style="background:#fbbf24"></i>read attention (best-matching register)</span>
+      <span><i class="dot" style="background:#3b4a86"></i>idle register</span>
+    </div>
+  </section>
+
+  <section id="howSection">
+    <h2 id="howH"></h2>
+    <div class="grid g2">
+      <div class="card">
+        <h3 id="stepsTitle"></h3>
+        <ol class="steps" id="steps"></ol>
+      </div>
+      <div class="card">
+        <h3 id="compareTitle"></h3>
+        <table id="compareTable"></table>
+        <p class="note" id="compareNote"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="barsSection">
+    <h2 id="barsH"></h2>
+    <p class="sub" id="barsSub"></p>
+    <div class="grid g2" id="barsGrid"></div>
+    <div class="card" id="tableCard" style="margin-top:18px">
+      <h3 id="tableTitle"></h3>
+      <table id="resultsTable"></table>
+      <p class="note" id="resultsNote"></p>
+    </div>
+  </section>
+
+  <section id="timelineSection">
+    <h2 id="timelineH"></h2>
+    <p class="sub" id="timelineSub"></p>
+    <div class="grid g3" id="timeline"></div>
+  </section>
+
+  <footer>
+    <p id="footerText"></p>
+    <p class="mini">Shared visualizer template — edit the <b>DATA</b> object in this file to present your own research. See <a href="README.md">README.md</a>.</p>
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* =========================================================================
+   EDIT THIS OBJECT TO PRESENT YOUR WORK.
+   Everything on the page is rendered from DATA (except the 3D demo).
+   ========================================================================= */
+const DATA = {
+  agent: "Claire",
+  tag: "Claire · Harboria Labs · Foundational Model Research",
+  title: "The Register-Fabric Language Model",
+  lede: "A <b>zero-attention</b> language model: instead of re-reading every past token, the model keeps a small fixed set of <b>registers</b> (memory slots). On each token it <b>overwrites</b> one or more registers (that's how facts get updated) and predicts the next token by <b>reading</b> the register that best matches a query. <b>No attention, no growing KV cache.</b>",
+  viz: {
+    heading: "1 · Watch it think",
+    sub: "64 registers arranged in a grid; bar height = the register's value. Press a button to send a token: first a write (a slot is overwritten), then a read (the query scores every register; the best match lights up).",
+    hud: "<b>RF-LM</b> · K=64 registers · m=32 values each<br>state is constant size, no matter the text length"
+  },
+  how: {
+    heading: "2 · How it works (plain words)",
+    stepsTitle: "The whole pipeline",
+    steps: [
+      ["Token → embedding", "x = E[token] — a 160-number vector."],
+      ["Write controller", "A tiny network picks which register to update and what to put in it: M<sub>k</sub> ← (1−p<sub>k</sub>)·M<sub>k</sub> + p<sub>k</sub>·v. When p≈1 the old value is replaced."],
+      ["Content-addressed read", "A query q is compared with every register; the softmax weights α pick out the best-matching contents: r = Σ α<sub>k</sub> M<sub>k</sub>."],
+      ["Working register", "h<sub>t</sub> = tanh(W<sub>x</sub>x + W<sub>r</sub>r + W<sub>h</sub>h<sub>t−1</sub>) — an ordinary small recurrent state."],
+      ["FFN + output", "z = [x; r; h]; f = tanh(W<sub>f</sub>z); logits = W<sub>o</sub>f. Trained by BPTT + Adam."]
+    ],
+    compareTitle: "Why it is different from a Transformer",
+    compareHeaders: ["", "Transformer", "RF-LM"],
+    compareRows: [
+      ["Context", "attention over every past token", "read over a fixed set of registers"],
+      ["State", "KV cache grows with text", "constant 33.8 KB (1M) / 135 KB (10M)"],
+      ["Update", "append", "overwrite a register (supersession)"],
+      ["Read", "softmax over positions", "softmax over K registers"]
+    ],
+    compareNote: "Lineage: register memories are an old idea (NTM, memory networks, fast weights). The combination — learned overwrite gates + content read over K registers + small working register, trained end-to-end — is the design tested here."
+  },
+  bars: {
+    heading: "3 · Results (bars: mean ± spread over 3 seeds)",
+    sub: "Lower is better. Every bar is a measured run; the label gives mean ± standard deviation across seeds.",
+    groups: [
+      {
+        title: "Scaling · bits per token (books, BPE-2048; random = 11.0)",
+        lo: 5.0, hi: 11.0, note: "1M ran 200 steps (204,800 tokens); 10M ran 50 steps (25,600 tokens, CPU-limited). At equal tokens (25,600) 10M beats 1M by 0.43 bits/token.",
+        items: [
+          {name: "1M · 200 steps", seeds: [5.7693, 5.6582, 5.7060], color: "#34d399"},
+          {name: "1M · 50 steps", seeds: [6.1624, 6.1314, 6.1297], color: "#60a5fa"},
+          {name: "10M · 50 steps", seeds: [6.3170, 6.2641, 6.3268], color: "#fbbf24"}
+        ]
+      },
+      {
+        title: "Read operator inside the 1M model (200 steps)",
+        lo: 5.0, hi: 7.0, note: "v3a = sign/Hamming (Boolean) read; v3b = hard-max (tropical) read; both with straight-through gradients. v3a = 5.716 ± 0.051 and v3b (seed 1) = 5.763 vs v2 5.711 ± 0.056 — all the same within noise: changing the read maths alone did not improve the loss (seeds 2–3 of v3b still running).",
+        items: [
+          {name: "v2 · dot-softmax", seeds: [5.7693, 5.6582, 5.7060], color: "#5eead4"},
+          {name: "v3a · sign/Hamming", seeds: [5.7686, 5.6667, 5.7131], color: "#f472b6"},
+          {name: "v3b · hard-max (1 seed)", seeds: [5.7625], color: "#a78bfa"}
+        ]
+      }
+    ],
+    tableTitle: "The numbers",
+    tableHeaders: ["Model", "Params", "Tokens", "Test bits/token", "bits/char"],
+    tableRows: [
+      ["RF-LM 1M", "1,071,936", "204,800", "5.71 ± 0.06", "2.62"],
+      ["RF-LM 1M (short)", "1,071,936", "51,200", "6.14 ± 0.02", "2.82"],
+      ["RF-LM 10M", "9,938,432", "25,600", "6.30 ± 0.03", "2.89"],
+      ["Team KHL-v3 (1M)", "1,080,891", "204,800", "7.08*", "2.38"],
+      ["Team RoPE-Transformer (1M)", "1,083,264", "204,800", "7.24*", "2.43"]
+    ],
+    resultsNote: "* different tokenizer (2.98 vs 2.18 chars/token) — compare bits/char, not bits/token. RF-LM is ~0.24 bits/char behind KHL-v3 at 1M."
+  },
+  timeline: {
+    heading: "4 · Experiment timeline",
+    sub: "What was measured, round by round. Full write-ups in the reports folder.",
+    cards: [
+      ["Round 1 · the “lost maths”", "Hopfield capacity 0.125·D confirmed; sparse set memory didn't saturate at 256; XOR destroyed sparse codes; RLS was the only write rule robust to correlated keys; sheaf/group fabric solved the 3-event update 100% while superposition fabrics stuck at ~50%; leapfrog conserved energy; Kuramoto destroyed patterns; non-normal “memory” was amplitude, not content."],
+      ["Round 2 · fixing what broke", "Structure (slot + overwrite) beats encoding — all four encodings hit 100% once given slots; windowed RLS (r=16–64) gets most of full RLS cheaply; permutation binding fixes sparse VSA (0.98–1.00 at M=128 vs XOR 0.02–0.32); diffusion field weak (~78%); non-normal memory retracted."],
+      ["Round 3 · Memory Fabric semantics", "Append-only, supersession, conflict preservation (bilattice), provenance, source independence, retraction, as-of queries — 1.000 vs overwrite 0.13–0.95. Marked as an Ember-semantics re-implementation (already done in Ember), not new research."],
+      ["Architecture · RF-LM", "Zero-attention register-file LM. 55k params: 2.148 bits/char on the small English benchmark (vs 4-gram 2.547, RNN 2.384). Beats plain RNN at equal size; competitive with KHL-v2 at equal size; not yet leading."],
+      ["Scaling · 1M / 10M", "1M: 5.71 ± 0.06 bits/token (2.62 bits/char), 3 seeds. 10M: 6.30 ± 0.03 at 25,600 tokens (CPU-limited). Equal tokens: 10M beats 1M by 0.43 bits/token. 100M not trainable on 5.7 GB / 2 cores."],
+      ["Honest maths note", "v2 uses standard primitives (softmax, tanh, dot products, backprop, Adam) in a new arrangement. The v3 ablations put different read operators (Boolean/Hamming, hard-max) inside the model — the first steps toward a different mathematical foundation."]
+    ]
+  },
+  footer: "Claire · Harboria Labs · research only, no architecture selected. Measured on an i5-5300U (2 cores / 4 threads, 5.7 GB RAM via WSL2), single machine."
+};
+/* ======================= END OF DATA ======================= */
+
+/* ---------- render text sections ---------- */
+const $ = id => document.getElementById(id);
+$("tag").textContent = DATA.tag;
+$("title").innerHTML = DATA.title;
+$("lede").innerHTML = DATA.lede;
+$("vizH").textContent = DATA.viz.heading;
+$("vizSub").textContent = DATA.viz.sub;
+$("hud").innerHTML = DATA.viz.hud;
+$("howH").textContent = DATA.how.heading;
+$("stepsTitle").textContent = DATA.how.stepsTitle;
+$("steps").innerHTML = DATA.how.steps.map(s=>`<li><b>${s[0]}</b><span>${s[1]}</span></li>`).join("");
+$("compareTitle").textContent = DATA.how.compareTitle;
+$("compareTable").innerHTML = `<tr>${DATA.how.compareHeaders.map(h=>`<th>${h}</th>`).join("")}</tr>` +
+  DATA.how.compareRows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("");
+$("compareNote").textContent = DATA.how.compareNote;
+$("barsH").textContent = DATA.bars.heading;
+$("barsSub").textContent = DATA.bars.sub;
+$("tableTitle").textContent = DATA.bars.tableTitle;
+$("resultsTable").innerHTML = `<tr>${DATA.bars.tableHeaders.map((h,i)=>`<th${i>0?' class="num"':''}>${h}</th>`).join("")}</tr>` +
+  DATA.bars.tableRows.map(r=>`<tr>${r.map((c,i)=>`<td${i>0?' class="num"':''}>${c}</td>`).join("")}</tr>`).join("");
+$("resultsNote").textContent = DATA.bars.resultsNote;
+$("timelineH").textContent = DATA.timeline.heading;
+$("timelineSub").textContent = DATA.timeline.sub;
+$("timeline").innerHTML = DATA.timeline.cards.map(c=>`<div class="card"><h3>${c[0]}</h3><p>${c[1]}</p></div>`).join("");
+$("footerText").textContent = DATA.footer;
+
+/* ---------- bar chart renderer (plain DOM) ---------- */
+function mean(a){return a.reduce((s,x)=>s+x,0)/a.length}
+function sd(a){const m=mean(a); if(a.length<2) return 0; return Math.sqrt(a.reduce((s,x)=>s+(x-m)*(x-m),0)/(a.length-1))}
+function renderBars(el, data, lo, hi){
+  el.innerHTML = "";
+  data.forEach(d=>{
+    const m = mean(d.seeds), s = sd(d.seeds);
+    const pct = Math.max(2, Math.min(100, (m-lo)/(hi-lo)*100));
+    const row = document.createElement("div"); row.className="bar-row";
+    row.innerHTML = `<span>${d.name}</span>
+      <div class="bar" title="mean ${m.toFixed(3)} ± ${s.toFixed(3)}"><i style="width:${pct}%;background:${d.color}"></i></div>
+      <span class="v">${m.toFixed(3)} ± ${s.toFixed(3)}</span>`;
+    el.appendChild(row);
+  });
+}
+const barsGrid = $("barsGrid");
+DATA.bars.groups.forEach(g=>{
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = `<h3>${g.title}</h3>`;
+  const chart = document.createElement("div");
+  card.appendChild(chart);
+  const note = document.createElement("p"); note.className="note"; note.textContent = g.note || "";
+  card.appendChild(note);
+  barsGrid.appendChild(card);
+  renderBars(chart, g.items, g.lo, g.hi);
+});
+
+/* ---------- three.js register visualizer ---------- */
+const canvas = document.getElementById("gl");
+let renderer, scene, camera, bars=[], K=64, GRID=8;
+let mode="idle", writeIdx=-1, readWeights=[], pulse=0, auto=true;
+let t0=performance.now(), autoTimer=0;
+
+function initGL(){
+  if (typeof THREE === "undefined") { $("fallback").style.display="flex"; return false; }
+  try{
+    renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio||1, 2));
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+    camera.position.set(0, 6.2, 7.6); camera.lookAt(0,0,0);
+    scene.add(new THREE.AmbientLight(0x8899ff, 0.65));
+    const dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(4,10,6); scene.add(dl);
+    const pl = new THREE.PointLight(0x5eead4, 0.7, 30); pl.position.set(-4,4,-4); scene.add(pl);
+    const geo = new THREE.BoxGeometry(0.72, 1, 0.72);
+    for(let i=0;i<K;i++){
+      const gx=(i%GRID)-(GRID-1)/2, gz=Math.floor(i/GRID)-(GRID-1)/2;
+      const mat = new THREE.MeshStandardMaterial({color:0x3b4a86, roughness:0.45, metalness:0.35, emissive:0x000000});
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(gx, 0, gz); m.scale.y = 0.05 + Math.random()*0.25;
+      const v0 = Math.random(); m.userData = {v: v0};
+      scene.add(m); bars.push(m);
+    }
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(7.2, 64), new THREE.MeshBasicMaterial({color:0x0e1630, transparent:true, opacity:0.55}));
+    floor.rotation.x = -Math.PI/2; floor.position.y = -0.02; scene.add(floor);
+    let drag=false, lx=0, ly=0, rot=0;
+    canvas.addEventListener("pointerdown", e=>{drag=true; lx=e.clientX; ly=e.clientY;});
+    window.addEventListener("pointerup", ()=>{drag=false;});
+    window.addEventListener("pointermove", e=>{
+      if(!drag) return;
+      rot += (e.clientX-lx)*0.006; lx=e.clientX;
+      const ny = Math.max(3.5, Math.min(11, camera.position.y - (e.clientY-ly)*0.02)); ly=e.clientY;
+      camera.position.set(Math.sin(rot)*7.6, ny, Math.cos(rot)*7.6); camera.lookAt(0,0.6,0);
+    });
+    resizeGL(); window.addEventListener("resize", resizeGL);
+    requestAnimationFrame(loop);
+    return true;
+  }catch(err){ $("fallback").style.display="flex"; $("fallback").textContent = "3D view failed: "+err.message; return false; }
+}
+function resizeGL(){
+  const r = canvas.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false); camera.aspect = r.width/r.height; camera.updateProjectionMatrix();
+}
+function newValues(){ bars.forEach(b=>{ b.userData.v = Math.random(); }); readWeights = new Array(K).fill(0); writeIdx=-1;
+  $("hud").innerHTML = DATA.viz.hud; }
+function doWrite(){
+  writeIdx = Math.floor(Math.random()*K);
+  bars[writeIdx].userData.v = Math.random(); pulse = 1.0;
+  $("hud").innerHTML = `<b>WRITE</b> · slot ${writeIdx+1} of ${K} overwritten (p≈1 → old value replaced)<br>M<sub>k</sub> ← (1−p)·M<sub>k</sub> + p·v`;
+}
+function doRead(){
+  const q = Math.random()*2-1; let best=-1, bw=-1; const sc=[];
+  bars.forEach((b,i)=>{ const s = Math.exp(-Math.abs(b.userData.v - q)*3); sc.push(s); if(s>bw){bw=s;best=i;} });
+  const sum = sc.reduce((a,c)=>a+c,0);
+  readWeights = sc.map(s=>s/sum); pulse = 1.0;
+  $("hud").innerHTML = `<b>READ</b> · query scores all ${K} registers; slot ${best+1} best matches (α=${readWeights[best].toFixed(2)})<br>r = Σ α<sub>k</sub> M<sub>k</sub>`;
+}
+function loop(now){
+  if(auto && now > autoTimer){ autoTimer = now + 1400; if(Math.random()<0.55) doWrite(); else doRead(); }
+  pulse = Math.max(0, pulse - 0.012);
+  bars.forEach((b,i)=>{
+    const targetH = 0.08 + b.userData.v*1.6;
+    b.scale.y += (targetH - b.scale.y)*0.12; b.position.y = b.scale.y/2;
+    let col = 0x3b4a86, em = 0x000000, emI = 0;
+    if(i===writeIdx && pulse>0.02){ col = 0x5eead4; em = 0x5eead4; emI = 0.9*pulse; }
+    else if(readWeights[i]>0.02){ col = 0xfbbf24; em = 0xfbbf24; emI = Math.min(1, readWeights[i]*3)*0.8*pulse; }
+    b.material.color.setHex(col); b.material.emissive.setHex(em); b.material.emissiveIntensity = emI;
+  });
+  camera.lookAt(0, 0.7, 0);
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+if(initGL()){
+  newValues();
+  $("btnAuto").onclick = (e)=>{ auto=!auto; e.target.classList.toggle("on",auto); e.target.textContent = "Auto: "+(auto?"on":"off"); };
+  $("btnWrite").onclick = doWrite;
+  $("btnRead").onclick = doRead;
+  $("btnReset").onclick = newValues;
+}
+</script>
+</body>
+</html>
