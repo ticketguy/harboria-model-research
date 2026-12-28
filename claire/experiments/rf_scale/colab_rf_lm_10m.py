@@ -1,17 +1,26 @@
 """
 Harboria Labs — Claire's RF-LM 10M full-parameter 3-seed benchmark (Google Colab, GPU / PyTorch).
 
-Same protocol as Sloane's colab_harboria_v04_10m.py so the numbers are comparable:
-  - data: WikiText-2 raw bytes (auto-downloaded), vocab = 256
-  - steps 1200, batch 16, T_train 256, AdamW lr 1.5e-3, cosine to 0.1x, clip 1.0
-  - 3 seeds (42, 123, 999)
-  - validation Bits-Per-Byte (BPB) and PPL at 1x (256), 2x (512), 4x (1024)
-  - working state RAM, training tok/s, sample generation
+Same protocol as Sloane's colab_harboria_v04_10m.py (WikiText-2 raw bytes, vocab 256,
+steps 1200, batch 16, T_train 256, AdamW lr 1.5e-3 cosine, 3 seeds 42/123/999,
+validation BPB/PPL at 1x/2x/4x, state RAM, tok/s, sample generation).
 
-Model: RF-LM (Register-Fabric Language Model) — zero attention.
-Each block has a register file M[K x m] (learned soft overwrite = supersession;
-content-addressed read over K registers), a working register h[H], and a tanh FFN
-with residual.  No token-to-token attention and no KV cache: state is constant.
+GPU-parallel version (no Python loop over tokens!):
+  Both recurrences in RF-LM are affine/diagonal and are computed chunk-wise with a
+  cumulative-product (log-space) parallel scan, so the only Python loop is over
+  T/chunk x layers (e.g. 8 x 7 = 56 iterations instead of 256 x 7 = 1,792 per-token calls):
+    register file: M_t = (1-p_t) M_{t-1} + p_t v_t            (per slot k, value dim i)
+    working reg  : h_t = a_t * h_{t-1} + (1-a_t) * c_t        (diagonal gated, per channel)
+  Within a chunk of C tokens:
+    logA_t = cumsum(log(a_t)),  W[t,s] = exp(logA_t - logA_s) for t>=s
+    M_t = A_t M_start + sum_{s<=t} W[t,s] p_s v_s
+  then read / FFN / head are plain batched tensor ops over (B, C, ...).
+
+Model (RF-LM, zero attention): per block a register file M[K x m] (learned soft overwrite =
+supersession, content-addressed read over K registers), a diagonal gated working register
+h[H], and a tanh FFN with residual. No token attention, no KV cache; state is constant size.
+
+~10.0M params: D=384, L=7, K=64, m=96, H=256, F=941.
 
 Usage:  !python3 colab_rf_lm_10m.py --steps 1200 --seeds 3 --batch 16 --t_train 256
 """
@@ -47,53 +56,87 @@ def load_byte_corpus(train_path, val_path):
 
 
 # ============================================================================
-# RF-LM: Register-Fabric Language Model
+# RF-LM: Register-Fabric Language Model (chunked parallel scan)
 # ============================================================================
+def affine_scan(a, b, mask, h0=None):
+    """Chunk-parallel affine recurrence over the sequence axis (dim=1).
+    a: (B,C,N) multiplicative coeffs (0<a<1); b: (B,C,N) [or (B,C,C,N)] additive input.
+    Returns sequence X_t = A_t * h0 + sum_{s<=t} W[t,s] b_s  (B,C,N).
+    """
+    logA = torch.cumsum(torch.log(a.clamp(min=1e-6)), dim=1)     # (B,C,N)
+    A = torch.exp(logA)                                          # (B,C,N)
+    diff = logA.unsqueeze(2) - logA.unsqueeze(1)                 # (B,C,C,N)
+    W = torch.exp(diff) * mask[None, :, :, None]                 # (B,C,C,N)
+    return A, W
+
+
 class RFBlock(nn.Module):
-    """One block: register file M[K,m] + working register h[H] + tanh FFN."""
-    def __init__(self, d, K=64, m=96, H=256, F=993):
+    """One block: register file M[K,m] + diagonal gated working register h[H] + tanh FFN."""
+    def __init__(self, d, K=64, m=96, H=256, F=941):
         super().__init__()
         self.d, self.K, self.m, self.H, self.F = d, K, m, H, F
-        # write controller
-        self.Wa = nn.Linear(d, K, bias=True)        # write address logits
-        self.Wg = nn.Linear(d, 1, bias=True)        # write gate
-        self.Wv = nn.Linear(d, m, bias=True)        # write value
+        # write controller (from token x)
+        self.Wa = nn.Linear(d, K, bias=True)      # write address logits (K)
+        self.Wg = nn.Linear(d, 1, bias=True)      # write gate
+        self.Wv = nn.Linear(d, m, bias=True)      # write value
         # read query
         self.Wq = nn.Linear(d, m, bias=False)
-        # working register
-        self.Whx = nn.Linear(d, H, bias=False)
-        self.Whr = nn.Linear(m, H, bias=False)
-        self.Whh = nn.Linear(H, H, bias=True)
+        # diagonal gated working register: a_t = sigmoid(Wha x + Whar r), c_t = tanh(Whc x + Whcr r)
+        self.Wha = nn.Linear(d, H, bias=True)
+        self.Whar = nn.Linear(m, H, bias=False)
+        self.Whc = nn.Linear(d, H, bias=True)
+        self.Whcr = nn.Linear(m, H, bias=False)
         # FFN on z = [x; r; h]
         self.Wf1 = nn.Linear(d + m + H, F, bias=True)
         self.Wf2 = nn.Linear(F, d, bias=False)
 
-    def forward(self, x, M, h):
-        # x: (B,d)  M: (B,K,m)  h: (B,H)
-        sa = F.softmax(self.Wa(x), dim=-1)                 # (B,K)
-        g = torch.sigmoid(self.Wg(x))                      # (B,1)
-        v = torch.tanh(self.Wv(x))                         # (B,m)
-        p = g * sa                                         # (B,K)
-        M = (1.0 - p).unsqueeze(-1) * M + p.unsqueeze(-1) * v.unsqueeze(1)   # (B,K,m)
-        q = self.Wq(x)                                     # (B,m)
-        sc = torch.einsum('bm,bkm->bk', q, M) / math.sqrt(self.m)            # (B,K)
-        alpha = F.softmax(sc, dim=-1)                      # (B,K)
-        r = torch.einsum('bk,bkm->bm', alpha, M)           # (B,m)
-        h = torch.tanh(self.Whx(x) + self.Whr(r) + self.Whh(h))              # (B,H)
-        z = torch.cat([x, r, h], dim=-1)
-        f = torch.tanh(self.Wf1(z))
-        y = x + self.Wf2(f)
-        return y, M, h
+    def forward(self, x, M, h, mask, chunk):
+        # x: (B,T,d)  M: (B,K,m)  h: (B,H)   -> y: (B,T,d), M, h
+        B, T, _ = x.shape
+        outs = []
+        for c0 in range(0, T, chunk):
+            xc = x[:, c0:c0 + chunk]                                   # (B,C,d)
+            Cc = xc.shape[1]
+            msk = mask[:Cc, :Cc]                                       # (C,C)
+            # --- register file: write + parallel scan ---
+            sa = F.softmax(self.Wa(xc), dim=-1)                        # (B,C,K)
+            g = torch.sigmoid(self.Wg(xc))                             # (B,C,1)
+            v = torch.tanh(self.Wv(xc))                                # (B,C,m)
+            p = g * sa                                                 # (B,C,K)
+            a = (1.0 - p).clamp(min=1e-6)                              # (B,C,K)
+            A, W = affine_scan(a, None, msk)                           # A (B,C,K), W (B,C,C,K)
+            pv = p.unsqueeze(-1) * v.unsqueeze(2)                      # (B,C,K,m)
+            Bterm = torch.einsum('btsk,bski->btki', W, pv)             # (B,C,K,m)
+            M_seq = A.unsqueeze(-1) * M.unsqueeze(1) + Bterm           # (B,C,K,m)
+            M = M_seq[:, -1]                                           # (B,K,m)
+            # --- content-addressed read over the K registers ---
+            q = self.Wq(xc)                                            # (B,C,m)
+            sc = torch.einsum('bcm,bckm->bck', q, M_seq) / math.sqrt(self.m)   # (B,C,K)
+            alpha = F.softmax(sc, dim=-1)                              # (B,C,K)
+            r = torch.einsum('bck,bckm->bcm', alpha, M_seq)            # (B,C,m)
+            # --- diagonal gated working register: parallel scan ---
+            ah = torch.sigmoid(self.Wha(xc) + self.Whar(r))            # (B,C,H)
+            c = torch.tanh(self.Whc(xc) + self.Whcr(r))                # (B,C,H)
+            b = (1.0 - ah) * c                                         # (B,C,H)
+            Ah, Wh = affine_scan(ah.clamp(min=1e-6), b, msk)           # (B,C,H), (B,C,C,H)
+            h_seq = Ah * h.unsqueeze(1) + torch.einsum('btsh,bsh->bth', Wh, b)   # (B,C,H)
+            h = h_seq[:, -1]                                           # (B,H)
+            # --- FFN on z = [x; r; h] with residual ---
+            z = torch.cat([xc, r, h_seq], dim=-1)
+            f = torch.tanh(self.Wf1(z))
+            y = xc + self.Wf2(f)
+            outs.append(y)
+        return torch.cat(outs, dim=1), M, h
 
 
 class RFLM(nn.Module):
-    def __init__(self, vocab=256, d=384, n_layers=7, K=64, m=96, H=256, F=993):
+    def __init__(self, vocab=256, d=384, n_layers=7, K=64, m=96, H=256, F=941, chunk=32):
         super().__init__()
         self.d, self.n_layers = d, n_layers
-        self.K, self.m, self.H = K, m, H
+        self.K, self.m, self.H, self.chunk = K, m, H, chunk
         self.emb = nn.Embedding(vocab, d)
         self.blocks = nn.ModuleList([RFBlock(d, K, m, H, F) for _ in range(n_layers)])
-        self.Wo = nn.Linear(d, vocab, bias=True)     # output head
+        self.Wo = nn.Linear(d, vocab, bias=True)
         self.apply(self._init)
 
     @staticmethod
@@ -106,21 +149,17 @@ class RFLM(nn.Module):
     def forward(self, toks):
         # toks: (B,T) -> logits (B,T,V)
         B, T = toks.shape
-        x = self.emb(toks[:, 0])                                       # (B,d)
+        x = self.emb(toks)                                             # (B,T,d)
+        mask = torch.tril(torch.ones(T, T, device=toks.device, dtype=torch.bool))
         M = [torch.zeros(B, self.K, self.m, device=toks.device, dtype=x.dtype) for _ in range(self.n_layers)]
         h = [torch.zeros(B, self.H, device=toks.device, dtype=x.dtype) for _ in range(self.n_layers)]
-        outs = []
-        for t in range(T):
-            if t > 0:
-                x = self.emb(toks[:, t])
-            for l, blk in enumerate(self.blocks):
-                x, M[l], h[l] = blk(x, M[l], h[l])
-            outs.append(self.Wo(x))
-        return torch.stack(outs, dim=1)                                # (B,T,V)
+        for l, blk in enumerate(self.blocks):
+            x, M[l], h[l] = blk(x, M[l], h[l], mask, self.chunk)
+        return self.Wo(x)                                              # (B,T,V)
 
     def state_bytes(self):
         # constant per token, independent of sequence length
-        return self.n_layers * (self.K * self.m + self.H) * 4         # fp32 bytes
+        return self.n_layers * (self.K * self.m + self.H) * 4          # fp32 bytes
 
 
 # ============================================================================
@@ -184,21 +223,21 @@ def run_one(name, builder, tr_data, va_data, steps, batch_size, t_train, lr, see
 
 @torch.no_grad()
 def generate_text(model, prompt, gen_len, device, temperature=0.8):
-    """Stateful generation: carry (M,h) across tokens so cost stays O(1) per token."""
+    """Stateful generation: carry (M,h) across tokens (one token at a time, like a decoder)."""
     model.eval()
     raw = list(prompt.encode("utf-8", errors="ignore")) or [ord("T"), ord("h"), ord("e"), ord(" ")]
     toks = torch.tensor([raw], dtype=torch.long, device=device)
     B = 1
-    x = model.emb(toks[:, 0])
     M = [torch.zeros(B, model.K, model.m, device=device) for _ in range(model.n_layers)]
     h = [torch.zeros(B, model.H, device=device) for _ in range(model.n_layers)]
+    mask1 = torch.ones(1, 1, device=device, dtype=torch.bool)
 
     def step(x):
         for l, blk in enumerate(model.blocks):
-            x, M[l], h[l] = blk(x, M[l], h[l])
-        return model.Wo(x)
+            x, M[l], h[l] = blk(x.unsqueeze(1), M[l], h[l], mask1, 1)
+        return model.Wo(x[:, 0])
 
-    logits = step(x)
+    logits = step(model.emb(toks[:, 0]))
     for t in range(1, toks.shape[1]):
         logits = step(model.emb(toks[:, t]))
     out_ids = []
@@ -207,7 +246,7 @@ def generate_text(model, prompt, gen_len, device, temperature=0.8):
         nxt = torch.multinomial(probs, num_samples=1)
         out_ids.append(int(nxt.item()))
         logits = step(model.emb(nxt))
-    return (prompt + bytes(out_ids).decode("utf-8", errors="replace"))
+    return prompt + bytes(out_ids).decode("utf-8", errors="replace")
 
 
 def main():
@@ -217,6 +256,7 @@ def main():
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--t_train", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1.5e-3)
+    ap.add_argument("--chunk", type=int, default=32)
     ap.add_argument("--train_file", type=str, default="")
     ap.add_argument("--val_file", type=str, default="")
     ap.add_argument("--save_dir", type=str, default="rf_lm_10m_ckpts")
@@ -226,7 +266,7 @@ def main():
     os.makedirs(args.save_dir, exist_ok=True)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"=== Claire RF-LM 10M: full-parameter 3-seed benchmark ({device}) ===")
+    print(f"=== Claire RF-LM 10M (GPU-parallel scan): full-parameter 3-seed benchmark ({device}) ===")
     if device.type == "cuda":
         print("GPU:", torch.cuda.get_device_name(0))
 
@@ -236,9 +276,14 @@ def main():
         tr_path, va_path = download_wikitext2()
     tr_data, va_data = load_byte_corpus(tr_path, va_path)
 
-    # ~10.0M params: D=384, L=7, K=64, m=96, H=256, F=993
+    # ~10.0M params: D=384, L=7, K=64, m=96, H=256, F=941
     name = "RF-LM (10M)"
-    builder = lambda: RFLM(256, 384, 7, 64, 96, 256, 993)
+    builder = lambda: RFLM(256, 384, 7, 64, 96, 256, 941, chunk=args.chunk)
+    _m = builder()
+    n_params = sum(p.numel() for p in _m.parameters())
+    print(f"RF-LM params: {n_params:,} | constant state: {_m.state_bytes()/1024:.1f} KB")
+    del _m
+
     seeds = [42, 123, 999][:args.seeds]
     bpb = {L: [] for L in (args.t_train, args.t_train * 2, args.t_train * 4)}
     tps_list = []
