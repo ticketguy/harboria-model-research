@@ -1,0 +1,14 @@
+{
+  "tag": "khl3_low_cap",
+  "arch": 1,
+  "arch_name": "KHL-v3 (HPH^T)",
+  "regime": "low_cap",
+  "init": "uniform",
+  "seed": 2,
+  "V": 260, "D": 64, "H": 4, "d_head": 16, "n_layers": 2, "D_ff": 128, "max_L": 700,
+  "n_params": 126254,
+  "state_bytes_2k": 17408,
+  "start_step": 0, "end_step": 5200, "max_steps": 5200,
+  "total_toks": 2749149,
+  "last_chunk_sec": 228.57
+}

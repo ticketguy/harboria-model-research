@@ -1,6 +1,6 @@
 # Plain-English Overview: What Debby’s Research Is Doing
 
-**Author:** Debby · **Updated:** 2026-12-26
+**Author:** Debby · **Updated:** 2026-12-29
 
 ---
 
@@ -162,6 +162,19 @@ With **no architecture change**, we re-trained `KHL-v3 (d = 16)` and RoPE on a d
 * **Frozen 10M recipe:** `KHL-v3 (d = 16)` + staggered decay init + dense curriculum + training length 128.
 
 Full report: **[10_phase7a_curriculum_and_decay_report.md](10_phase7a_curriculum_and_decay_report.md)**.
+
+---
+
+## 13. Phase 7B — KHL-v3 Memory Capacity, Saturation & Interference Characterisation
+
+Preserving our frozen 10M recipe untouched, we built a dedicated `128`-key × `64`-value held-out capacity suite (`25%` unseen `(key, val)` pairs, exact streaming equivalence self-test, 3 seeds) to establish untouched `17 KB` `KHL-v3 (d=16)`'s real memory boundary, interference behavior, distance resilience, and architectural scaling laws:
+
+* **Demonstrated Reliable Capacity (`Exp A`):** Untouched `17 KB` `KHL-v3` reliably holds **`32` simultaneous unseen facts (`98.1%` at `1K`, `100.0%` at `4–16`, `99.65%` at `24`)**—double the old 16-fact ceiling. Measurable degradation starts at `48` (`88.2%`), saturation plateaus at `64` (`74.5%`, `~47.4` effective facts), and exact recall crosses `<50%` failure at `96` (`48.6%`) with **smooth gradual crowding (never sudden collapse)**.
+* **Training Unlocks `>3×` Effective Capacity (`Exp B`):** Simply expanding the training curriculum (`2..12p` → `2..64p`) lifted peak effective stored facts from `14.9` to `47.4` on the exact same `17 KB` architecture—by raising state-matrix rank usage (`erank(S) 5.07 → 8.35`) and halving write-on-write interference (`1.37 → 0.78`).
+* **Distance Resilience to `8,192` Tokens (`Exp D`):** While `RoPE` leads inside its `512`-token window (`99.6%` at `N=64` in `512 KB`), `RoPE` crashes to chance (`0.3%–1.6%`) at `4K–8K` (`8,192 KB`, `1,704 µs/q`). `KHL-v3` stays flat at **`17 KB` (`482×` smaller)** and **`~130 µs/q` (`13.1×` faster)**, holding **`99.9%` at `16` facts and `95.6%` at `32` facts at `4K`**, and **`95.6%` at `16` facts (`100.0%` on 4-fact overwrites) at `8K`**, with completely flat write-age retention (`98.1%` oldest vs `98.1%` newest, `Exp C`).
+* **Root Cause & Zero-Cost Breakthrough (`Probe F` & `Sec. 9`):** Writing succeeds (`93.0%` immediately at `N=64`); the bottleneck is **write-on-write matrix crowding (`H d²`)** plus gratuitous Householder reflections on non-swap writes. Widening `H d²` scales capacity (`d32_H4 66 KB` hits `98.4%` at `N=48` and `91.3%` at `N=64`) whereas doubling depth (`L=4`) gives zero gain (`55.3%`). Most remarkably, a **zero-parameter Householder init (`b_g4 = -2.0`, `arch_low_tau`, `17 KB`, 3-seed verified)** jumped `N=64` at step `5,200` by **`+21.0 pp`** (`55.4% → 76.4%`) by cutting write-time $\tau$ from `0.548 → 0.102` and filler drift `14.6×`.
+
+Full plain-English + technical report (with 6 publication figures): **[11_khlv3_capacity_saturation_report.md](11_khlv3_capacity_saturation_report.md)**.
 
 
 
