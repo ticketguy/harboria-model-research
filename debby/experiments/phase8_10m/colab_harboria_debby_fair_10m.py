@@ -1559,11 +1559,144 @@ MODEL_SPECS = [
     ("khl_v3_d32",        "Debby: KHL-v3 d=32",   "combined",  12, "swiglu", False, "hb"),
     ("khl_v4",            "Debby: KHL-v4 Spec",   "combined",  24, "swiglu", False, "hb"),
     ("khl_hybrid",        "Debby: KHL-Hybrid",    "combined",  24, "swiglu", False, "hb"),
-    ("khl_specadd",       "Debby: KHL+SpecAdd",   "combined",  24, "swiglu", False, "hb"),
+    ("khl_specadd",       "Debby: KHL+ SpecAdd",   "combined",  24, "swiglu", False, "hb"),
+    ("rf_lm",             "Claire: RF-LM (10M)", "individual", 1,  "tanh",   False, "hb"),
 ]
 
 
-def build_variant(key: str, d: int = 384, n_layers: int = 7, chunk: int = 32) -> Tuple[str, str, str, HarboriaFairLM]:
+
+
+# ============================================================================
+# CLAIRE: RF-LM (Register-Fabric Language Model) — zero attention, 23rd model
+# ============================================================================
+class ClaireRFLMBlock(nn.Module):
+    """One RF-LM block: register file M[K,m] (soft overwrite + content read),
+    diagonal gated working register h[H], tanh FFN with residual. No attention."""
+    def __init__(self, d, K=64, m=96, H=256, F=941):
+        super().__init__()
+        self.d, self.K, self.m, self.H, self.F = d, K, m, H, F
+        self.Wa = nn.Linear(d, K, bias=True)
+        self.Wg = nn.Linear(d, 1, bias=True)
+        self.Wv = nn.Linear(d, m, bias=True)
+        self.Wq = nn.Linear(d, m, bias=False)
+        self.Wha = nn.Linear(d, H, bias=True)
+        self.Whar = nn.Linear(m, H, bias=False)
+        self.Whc = nn.Linear(d, H, bias=True)
+        self.Whcr = nn.Linear(m, H, bias=False)
+        self.Wf1 = nn.Linear(d + m + H, F, bias=True)
+        self.Wf2 = nn.Linear(F, d, bias=False)
+
+    def forward(self, x, M, h, mask, chunk):
+        B, T, _ = x.shape
+        outs = []
+        for c0 in range(0, T, chunk):
+            xc = x[:, c0:c0 + chunk]
+            Cc = xc.shape[1]
+            msk = mask[:Cc, :Cc].float()
+            # --- register file write + parallel scan (fp32 for stability under AMP) ---
+            sa = F.softmax(self.Wa(xc), dim=-1)
+            g = torch.sigmoid(self.Wg(xc))
+            v = torch.tanh(self.Wv(xc))
+            p = (g * sa).float()
+            a = (1.0 - p).clamp(min=1e-6)
+            logA = torch.cumsum(torch.log(a), dim=1)                 # (B,C,K)
+            A = torch.exp(logA)
+            W = torch.exp(logA.unsqueeze(2) - logA.unsqueeze(1)) * msk[None, :, :, None]
+            pv = p.unsqueeze(-1) * v.float().unsqueeze(2)            # (B,C,K,m)
+            Bterm = torch.einsum('btsk,bski->btki', W, pv)
+            M_seq = A.unsqueeze(-1) * M.float().unsqueeze(1) + Bterm # (B,C,K,m)
+            M = M_seq[:, -1].to(x.dtype)
+            # --- content-addressed read over K registers ---
+            q = self.Wq(xc).float()
+            sc = torch.einsum('bcm,bckm->bck', q, M_seq) / math.sqrt(self.m)
+            alpha = F.softmax(sc, dim=-1)
+            r = torch.einsum('bck,bckm->bcm', alpha, M_seq).to(x.dtype)
+            # --- diagonal gated working register: parallel scan ---
+            ah = torch.sigmoid(self.Wha(xc) + self.Whar(r)).float()
+            c = torch.tanh(self.Whc(xc) + self.Whcr(r)).float()
+            b = (1.0 - ah) * c
+            logAh = torch.cumsum(torch.log(ah.clamp(min=1e-6)), dim=1)
+            Ah = torch.exp(logAh)
+            Wh = torch.exp(logAh.unsqueeze(2) - logAh.unsqueeze(1)) * msk[None, :, :, None]
+            h_seq = Ah * h.float().unsqueeze(1) + torch.einsum('btsh,bsh->bth', Wh, b)
+            h = h_seq[:, -1].to(x.dtype)
+            h_seq = h_seq.to(x.dtype)
+            # --- FFN on z = [x; r; h] with residual ---
+            z = torch.cat([xc, r, h_seq], dim=-1)
+            f = torch.tanh(self.Wf1(z))
+            y = xc + self.Wf2(f)
+            outs.append(y)
+        return torch.cat(outs, dim=1), M, h
+
+
+class ClaireRFLM(nn.Module):
+    def __init__(self, vocab=256, d=384, n_layers=7, K=64, m=96, H=256, F=941, chunk=32):
+        super().__init__()
+        self.d, self.n_layers = d, n_layers
+        self.K, self.m, self.H, self.chunk = K, m, H, chunk
+        self.emb = nn.Embedding(vocab, d)
+        self.blocks = nn.ModuleList([ClaireRFLMBlock(d, K, m, H, F) for _ in range(n_layers)])
+        self.Wo = nn.Linear(d, vocab, bias=True)
+        self.apply(self._init)
+
+    @staticmethod
+    def _init(mod):
+        if isinstance(mod, (nn.Linear, nn.Embedding)):
+            nn.init.normal_(mod.weight, mean=0.0, std=0.02)
+            if getattr(mod, "bias", None) is not None:
+                nn.init.zeros_(mod.bias)
+
+    def forward(self, toks):
+        B, T = toks.shape
+        x = self.emb(toks)
+        mask = torch.tril(torch.ones(T, T, device=toks.device, dtype=torch.bool))
+        M = [torch.zeros(B, self.K, self.m, device=toks.device, dtype=x.dtype) for _ in range(self.n_layers)]
+        h = [torch.zeros(B, self.H, device=toks.device, dtype=x.dtype) for _ in range(self.n_layers)]
+        for l, blk in enumerate(self.blocks):
+            x, M[l], h[l] = blk(x, M[l], h[l], mask, self.chunk)
+        return self.Wo(x)
+
+
+class ClaireRFLMAdapter(nn.Module):
+    """Wraps ClaireRFLM in the HarboriaFairLM interface used by this harness."""
+    def __init__(self, vocab=256, d=384, n_layers=7, K=64, m=96, H=256, F=941, chunk=32):
+        super().__init__()
+        self.vocab, self.d, self.n_layers, self.n_heads = vocab, d, n_layers, 1
+        self.variant, self.use_organ_b = "rf_lm", False
+        self.K, self.m, self.H = K, m, H
+        self.inner = ClaireRFLM(vocab, d, n_layers, K, m, H, F, chunk)
+
+    def forward(self, toks):
+        return self.inner(toks), toks.new_tensor(0.0)
+
+    def state_accounting(self, seq_len):
+        tensors = {
+            "Registers_M": {"shape": [self.n_layers, self.K, self.m], "bytes": self.n_layers * self.K * self.m * 4},
+            "Working_h":   {"shape": [self.n_layers, self.H],        "bytes": self.n_layers * self.H * 4},
+        }
+        total = sum(v["bytes"] for v in tensors.values())
+        return {
+            "seq_len": seq_len, "scaling": "O(1)",
+            "formula": f"L*(K*m + H)*4B = {self.n_layers}*({self.K}*{self.m} + {self.H})*4B [register file + working register, constant]",
+            "total_bytes": total, "total_kb": round(total / 1024.0, 2), "tensors": tensors,
+        }
+
+    def allocate_state_tensors_bytes(self, seq_len):
+        acc = self.state_accounting(seq_len)
+        live = 0
+        for info in acc["tensors"].values():
+            t = torch.empty(info["shape"], dtype=torch.float32)
+            live += t.numel() * t.element_size()
+        return live
+
+    def state_bytes(self, seq_len):
+        return self.state_accounting(seq_len)["total_bytes"]
+
+
+def build_variant(key: str, d: int = 384, n_layers: int = 7, chunk: int = 32):
+    if key == "rf_lm":
+        return ("Claire: RF-LM (10M)", "individual", "hb",
+                ClaireRFLMAdapter(256, d, n_layers, chunk=chunk))
     for k, disp, grp, nh, ffn_t, ob, lrk in MODEL_SPECS:
         if k == key:
             dff = solve_dff(k, d, n_layers, nh, ffn_t, ob)
@@ -2316,14 +2449,14 @@ def select_models(spec: str):
         keep = {
             "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b",
             "laplace_only", "householder_delta", "gdn_d16", "gdn_d32",
-            "comb_set", "spec_only", "khl_v4",
+            "comb_set", "spec_only", "khl_v4", "rf_lm",
         }
         return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "finalists":
         keep = {
             "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b",
             "laplace_only", "gdn_d16", "gdn_d32", "khl_core", "spec_only",
-            "khl_v3_s", "khl_v3_d32", "khl_v4", "khl_hybrid", "khl_specadd",
+            "khl_v3_s", "khl_v3_d32", "khl_v4", "khl_hybrid", "khl_specadd", "rf_lm",
         }
         return [s for s in MODEL_SPECS if s[0] in keep]
     wanted = {x.strip() for x in spec.split(",") if x.strip()}
