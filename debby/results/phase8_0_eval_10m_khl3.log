@@ -1,0 +1,2 @@
+PHASE 8-0 TIMING | KHL-v3 (HPH^T) | params=10001256 | D=320 H=20 (d=16) layers=8 D_ff=570 | L=128 B=4 | 30s | train toks=41151306
+>> KHL-v3 (HPH^T) | params=10001256 | steps=22 | 31.1s | TRAIN tok/s=362 | step=1415.7ms | eval(80x[128+512])=92.6s | peakRSS=777 MB | ckpt(params+Adam)=114 MB

@@ -1,0 +1,3 @@
+PHASE 8-0 TIMING | RoPE-Transformer | params=10001728 | D=320 H=20 (d=16) layers=8 D_ff=704 | L=128 B=4 | 120s | train toks=41151306
+  t=   60s steps=    50 tok/s=    424 step=1208.2ms train_loss=6.978
+>> RoPE-Transformer | params=10001728 | steps=98 | 120.3s | TRAIN tok/s=417 | step=1227.4ms | eval(80x[128+512])=84.4s | peakRSS=485 MB | ckpt(params+Adam)=114 MB

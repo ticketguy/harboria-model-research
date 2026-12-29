@@ -1,0 +1,3 @@
+train:    110041021 chars ->    41151306 tokens (2.67 chars/token)
+val  :      4088003 chars ->     1441507 tokens (2.84 chars/token)
+test :      2239013 chars ->      731650 tokens (3.06 chars/token)

@@ -1,0 +1,3 @@
+PHASE 8-0 TIMING | Gated-DeltaNet | params=10002056 | D=320 H=20 (d=16) layers=8 D_ff=584 | L=128 B=4 | 120s | train toks=41151306
+  t=   61s steps=    47 tok/s=    397 step=1289.9ms train_loss=7.505
+>> Gated-DeltaNet | params=10002056 | steps=91 | 120.1s | TRAIN tok/s=388 | step=1320.0ms | eval(80x[128+512])=80.9s | peakRSS=431 MB | ckpt(params+Adam)=114 MB

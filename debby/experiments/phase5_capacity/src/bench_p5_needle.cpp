@@ -153,7 +153,7 @@ int main(int argc, char **argv) {
     }
 
     int seed = 1, a_lo = 0, a_hi = P5_ARCH_COUNT - 1, d32_mode = 0;
-    bool dense_train = false;
+    bool dense_train = false, stagger_decay = false;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--seed" && i + 1 < argc) seed = std::atoi(argv[++i]);
@@ -163,6 +163,7 @@ int main(int argc, char **argv) {
         else if (arg == "--gdn-d32") { a_lo = a_hi = P5_GATED_DELTANET; d32_mode = 1; }
         else if (arg == "--khl3-d32") { a_lo = a_hi = P5_KHL_V3; d32_mode = 2; }
         else if (arg == "--dense-train") { dense_train = true; }
+        else if (arg == "--stagger-decay") { stagger_decay = true; }
     }
 
     const int n_steps = 3600;
@@ -174,6 +175,7 @@ int main(int argc, char **argv) {
     if (d32_mode == 1) tag += ", GDN d=32";
     else if (d32_mode == 2) tag += ", KHL-v3 d=32";
     if (dense_train) tag += ", DenseTrain 2..12p";
+    if (stagger_decay) tag += ", StagDec b_g3 1.5..6.0";
 
     std::printf("==============================================================================================================\n");
     std::printf("  PHASE 7A-1 PASSCODE CURRICULUM CONTROL ON 512->2K & 16-PASSCODE WALL (Seed %d, Archs %d..%d%s)\n",
@@ -187,6 +189,15 @@ int main(int argc, char **argv) {
         P5Config cfg = make_cfg(static_cast<P5Arch>(a), d32_mode);
         P5Model m;
         p5_model_init(&m, cfg, 40000ULL + (uint64_t)seed * 137ULL + (uint64_t)a * 19ULL, 1);
+
+        if (stagger_decay && cfg.arch == P5_KHL_V3) {
+            for (int l = 0; l < cfg.n_layers; ++l) {
+                for (int h = 0; h < cfg.H; ++h) {
+                    double frac = (cfg.H > 1) ? ((double)h / (double)(cfg.H - 1)) : 0.5;
+                    m.layers[l].b_g3[h] = (f32)(1.5 + 4.5 * frac); /* same init as bench_p5_books --stagger-decay */
+                }
+            }
+        }
 
         std::mt19937_64 rng(66600ULL + (uint64_t)seed * 811ULL);
         auto t0 = std::chrono::steady_clock::now();
