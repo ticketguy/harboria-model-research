@@ -1,0 +1,1 @@
+EVAL_CAP | exp=D tag=khl3_low_tau_7600 arch=KHL-v3 (HPH^T) seed=1 step=7600 heldout=1 | params=126254

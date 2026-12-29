@@ -1,0 +1,1 @@
+PROBE_CAP | tag=arch_d32_H4_low_tau seed=1 step=5200 D=128 H=4 d=32 L=2 | n_eps=20

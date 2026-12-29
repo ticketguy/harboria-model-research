@@ -1,0 +1,7 @@
+[RESUME] checkpoints/khl3_low_tau_7600_s3_step5200.ckpt | step=5200 toks=3388993 adam_step=5200 params=126254
+TRAIN_CAP | tag=khl3_low_tau_7600 arch=KHL-v3 (HPH^T) seed=3 regime=high_cap init=low_tau | D=64 H=4 d=16 L=2 D_ff=128 params=126254 | steps 5200->7600/7600 (lr_total=7600)
+  step 5400/7600 | toks=3736840 | lr=3.24e-04 | tr_loss=0.3639 | 23.2s (14981 tok/s)
+  step 6000/7600 | toks=4797863 | lr=2.45e-04 | tr_loss=0.3016 | 138.5s (10170 tok/s)
+  step 6600/7600 | toks=5873136 | lr=1.88e-04 | tr_loss=0.2504 | 243.9s (10183 tok/s)
+  step 7200/7600 | toks=6931115 | lr=1.56e-04 | tr_loss=0.2140 | 320.5s (11053 tok/s)
+  step 7600/7600 | toks=7631133 | lr=1.50e-04 | tr_loss=0.1975 | 369.1s (11492 tok/s)

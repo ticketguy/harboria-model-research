@@ -1,0 +1,4 @@
+[RESUME] checkpoints/arch_d32_H4_low_tau_s1_step3600.ckpt | step=3600 toks=835612 adam_step=3600 params=334126
+TRAIN_CAP | tag=arch_d32_H4_low_tau arch=KHL-v3 (HPH^T) seed=1 regime=high_cap init=low_tau | D=128 H=4 d=32 L=2 D_ff=128 params=334126 | steps 3600->4500/5200 (lr_total=7600)
+  step 4200/5200 | toks=1790697 | lr=5.25e-04 | tr_loss=0.1300 | 154.1s (6200 tok/s)
+  step 4500/5200 | toks=2277164 | lr=4.71e-04 | tr_loss=0.0366 | 230.2s (6263 tok/s)
