@@ -146,3 +146,22 @@ Combining our two winning upgrades on real workspace documents (`BPE-2048`, `100
 | **`v0.4b` Full `v0.4`** (`OA-2` + `Givens-CRF`) | **1,156,573** (`-15.2%`) | **`72.5 KB`** (`-33.2%`) | **`3.254 +- 0.020`** (`-0.136`) | **`3.054 +- 0.027`** (`-0.145`) | **`3.214 +- 0.010`** (`-0.124`) | **`2,533.7`** (**2.32x**) |
 
 - **3/3 seeds won cleanly:** `v0.4b` beat `v0.2 Dense` on every seed (`3.225` vs `3.322`, `3.216` vs `3.355`, `3.201` vs `3.339` at `T=1024`) while using **15% fewer parameters**, **33% less working memory**, and running **2.32x faster**.
+---
+
+## Google Colab T4 GPU — 10M Full-Parameter 3-Seed Ablation (WikiText-2 Raw Bytes)
+
+Verified on **Tesla T4 GPU** (`PyTorch 2.14.1+cu130`, `std=0.02` init, `800` steps x `batch=16` x `T_train=256`, 3 seeds `42/123/999`):
+
+| Model | Params | Step-1 CE (`ln 256=5.545`) | State (`T=1024`) | `T=256` vBPB | `T=512` vBPB | `T=1024` vBPB | `tok/s` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`RoPE-TF (10M)`** | 9,747,968 | `5.666` | `21,504.0 KB` | `2.580 +- 0.034` | `2.923 +- 0.124` | `3.366 +- 0.219` | **30,626** |
+| **`Organ-A Only`** | 9,820,712 | `5.649` | `525.0 KB` | `2.252 +- 0.009` | `2.137 +- 0.003` | `2.061 +- 0.007` | 14,165 |
+| **`Organ-B Only`** | 9,822,465 | `5.638` | `21,552.0 KB` | `2.565 +- 0.005` | `2.851 +- 0.023` | `3.235 +- 0.050` | 25,409 |
+| **`Harboria v0.2` (A+B)** | 9,895,209 | `5.615` | `573.0 KB` | `2.282 +- 0.020` | `2.163 +- 0.024` | `2.086 +- 0.022` | 12,762 |
+| **`Harboria v0.4b`** (`OA-2`+B+`Givens`) | **7,979,001** (`-18%`) | `5.620` | **`237.0 KB`** (**90.7x**) | **`2.140 +- 0.011`** | **`2.015 +- 0.009`** | **`1.954 +- 0.004`** | 10,674 |
+
+**Honest Limits Noted (addressed in `colab_harboria_v04_fair_10m.ipynb`):**
+- On raw WikiText-2 after short 800-step training, **`v0.4b` predicts better per byte than our RoPE baseline** (`2.140` vs `2.580` at trained length `T=256`, `-18%` params, `90.7x` smaller state at `T=1024`).
+- `RoPE-TF` trains **2.87x faster** (`30,626` vs `10,674 tok/s`), so a **same-time wall-clock run** with tuned RoPE LR is next.
+- `Organ-A Only` (`2.252`) beat `v0.2` (`2.282`) — Organ B showed no gain on `v0.2`; next run tests **`v0.4b` with and without Organ B**.
+- `T=1024` RoPE degradation reflects `T_train=256` — next run scores the **exact same target bytes** across `T=256/512/1024`. Samples are still proto-English gibberish at 800 steps.
