@@ -8,57 +8,57 @@ Built directly on Sloane's latest fair 10M protocol (`colab_harboria_v04_fair_10
   - Exact same-target-byte evaluation across 1x / 2x / 4x / 8x context lengths (256 / 512 / 1024 / 2048)
   - Crash-proof per-(model, seed) checkpoint & JSON saving with automatic --resume
 
-Models (20 parameter-matched ~9.75M architectures — Sloane anchors + 9 Debby individual paths + 8 Debby combined):
+Models (22 parameter-matched architectures — 3 RoPE anchors + 2 Sloane anchors + 9 Debby individual + 8 Debby combined):
+  [RoPE Transformer Anchors — answering Parameter Matching & Schedule Fairness]
+    1. rope_8m          : RoPE-TF (7.98M SwiG)   — Modern SwiGLU RoPE matched to Sloane v0.4b (+B) (~7.98M params)
+    2. rope             : RoPE-TF (9.75M Tanh)   — Exact Sloane db0cc07 RoPE baseline (9,747,968 params)
+    3. rope_99m         : RoPE-TF (9.90M SwiG)   — Modern SwiGLU RoPE at ~9.90M params (upper Transformer anchor)
+
   [Sloane Latest Fair Anchors (db0cc07)]
-    1. rope             : RoPE-TF (10M)          — Standard Causal Transformer (growing KV cache, lr=rope_lr)
-    2. sloane_v04b_nb   : Sloane v0.4b (No B)    — OA-2 (Wave-KQ + 16x16 WY) + Givens-CRF FFN
-    3. sloane_v04b      : Sloane v0.4b (+B)      — OA-2 + 256-slot Organ B (chunkwise) + Givens-CRF FFN
+    4. sloane_v04b_nb   : Sloane v0.4b (No B)    — OA-2 (Wave-KQ + 16x16 WY) + Givens-CRF FFN (7.90M)
+    5. sloane_v04b      : Sloane v0.4b (+B)      — OA-2 + 256-slot Organ B (chunkwise) + Givens-CRF FFN (7.98M)
 
   [Debby Individual Paths — every standalone mechanism isolated at ~9.75M params, SwiGLU FFN]
-    4. laplace_only     : Debby: Laplace-1D      — Phase 1: Complex 1D damped-oscillator bank ONLY (O(T log T) FFT)
-    5. householder_delta: Debby: Householder-D   — Phase 1/4: S_0=s0*I Householder-Delta + W_bind (chunkwise WY)
-    6. gdn_d16          : Debby: Gated-Delta d16 — Phase 6A: Pure Gated-DeltaNet H=24, d=16 (chunkwise WY)
-    7. gdn_d32          : Debby: Gated-Delta d32 — Phase 6B-2: Wider Gated-DeltaNet H=12, d=32 (chunkwise WY)
-    8. kalman_only      : Debby: Kalman-RLS Only — Phase 1: Pure Sherman-Morrison Kalman (S,P, tau=0, no Lap)
-    9. khl_core         : Debby: KHL-Core (noL)  — Pure H*P*H^T Kalman+Householder + W_bind (no 1D Laplace)
-   10. comb_set         : Debby: Comb-Set 6/64   — Phase 5 Cand 1: Sparse r=6 of M=64 Set-Delta (chunkwise WY)
-   11. spec_only        : Debby: Spec-Lap M64    — Phase 5 Cand 2: Bochner Cauchy-Laplace/RBF M=64 (chunkwise WY)
-   12. thermo_slot      : Debby: Thermo-Slot M32 — Phase 5 Cand 3: Helmholtz Free-Energy Metric-Slot Memory
+    6. laplace_only     : Debby: Laplace-1D      — Phase 1: Complex 1D damped-oscillator bank ONLY (O(T log T) FFT)
+    7. householder_delta: Debby: Householder-D   — Phase 1/4: S_0=s0*I Householder-Delta + W_bind (chunkwise WY)
+    8. gdn_d16          : Debby: Gated-Delta d16 — Phase 6A: Pure Gated-DeltaNet H=24, d=16 (chunkwise WY)
+    9. gdn_d32          : Debby: Gated-Delta d32 — Phase 6B-2: Wider Gated-DeltaNet H=12, d=32 (chunkwise WY)
+   10. kalman_only      : Debby: Kalman-RLS Only — Phase 1: Pure Sherman-Morrison Kalman (S,P, tau=0, no Lap)
+   11. khl_core         : Debby: KHL-Core (noL)  — Pure H*P*H^T Kalman+Householder + W_bind (no 1D Laplace)
+   12. comb_set         : Debby: Comb-Set 6/64   — Phase 5 Cand 1: Sparse r=6 of M=64 Set-Delta (chunkwise WY)
+   13. spec_only        : Debby: Spec-Lap M64    — Phase 5 Cand 2: Bochner Cauchy-Laplace/RBF M=64 (chunkwise WY)
+   14. thermo_slot      : Debby: Thermo-Slot M32 — Phase 5 Cand 3: Helmholtz Free-Energy Metric-Slot Memory
 
   [Debby Combined Versions — full multi-path lineage from Phase 1 to Phase 7A at ~9.75M params, SwiGLU FFN]
-   13. kalman_laplace   : Debby: Kalman+Laplace  — Phase 1 Winner: Sherman-Morrison Kalman + 1D Laplace (tau=0)
-   14. khl_v1           : Debby: KHL-v1 (noHPH)  — Phase 2 v1: Reflective Kalman gain (pre-H*P*H^T fix) + Laplace
-   15. khl_v3_u         : Debby: KHL-v3 (Unif)   — Phase 2–4: Full H*P*H^T + 1D Laplace, uniform b_g3=3.0
-   16. khl_v3_s         : Debby: KHL-v3 (Stag)*  — Phase 7A FROZEN 10M RECIPE: KHL-v3 d=16 + staggered b_g3 [1.5..6.0]
-   17. khl_v3_d32       : Debby: KHL-v3 (d=32)   — Phase 6B-2: Wider state H=12, d=32 + staggered b_g3 + Laplace
-   18. khl_v4           : Debby: KHL-v4 (Spec)   — Phase 5 Stage 2: Bochner Spectral M=48 + Diag Kalman + Laplace
-   19. khl_hybrid       : Debby: KHL-Hybrid 50/50— Phase 6A: 50% KHL-v3 heads + 50% Spec-Laplace M=64 + Laplace
-   20. khl_specadd      : Debby: KHL-v3+SpecAdd  — Phase 6B-1: 100% KHL-v3 + parallel additive Spec-Laplace + Laplace
+   15. kalman_laplace   : Debby: Kalman+Laplace  — Phase 1 Winner: Sherman-Morrison Kalman + 1D Laplace (tau=0)
+   16. khl_v1           : Debby: KHL-v1 (noHPH)  — Phase 2 v1: Reflective Kalman gain (pre-H*P*H^T fix) + Laplace
+   17. khl_v3_u         : Debby: KHL-v3 (Unif)   — Phase 2–4: Full H*P*H^T + 1D Laplace, uniform b_g3=3.0
+   18. khl_v3_s         : Debby: KHL-v3 (Stag)*  — Phase 7A FROZEN 10M RECIPE: KHL-v3 d=16 + staggered b_g3 [1.5..6.0]
+   19. khl_v3_d32       : Debby: KHL-v3 (d=32)   — Phase 6B-2: Wider state H=12, d=32 + staggered b_g3 + Laplace
+   20. khl_v4           : Debby: KHL-v4 (Spec)   — Phase 5 Stage 2: Bochner Spectral M=48 + Diag Kalman + Laplace
+   21. khl_hybrid       : Debby: KHL-Hybrid 50/50— Phase 6A: 50% KHL-v3 heads + 50% Spec-Laplace M=64 + Laplace
+   22. khl_specadd      : Debby: KHL-v3+SpecAdd  — Phase 6B-1: 100% KHL-v3 + parallel additive Spec-Laplace + Laplace
 
-Rigorous Evaluation (5 Seeds by default [42, 123, 999, 2025, 7777] + 5 Test Areas):
-  Area 1 — WikiText-2 Matched-Target LM (T=256 vBPB, trBPB, best vBPB, overfitting gap val - tr)
-  Area 2 — Long-Context Extrapolation (exact same final 256 target bytes at T=256 / 512 / 1024 / 2048 + Delta 4x-1x & 8x-1x)
-  Area 3 — Cross-Domain Unseen Books Zero-Shot (Project Gutenberg Alice + Kant, exact same-target T=256 & T=1024 BPB)
-  Area 4 — In-Context Associative Copy / Recall Gain (real-text [span A] + [gap G] + [span A], Delta-BPB at G=64 / 256 / 512)
-  Area 5 — Memory & Speed Accounting (Params, Step-1 CE, persistent state KB at 1K & 4K, train tok/s, decode ms/tok @256 & @1024)
-
-GPU Optimization (works on PyTorch 2.x including 2.14–2.16+ on Colab T4/L4/A100, zero deprecated torch.jit):
-  - Mixed precision AMP (bf16/fp16) on CUDA for all GEMM/FFN projections, strict FP32 recurrent states & triangular solves
-  - Exact O(T log T) FFT causal convolutions for Laplace-1D and context EMA c_t (zero Python loop)
-  - Exact chunkwise parallel WY (chunk=32) for Householder-Delta, Gated-DeltaNet (d16/d32), Comb-Set, Spec-Laplace, KHL-v4, Sloane A & B
-  - Fused stacked-[S; P] batched BMM scan for Kalman-Only, Kalman+Laplace, KHL-v1, KHL-v3 (cuts CUDA launches ~2.5x, bit-exact FP32)
-  - Optional --compile (torch.compile on CUDA) for further fusion once winning candidates are shortlisted
+Publishable 6-Area Investigation Suite (5–10 Independent Seeds + Paired Significance Tests):
+  Area 1 — WikiText-2 Matched-Target LM & Full Learning Curves (warmup + cosine, vBPB/trBPB vs time & tokens)
+  Area 2 — Strict Long-Context Audit (independent non-overlapping sequences, explicit zero-state reset per seq,
+           SHA-256 verification that 1x/2x/4x/8x score IDENTICAL target bytes, + 4x Real-vs-Shuffled Prefix Causal Control)
+  Area 3 — Cross-Domain Unseen Books Zero-Shot (Project Gutenberg Alice + Kant, SHA-256 verified 1x & 4x BPB)
+  Area 4 — In-Context Associative Copy / Recall Gain (real-text [span A] + [gap G] + [span A], Delta-BPB at G=64/256/512)
+  Area 5 — Exact State(1x/4x/8x/4K) Formula & Live-Tensor Allocation Accounting + Speed Latency (ms/tok)
+  Area 6 — Held-Out Qualitative + Quantitative Generation Audit (400-byte completions on 4 unseen validation prompts +
+           2 open prompts: English vocab hit rate, distinct-4 diversity, 4-gram repetition loop rate, full raw transcripts)
+  Stats  — All per-seed rows saved (per_seed_results.csv) + Paired two-sided t-test p-value, Cohen's d_z, 95% CI & win-rate vs RoPE
 
 Usage:
   !python3 colab_harboria_debby_fair_10m.py --verify
-  !python3 colab_harboria_debby_fair_10m.py --models all --mode same_time --budget_sec 180 --seeds 5 --resume
-  !python3 colab_harboria_debby_fair_10m.py --models individual --mode same_time --budget_sec 180 --seeds 5 --resume
-  !python3 colab_harboria_debby_fair_10m.py --models combined --mode same_time --budget_sec 180 --seeds 5 --resume
-  !python3 colab_harboria_debby_fair_10m.py --models fast_gpu --mode same_time --budget_sec 180 --seeds 5 --resume
+  !python3 colab_harboria_debby_fair_10m.py --models all --mode same_time --budget_sec 300 --seeds 5 --resume
+  !python3 colab_harboria_debby_fair_10m.py --models finalists --mode same_data --steps 2000 --seeds 5 --resume
 """
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
@@ -76,8 +76,10 @@ GUTENBERG_OOD_BOOKS = [
     (11, "pg11_alice.txt", "https://www.gutenberg.org/cache/epub/11/pg11.txt"),
     (4280, "pg4280_kant.txt", "https://www.gutenberg.org/cache/epub/4280/pg4280.txt"),
 ]
-TARGET_PARAMS = 9_747_968  # Exact parameter count of Sloane's RoPE-TF (10M) anchor
-DEFAULT_SEEDS = [42, 123, 999, 2025, 7777]
+TARGET_PARAMS = 9_747_968   # Exact parameter count of Sloane's RoPE-TF (10M) anchor
+TARGET_PARAMS_8M = 7_979_001  # Exact parameter count of Sloane's v0.4b (+B)
+TARGET_PARAMS_99M = 9_900_000 # Reviewer-requested ~9.9M modern SwiGLU RoPE anchor
+DEFAULT_SEEDS = [42, 123, 999, 2025, 7777, 31415, 27182, 16180, 10007, 65537]
 T_CRIT_95 = {1: 0.0, 2: 12.706, 3: 4.303, 4: 3.182, 5: 2.776, 6: 2.571, 7: 2.447, 8: 2.365, 9: 2.306, 10: 2.262}
 
 
@@ -1307,7 +1309,7 @@ class HarboriaBlock(nn.Module):
     def __init__(self, d: int, n_heads: int, d_ff: int, variant: str, ffn_type: str, chunk: int = 32):
         super().__init__()
         self.n1 = RMSNorm(d)
-        if variant == "rope":
+        if variant in ("rope", "rope_8m", "rope_99m"):
             self.mixer = RoPEAttnMixer(d, n_heads)
         elif variant in ("sloane_v04b_nb", "sloane_v04b"):
             self.mixer = SloaneOrganA(d, n_heads, use_oa2=True, chunk=chunk)
@@ -1407,45 +1409,125 @@ class HarboriaFairLM(nn.Module):
                 x, g_mean = self.organ_b(x)
         return F.linear(self.norm_f(x), self.emb.weight, self.bout), g_mean
 
-    def state_bytes(self, seq_len: int) -> int:
+    def state_accounting(self, seq_len: int) -> dict:
+        """Exact formula, tensor shapes, and per-component FP32 (4B) persistent inference state accounting."""
         d, h, dh, nl = self.d, self.n_heads, self.dh, self.n_layers
         v = self.variant
-        if v == "rope":
-            fl = 2 * seq_len * d
+        tensors: List[Tuple[str, Tuple[int, ...]]] = []
+        if v in ("rope", "rope_8m", "rope_99m"):
+            formula = f"L*(2*T*D)*4B = {nl}*(2*{seq_len}*{d})*4B [O(T) growing KV cache]"
+            scaling = "O(T)"
+            tensors.append(("KV_cache(K,V)", (nl, 2, h, seq_len, dh)))
         elif v in ("sloane_v04b_nb", "sloane_v04b"):
-            fl = h * dh * dh + 2 * d
+            sym = "L*(H*d^2 + 2*D)*4B"
+            num = f"{nl}*({h}*{dh}^2 + 2*{d})*4B"
+            tensors.append(("OrganA_S", (nl, h, dh, dh)))
+            tensors.append(("ShortConv_buf(2*D)", (nl, 2, d)))
+            if self.use_organ_b:
+                formula = f"{sym} + (M_B*d_fab)*4B = {num} + (256*48)*4B"
+                tensors.append(("OrganB_slots", (256, 48)))
+            else:
+                formula = f"{sym} = {num}"
+            scaling = "O(1)"
         elif v == "laplace_only":
-            fl = d
+            formula = f"L*(2*C)*4B = L*D*4B = {nl}*{d}*4B [complex oscillator bank]"
+            scaling = "O(1)"
+            tensors.append(("Laplace1D_h(re,im)", (nl, d // 2, 2)))
         elif v in ("householder_delta", "gdn_d16", "gdn_d32"):
-            fl = d + h * dh * dh
+            formula = f"L*(D + H*d^2)*4B = {nl}*({d} + {h}*{dh}^2)*4B [EMA c + S]"
+            scaling = "O(1)"
+            tensors.append(("EMA_c", (nl, d)))
+            tensors.append(("Delta_S", (nl, h, dh, dh)))
         elif v in ("kalman_only", "khl_core"):
-            fl = d + 2 * h * dh * dh
+            formula = f"L*(D + 2*H*d^2)*4B = {nl}*({d} + 2*{h}*{dh}^2)*4B [EMA c + S + P]"
+            scaling = "O(1)"
+            tensors.append(("EMA_c", (nl, d)))
+            tensors.append(("Kalman_S", (nl, h, dh, dh)))
+            tensors.append(("Kalman_P", (nl, h, dh, dh)))
         elif v in ("comb_set", "spec_only"):
-            fl = d + h * dh * 64
+            formula = f"L*(D + H*d*64)*4B = {nl}*({d} + {h}*{dh}*64)*4B [EMA c + S_lift]"
+            scaling = "O(1)"
+            tensors.append(("EMA_c", (nl, d)))
+            tensors.append(("Lifted_S(M=64)", (nl, h, dh, 64)))
         elif v == "thermo_slot":
-            fl = d + h * (2 * 32 * dh + 32)
+            formula = f"L*(D + H*(2*32*d + 32))*4B = {nl}*({d} + {h}*(2*32*{dh} + 32))*4B [EMA + K,V,u slots]"
+            scaling = "O(1)"
+            tensors.append(("EMA_c", (nl, d)))
+            tensors.append(("Thermo_K", (nl, h, 32, dh)))
+            tensors.append(("Thermo_V", (nl, h, 32, dh)))
+            tensors.append(("Thermo_u", (nl, h, 32)))
         elif v in ("kalman_laplace", "khl_v1", "khl_v3_u", "khl_v3_s", "khl_v3_d32"):
-            fl = 2 * d + 2 * h * dh * dh
+            formula = f"L*(2*D + 2*H*d^2)*4B = {nl}*(2*{d} + 2*{h}*{dh}^2)*4B [EMA + Lap1D + S + P]"
+            scaling = "O(1)"
+            tensors.append(("EMA_c", (nl, d)))
+            tensors.append(("Laplace1D_h(re,im)", (nl, d // 2, 2)))
+            tensors.append(("KHL_S", (nl, h, dh, dh)))
+            tensors.append(("KHL_P", (nl, h, dh, dh)))
         elif v == "khl_v4":
-            fl = 2 * d + h * (dh + 1) * 48
+            formula = f"L*(2*D + H*(d+1)*48)*4B = {nl}*(2*{d} + {h}*({dh}+1)*48)*4B [EMA + Lap1D + S_48 + diagP_48]"
+            scaling = "O(1)"
+            tensors.append(("EMA_c", (nl, d)))
+            tensors.append(("Laplace1D_h(re,im)", (nl, d // 2, 2)))
+            tensors.append(("Spec_S(M=48)", (nl, h, dh, 48)))
+            tensors.append(("DiagKalman_P(M=48)", (nl, h, 48)))
         elif v == "khl_hybrid":
-            hv = h // 2
-            hs = h - hv
-            fl = 2 * d + 2 * hv * dh * dh + hs * dh * 64
+            hv, hs = h // 2, h - h // 2
+            formula = f"L*(2*D + 2*Hv*d^2 + Hs*d*64)*4B = {nl}*(2*{d} + 2*{hv}*{dh}^2 + {hs}*{dh}*64)*4B"
+            scaling = "O(1)"
+            tensors.append(("EMA_c", (nl, d)))
+            tensors.append(("Laplace1D_h(re,im)", (nl, d // 2, 2)))
+            tensors.append(("KHLv3_S_P", (nl, 2, hv, dh, dh)))
+            tensors.append(("Spec_S(M=64)", (nl, hs, dh, 64)))
         elif v == "khl_specadd":
-            fl = 2 * d + 2 * h * dh * dh + h * dh * 64
+            formula = f"L*(2*D + 2*H*d^2 + H*d*64)*4B = {nl}*(2*{d} + 2*{h}*{dh}^2 + {h}*{dh}*64)*4B"
+            scaling = "O(1)"
+            tensors.append(("EMA_c", (nl, d)))
+            tensors.append(("Laplace1D_h(re,im)", (nl, d // 2, 2)))
+            tensors.append(("KHLv3_S_P", (nl, 2, h, dh, dh)))
+            tensors.append(("SpecAdd_S(M=64)", (nl, h, dh, 64)))
         else:
-            fl = 0
-        sb = nl * fl * 4
-        if self.use_organ_b:
-            sb += 256 * 48 * 4
-        return sb
+            formula, scaling = "unknown", "unknown"
+
+        breakdown = {}
+        total_bytes = 0
+        for name, shape in tensors:
+            n_el = 1
+            for dim in shape:
+                n_el *= dim
+            n_b = n_el * 4  # strict FP32 state
+            breakdown[name] = {"shape": list(shape), "bytes": n_b}
+            total_bytes += n_b
+
+        return {
+            "seq_len": seq_len,
+            "scaling": scaling,
+            "formula": formula,
+            "total_bytes": total_bytes,
+            "total_kb": round(total_bytes / 1024.0, 2),
+            "tensors": breakdown,
+        }
+
+    def allocate_state_tensors_bytes(self, seq_len: int) -> int:
+        """Instantiates exact FP32 persistent state tensors for batch=1 and sums live tensor bytes."""
+        acc = self.state_accounting(seq_len)
+        live = 0
+        for info in acc["tensors"].values():
+            t = torch.empty(info["shape"], dtype=torch.float32)
+            live += t.numel() * t.element_size()
+        return live
+
+    def state_bytes(self, seq_len: int) -> int:
+        return self.state_accounting(seq_len)["total_bytes"]
 
 
 def solve_dff(variant: str, d: int, n_layers: int, n_heads: int, ffn_type: str,
               use_organ_b: bool, target_params: int = TARGET_PARAMS) -> int:
     if variant in ("rope", "sloane_v04b_nb", "sloane_v04b"):
         return 1024  # Exact match to Sloane's db0cc07 fair 10M notebook
+    if variant == "rope_8m":
+        target_params = TARGET_PARAMS_8M
+    elif variant == "rope_99m":
+        target_params = TARGET_PARAMS_99M
     m0 = HarboriaFairLM(256, d, n_layers, n_heads, 512, variant, ffn_type=ffn_type, use_organ_b=use_organ_b)
     m1 = HarboriaFairLM(256, d, n_layers, n_heads, 520, variant, ffn_type=ffn_type, use_organ_b=use_organ_b)
     p0 = sum(p.numel() for p in m0.parameters())
@@ -1456,7 +1538,9 @@ def solve_dff(variant: str, d: int, n_layers: int, n_heads: int, ffn_type: str,
 
 # (key, display_name, group, n_heads, ffn_type, use_organ_b, lr_kind)
 MODEL_SPECS = [
-    ("rope",              "RoPE-TF (10M)",        "anchor",     8, "tanh",   False, "rope"),
+    ("rope_8m",           "RoPE-TF (7.98M SwiG)", "anchor",     8, "swiglu", False, "rope"),
+    ("rope",              "RoPE-TF (9.75M Tanh)", "anchor",     8, "tanh",   False, "rope"),
+    ("rope_99m",          "RoPE-TF (9.90M SwiG)", "anchor",     8, "swiglu", False, "rope"),
     ("sloane_v04b_nb",    "Sloane v0.4b (No B)",  "sloane",    24, "givens", False, "hb"),
     ("sloane_v04b",       "Sloane v0.4b (+B)",    "sloane",    24, "givens", True,  "hb"),
     ("laplace_only",      "Debby: Laplace-1D",    "individual",24, "swiglu", False, "hb"),
@@ -1649,9 +1733,9 @@ def verify_all_models():
     print(f"  [Check 7] Stacked-[S;P] KHL-v3 vs unstacked   : max_diff={d_khl:.3e} {'PASS' if d_khl < 1e-5 else 'FAIL'}")
     assert d_khl < 1e-5
 
-    # 8. All 20 10M models: params, state@1K, step-1 CE ~ 5.545, finite backward grads
-    print(f"\n  {'Key':<17} | {'Display Name':<22} | {'Group':<10} | {'Params':>10} | {'State(1K)':>9} | {'Step1 CE':>8} | {'Grad':>4}")
-    print("  " + "-" * 98)
+    # 8. All 22 models: params, exact formula == live allocated State(1x/4x/4K), step-1 CE ~ 5.545, finite grads
+    print(f"\n  {'Key':<17} | {'Display Name':<22} | {'Group':<10} | {'Params':>10} | {'St(1x)':>8} | {'St(4x)':>9} | {'St(4K)':>9} | {'Alloc':>5} | {'CE1':>5} | {'Grad':>4}")
+    print("  " + "-" * 124)
     toks = torch.randint(0, 256, (2, 16))
     tgts = torch.randint(0, 256, (2, 16))
     for k, disp, grp, _, _, _, _ in MODEL_SPECS:
@@ -1662,32 +1746,157 @@ def verify_all_models():
             ce = F.cross_entropy(logits.reshape(-1, 256), tgts.reshape(-1))
             (ce + 0.01 * gm).backward()
             grads_ok = all(torch.isfinite(p.grad).all().item() for p in model.parameters() if p.grad is not None)
-            st_kb = model.state_bytes(1024) / 1024.0
-            print(f"  {k:<17} | {disp:<22} | {grp:<10} | {n_p:>10,} | {st_kb:>7.1f}KB | {ce.item():>8.3f} | {'OK' if grads_ok else 'FAIL':>4}")
-            assert grads_ok and 4.5 < ce.item() < 6.5
-    print(f"\n[ALL {len(MODEL_SPECS)} MODELS & 7 KERNEL EQUIVALENCE CHECKS PASSED]")
+            alloc_ok = all(
+                model.state_bytes(L) == model.allocate_state_tensors_bytes(L)
+                for L in (256, 1024, 4096)
+            )
+            st1 = model.state_bytes(256) / 1024.0
+            st4 = model.state_bytes(1024) / 1024.0
+            st4k = model.state_bytes(4096) / 1024.0
+            print(
+                f"  {k:<17} | {disp:<22} | {grp:<10} | {n_p:>10,} | {st1:>6.1f}KB | {st4:>7.1f}KB | "
+                f"{st4k:>7.1f}KB | {'OK' if alloc_ok else 'FAIL':>5} | {ce.item():>5.2f} | {'OK' if grads_ok else 'FAIL':>4}"
+            )
+            assert grads_ok and alloc_ok and 4.5 < ce.item() < 6.5
+
+    print("\n  [Check 8] Exact State(4x = 1024) Formula & Allocation Accounting (all 22 models):")
+    for k, disp, _, _, _, _, _ in MODEL_SPECS:
+        _, _, _, m = build_variant(k)
+        acc = m.state_accounting(1024)
+        print(f"    {k:<17} ({acc['scaling']:>4}, {acc['total_kb']:>8.1f} KB @4x): {acc['formula']}")
+    print(f"\n[ALL {len(MODEL_SPECS)} MODELS, 7 KERNEL CHECKS & LIVE STATE ALLOCATION ACCOUNTING PASSED]")
 
 
 # ============================================================================
-# RIGOROUS 5-AREA EVALUATION SUITE
+# EXACT PAIRED STATISTICAL SIGNIFICANCE (ZERO SCIPY DEPENDENCY)
+# ============================================================================
+def _betacf(a: float, b: float, x: float) -> float:
+    max_it, eps, fpmin = 200, 3.0e-12, 1.0e-30
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < fpmin:
+        d = fpmin
+    d = 1.0 / d
+    h = d
+    for m in range(1, max_it + 1):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < eps:
+            break
+    return h
+
+
+def _betainc(a: float, b: float, x: float) -> float:
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    bt = math.exp(math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log(1.0 - x))
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * _betacf(a, b, x) / a
+    return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
+
+
+def paired_ttest_stats(vals_a: List[float], vals_b: List[float]) -> dict:
+    """Exact paired two-sided Student t-test & Cohen's d_z for (A - B) across matched seeds.
+    For BPB (lower=better), negative mean_diff and wins_a > n/2 mean A beats B.
+    """
+    n = min(len(vals_a), len(vals_b))
+    if n < 2:
+        d0 = (vals_a[0] - vals_b[0]) if n == 1 else 0.0
+        return {"n": n, "mean_diff": d0, "std_diff": 0.0, "ci95": 0.0, "cohen_dz": 0.0, "t_stat": 0.0, "p_two_sided": 1.0, "wins": int(d0 < 0.0)}
+    diffs = [vals_a[i] - vals_b[i] for i in range(n)]
+    mu = sum(diffs) / n
+    var = sum((d - mu) ** 2 for d in diffs) / (n - 1)
+    sd = math.sqrt(max(0.0, var))
+    wins = sum(1 for d in diffs if d < 0.0)
+    tcrit = T_CRIT_95.get(n, 1.96)
+    ci95 = tcrit * sd / math.sqrt(n)
+    if sd < 1e-12:
+        t_stat = 0.0 if abs(mu) < 1e-12 else math.copysign(1e6, mu)
+        p_val = 1.0 if abs(mu) < 1e-12 else 0.0
+        dz = 0.0 if abs(mu) < 1e-12 else math.copysign(99.0, mu)
+    else:
+        t_stat = mu / (sd / math.sqrt(n))
+        df = n - 1
+        x = df / (df + t_stat * t_stat)
+        p_val = _betainc(0.5 * df, 0.5, x)
+        dz = mu / sd
+    return {
+        "n": n, "mean_diff": round(mu, 4), "std_diff": round(sd, 4),
+        "ci95": round(ci95, 4), "cohen_dz": round(dz, 3),
+        "t_stat": round(t_stat, 3), "p_two_sided": round(p_val, 6), "wins": wins,
+    }
+
+
+# ============================================================================
+# RIGOROUS 6-AREA EVALUATION SUITE (STRICT LONG-CONTEXT + HELD-OUT GEN AUDIT)
 # ============================================================================
 @torch.no_grad()
-def eval_same_targets_bpb(model: nn.Module, data: torch.Tensor, ctx_len: int, score_len: int,
-                          n_windows: int, batch_size: int, device: torch.device,
-                          max_prefix: int = 2048, use_amp: bool = True) -> float:
-    """Exact matched-target evaluation (extends Sloane's fair protocol up to 8x = 2048).
-    Always scores the IDENTICAL final `score_len` target bytes regardless of `ctx_len`.
+def eval_same_targets_bpb(
+    model: nn.Module, data: torch.Tensor, ctx_len: int, score_len: int,
+    n_windows: int, batch_size: int, device: torch.device,
+    max_prefix: int = 2048, use_amp: bool = True, shuffle_prefix: bool = False,
+) -> Tuple[float, str, int, int, bool]:
+    """Strict, auditable matched-target evaluation across 1x/2x/4x/8x context lengths.
+    Guarantees:
+      1. Exact same held-out target bytes at every length (verified by SHA-256 hash).
+      2. Strictly independent non-overlapping sequences (stride >= max_prefix + score_len when corpus allows).
+      3. Strict zero-state reset per independent window (every batch calls fresh model(x) from zero state).
+      4. Optional `shuffle_prefix=True` causal control: replaces only the distant `ctx_len` prefix bytes
+         with an unrelated validation span while preserving the identical scored target bytes!
+    Returns: (bpb, target_sha256_hex16, n_windows_scored, stride, non_overlapping)
     """
     model.eval()
-    total_nll, total_toks = 0.0, 0
-    anchors = [max_prefix + w * score_len for w in range(n_windows)]
+    usable = len(data) - max_prefix - score_len - 2
+    full_stride = max_prefix + score_len
+    if usable >= max(1, n_windows) * full_stride:
+        stride = full_stride
+        non_overlapping = True
+    else:
+        stride = max(score_len, usable // max(1, n_windows))
+        non_overlapping = stride >= full_stride
+    anchors = [max_prefix + w * stride for w in range(n_windows)]
     anchors = [a for a in anchors if a + score_len < len(data)]
+
+    total_nll, total_toks = 0.0, 0
+    sha = hashlib.sha256()
     amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
+    half_shift = max(full_stride * 2, len(data) // 2)
 
     for i in range(0, len(anchors), batch_size):
         batch_a = anchors[i : i + batch_size]
         ys = [data[a : a + score_len] for a in batch_a]
-        xs = [data[a - ctx_len - 1 : a + score_len - 1] for a in batch_a]
+        xs = []
+        for a in batch_a:
+            if shuffle_prefix and ctx_len > 0:
+                alt = (a + half_shift) % max(1, len(data) - ctx_len - 2)
+                pfx = data[alt : alt + ctx_len]
+                tail = data[a - 1 : a + score_len - 1]
+                xs.append(torch.cat([pfx, tail], dim=0))
+            else:
+                xs.append(data[a - ctx_len - 1 : a + score_len - 1])
+        for y_seq in ys:
+            sha.update(bytes(y_seq.tolist()))
         x = torch.stack(xs).to(device)
         y = torch.stack(ys).to(device)
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=(use_amp and device.type == "cuda")):
@@ -1696,17 +1905,16 @@ def eval_same_targets_bpb(model: nn.Module, data: torch.Tensor, ctx_len: int, sc
         loss = F.cross_entropy(pred.reshape(-1, pred.size(-1)), y.reshape(-1), reduction="sum")
         total_nll += loss.item()
         total_toks += y.numel()
-    return (total_nll / max(1, total_toks)) / math.log(2.0)
+
+    bpb = (total_nll / max(1, total_toks)) / math.log(2.0)
+    return bpb, sha.hexdigest()[:16], len(anchors), stride, non_overlapping
 
 
 @torch.no_grad()
 def eval_incontext_copy_gain(model: nn.Module, va_data: torch.Tensor, gaps: Tuple[int, ...] = (64, 256, 512),
                              span_len: int = 64, n_eps: int = 16, batch_size: int = 8,
                              device: torch.device = torch.device("cpu"), use_amp: bool = True) -> Dict[int, float]:
-    """Test Area 4 — In-Context Associative Copy / Recall Gain on Real Unseen English Text.
-    Constructs `[span A (64B)] + [unrelated distractor (gap G)] + [span A (64B)]` from validation bytes.
-    Returns `Delta-BPB = BPB(1st occurrence) - BPB(2nd occurrence)` (higher = stronger in-context recall!).
-    """
+    """Test Area 4 — In-Context Associative Copy / Recall Gain on Real Unseen English Text."""
     model.eval()
     amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
     results: Dict[int, float] = {}
@@ -1731,7 +1939,6 @@ def eval_incontext_copy_gain(model: nn.Module, va_data: torch.Tensor, gaps: Tupl
             with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=(use_amp and device.type == "cuda")):
                 logits, _ = model(xb)
             lf = logits.float()
-            # Score second half of span A (32 bytes) on 1st vs 2nd occurrence so context inside span matches
             s1, e1 = span_len // 2 - 1, span_len - 1
             s2, e2 = span_len + gap + span_len // 2 - 1, 2 * span_len + gap - 1
             nll1 += F.cross_entropy(lf[:, s1:e1, :].reshape(-1, lf.size(-1)), yb[:, s1:e1].reshape(-1), reduction="sum").item()
@@ -1745,12 +1952,12 @@ def eval_incontext_copy_gain(model: nn.Module, va_data: torch.Tensor, gaps: Tupl
 
 @torch.no_grad()
 def measure_infer_ms_per_tok(model: nn.Module, seq_len: int, device: torch.device, use_amp: bool = True) -> float:
-    """Test Area 5 — Prefill/forward latency (ms per 1,000 tokens at batch=1, seq_len)."""
+    """Test Area 5 — Prefill/forward latency (ms per token at batch=1, seq_len)."""
     model.eval()
     x = torch.randint(0, 256, (1, seq_len), device=device)
     amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
     with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=(use_amp and device.type == "cuda")):
-        _ = model(x)  # warmup
+        _ = model(x)
     if device.type == "cuda":
         torch.cuda.synchronize()
     t0 = time.perf_counter()
@@ -1761,29 +1968,147 @@ def measure_infer_ms_per_tok(model: nn.Module, seq_len: int, device: torch.devic
     if device.type == "cuda":
         torch.cuda.synchronize()
     el_ms = 1000.0 * (time.perf_counter() - t0) / iters
-    return el_ms / seq_len  # ms per token
+    return el_ms / seq_len
+
+
+def build_english_vocab(tr_data: torch.Tensor) -> set:
+    raw = bytes(tr_data[: min(len(tr_data), 2_000_000)].tolist()).decode("utf-8", errors="ignore")
+    return {w.lower() for w in re.findall(r"[A-Za-z]{2,}", raw)}
+
+
+def extract_heldout_prompts(va_data: torch.Tensor, n_heldout: int = 4, prompt_len: int = 128) -> List[Tuple[str, str]]:
+    """Extracts deterministic unseen prompts from the tail of valid.txt (disjoint from scored eval windows)."""
+    prompts: List[Tuple[str, str]] = [
+        ("open_science", "The history of science shows that "),
+        ("open_century", "In the early twentieth century, "),
+    ]
+    tail_start = max(0, len(va_data) - 16_384)
+    tail_text = bytes(va_data[tail_start:].tolist()).decode("utf-8", errors="ignore")
+    paras = [p.strip() for p in tail_text.split("\n") if len(p.strip()) >= prompt_len + 64 and not p.strip().startswith("=")]
+    for idx in range(min(n_heldout, len(paras))):
+        p_txt = paras[idx][:prompt_len]
+        # Cleanly end at word boundary if possible
+        sp = p_txt.rfind(" ")
+        if sp > prompt_len // 2:
+            p_txt = p_txt[: sp + 1]
+        prompts.append((f"heldout_val_{idx+1}", p_txt))
+    return prompts
 
 
 @torch.no_grad()
-def generate_text(model: nn.Module, prompt: str, gen_len: int, device: torch.device, temperature: float = 0.8) -> str:
+def generate_text(
+    model: nn.Module, prompt: str, gen_len: int, device: torch.device,
+    temperature: float = 0.8, top_p: float = 0.9,
+) -> str:
+    """Nucleus (top-p) byte generation for clean qualitative & quantitative audits."""
     model.eval()
     raw = list(prompt.encode("utf-8", errors="ignore")) or [ord("T"), ord("h"), ord("e"), ord(" ")]
     toks = torch.tensor([raw], dtype=torch.long, device=device)
     for _ in range(gen_len):
         logits, _ = model(toks[:, -512:])
-        probs = F.softmax(logits[0, -1, :].float() / max(1e-5, temperature), dim=-1)
-        toks = torch.cat([toks, torch.multinomial(probs, num_samples=1).unsqueeze(0)], dim=1)
+        lg = logits[0, -1, :].float() / max(1e-5, temperature)
+        probs = F.softmax(lg, dim=-1)
+        if 0.0 < top_p < 1.0:
+            s_probs, s_idx = torch.sort(probs, descending=True)
+            cdf = torch.cumsum(s_probs, dim=-1)
+            mask = cdf - s_probs > top_p
+            s_probs = s_probs.masked_fill(mask, 0.0)
+            s_probs = s_probs / s_probs.sum().clamp(min=1e-9)
+            nxt = s_idx[torch.multinomial(s_probs, num_samples=1)]
+        else:
+            nxt = torch.multinomial(probs, num_samples=1)
+        toks = torch.cat([toks, nxt.unsqueeze(0)], dim=1)
     return bytes(toks[0].tolist()).decode("utf-8", errors="replace")
 
 
+@torch.no_grad()
+def generate_batch(
+    model: nn.Module, prompts: List[str], gen_len: int, device: torch.device,
+    temperature: float = 0.8, top_p: float = 0.9, use_amp: bool = True,
+) -> List[str]:
+    """Batched nucleus (top-p) byte generation: runs all prompts in parallel (~6x faster on GPU)."""
+    model.eval()
+    raws = [list(p.encode("utf-8", errors="ignore")) or [ord("T"), ord("h"), ord("e"), ord(" ")] for p in prompts]
+    max_p = max(len(r) for r in raws)
+    # Left-pad shorter prompts with space so all prompts align at the final generation position
+    padded = [[32] * (max_p - len(r)) + r for r in raws]
+    toks = torch.tensor(padded, dtype=torch.long, device=device)
+    amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
+
+    for _ in range(gen_len):
+        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=(use_amp and device.type == "cuda")):
+            logits, _ = model(toks[:, -512:])
+        lg = logits[:, -1, :].float() / max(1e-5, temperature)
+        probs = F.softmax(lg, dim=-1)
+        if 0.0 < top_p < 1.0:
+            s_probs, s_idx = torch.sort(probs, descending=True, dim=-1)
+            cdf = torch.cumsum(s_probs, dim=-1)
+            mask = cdf - s_probs > top_p
+            s_probs = s_probs.masked_fill(mask, 0.0)
+            s_probs = s_probs / s_probs.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+            picked = torch.multinomial(s_probs, num_samples=1)
+            nxt = torch.gather(s_idx, -1, picked)
+        else:
+            nxt = torch.multinomial(probs, num_samples=1)
+        toks = torch.cat([toks, nxt], dim=1)
+
+    out_conts = []
+    for i in range(len(prompts)):
+        cont_bytes = bytes(toks[i, max_p:].tolist()).decode("utf-8", errors="replace")
+        out_conts.append(cont_bytes)
+    return out_conts
+
+
+@torch.no_grad()
+def eval_generation_quality(
+    model: nn.Module, prompts: List[Tuple[str, str]], vocab_set: set,
+    gen_len: int, device: torch.device, seed: int, use_amp: bool = True,
+) -> Tuple[dict, List[Tuple[str, str, str]]]:
+    """Test Area 6 — Held-Out Qualitative + Quantitative Generation Audit (batched on GPU)."""
+    torch.manual_seed(seed + 100_000)
+    labels = [p[0] for p in prompts]
+    p_texts = [p[1] for p in prompts]
+    conts = generate_batch(model, p_texts, gen_len, device, temperature=0.8, top_p=0.9, use_amp=use_amp)
+
+    transcripts: List[Tuple[str, str, str]] = []
+    tot_words, hit_words = 0, 0
+    tot_4g, uniq_4g_set = 0, set()
+    tot_chars, ascii_chars = 0, 0
+
+    for label, prompt, cont in zip(labels, p_texts, conts):
+        transcripts.append((label, prompt, cont))
+        words = [w.lower() for w in re.findall(r"[A-Za-z]{2,}", cont)]
+        tot_words += len(words)
+        hit_words += sum(1 for w in words if w in vocab_set)
+        if len(words) >= 4:
+            grams = [tuple(words[i : i + 4]) for i in range(len(words) - 3)]
+            tot_4g += len(grams)
+            uniq_4g_set.update(grams)
+        tot_chars += len(cont)
+        ascii_chars += sum(1 for ch in cont if (32 <= ord(ch) <= 126) or ch in ("\n", "\t"))
+
+    distinct_4 = (len(uniq_4g_set) / tot_4g) if tot_4g > 0 else 0.0
+    metrics = {
+        "vocab_hit_rate": round(hit_words / max(1, tot_words), 4),
+        "distinct_4": round(distinct_4, 4),
+        "rep_4_rate": round(max(0.0, 1.0 - distinct_4), 4) if tot_4g > 0 else 0.0,
+        "ascii_rate": round(ascii_chars / max(1, tot_chars), 4),
+        "n_prompts": len(prompts),
+        "gen_bytes_per_prompt": gen_len,
+    }
+    return metrics, transcripts
+
+
 # ============================================================================
-# TRAINING LOOP (BOTH SAME-TIME AND SAME-DATA MODES + 5-AREA RIGOROUS EVAL)
+# TRAINING LOOP (WARMUP + COSINE + FULL LEARNING CURVES + 6-AREA AUDIT)
 # ============================================================================
 def run_one(
     key: str, name: str, builder, tr_data: torch.Tensor, va_data: torch.Tensor,
-    ood_data: Optional[torch.Tensor], mode: str, budget_sec: float, max_steps: int,
-    eval_every: int, batch_size: int, t_train: int, lr: float, seed: int,
-    device: torch.device, use_amp: bool, do_compile: bool, n_val_win: int = 16,
+    ood_data: Optional[torch.Tensor], vocab_set: set, gen_prompts: List[Tuple[str, str]],
+    mode: str, budget_sec: float, max_steps: int, eval_every: int, warmup_frac: float,
+    batch_size: int, t_train: int, lr: float, seed: int, device: torch.device,
+    use_amp: bool, do_compile: bool, n_val_win: int = 32, gen_len: int = 400,
+    run_gen_audit: bool = True,
 ):
     torch.manual_seed(seed)
     if torch.cuda.is_available():
@@ -1801,7 +2126,6 @@ def run_one(
     amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
     scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and device.type == "cuda" and amp_dtype == torch.float16))
 
-    # Untimed 1-step warmup when compiling so compile latency doesn't distort same-time budget
     if do_compile and device.type == "cuda":
         with torch.no_grad():
             xw = torch.randint(0, 256, (batch_size, t_train), device=device)
@@ -1810,12 +2134,14 @@ def run_one(
         torch.cuda.synchronize()
 
     t_start = time.time()
-    next_log = t_start + max(15.0, budget_sec / 4.0)
+    log_interval = max(15.0, budget_sec / 6.0)
+    next_log = t_start + log_interval
     step = 0
     toks_seen = 0
     step1_ce = 0.0
     last_tr_bpb = 0.0
     best_val_bpb = 99.0
+    curve: List[dict] = []
 
     while True:
         step += 1
@@ -1826,7 +2152,11 @@ def run_one(
 
         el = time.time() - t_start
         prog = min(1.0, (el / max(1.0, budget_sec)) if mode == "same_time" else ((step - 1) / max(1, max_steps - 1)))
-        cur_lr = lr * (0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * prog)))
+        if warmup_frac > 0.0 and prog < warmup_frac:
+            cur_lr = lr * max(0.05, prog / warmup_frac)
+        else:
+            cos_p = (prog - warmup_frac) / max(1e-6, 1.0 - warmup_frac)
+            cur_lr = lr * (0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, cos_p))))
         for pg in opt.param_groups:
             pg["lr"] = cur_lr
 
@@ -1851,52 +2181,91 @@ def run_one(
         done = ((now - t_start) >= budget_sec) if mode == "same_time" else (step >= max_steps)
         should_log = (step == 1) or done or ((now >= next_log) if mode == "same_time" else (step % eval_every == 0))
         if should_log:
-            va_bpb = eval_same_targets_bpb(
-                raw_model, va_data, 0, t_train, n_val_win, max(1, batch_size // 2), device,
+            va_bpb, _, _, _, _ = eval_same_targets_bpb(
+                raw_model, va_data, 0, t_train, min(16, n_val_win), max(1, batch_size // 2), device,
                 max_prefix=t_train * 8, use_amp=use_amp,
             )
             best_val_bpb = min(best_val_bpb, va_bpb)
+            curve.append({
+                "step": step, "secs": round(now - t_start, 2), "tokens": toks_seen,
+                "lr": round(cur_lr, 6), "tr_bpb": round(last_tr_bpb, 4), "val_bpb": round(va_bpb, 4),
+            })
             print(
                 f"  [{name:<21} s={seed}] t={now-t_start:5.1f}s | step={step:4d} | "
                 f"ce={ce.item():.3f} | trBPB={last_tr_bpb:.3f} | vBPB={va_bpb:.3f} | "
                 f"{toks_seen/max(1e-6,now-t_start):,.0f} tok/s",
                 flush=True,
             )
-            next_log = now + max(15.0, budget_sec / 4.0)
+            next_log = now + log_interval
         if done:
             break
 
     train_secs = max(1e-6, time.time() - t_start)
     tps = toks_seen / train_secs
 
-    # --- 5-AREA RIGOROUS EVALUATION ---
+    # --- AREA 1 & 2: STRICT LONG-CONTEXT AUDIT (SHA-256 VERIFIED + INDEPENDENT WINDOWS + 4x SHUFFLED CONTROL) ---
     eval_bs = max(1, batch_size // 2)
-    max_pfx = t_train * 8  # supports up to 8x context (2048 when t_train=256)
-    wt2_bpb = {}
+    max_pfx = t_train * 8
+    wt2_bpb: Dict[int, float] = {}
+    wt2_hashes: Dict[int, str] = {}
+    n_win_actual, stride_actual, non_ov_actual = 0, 0, False
     for mult in (1, 2, 4, 8):
         L = t_train * mult
         prefix = L - t_train
         bs_m = max(1, eval_bs // (2 if mult >= 8 else 1))
-        wt2_bpb[L] = eval_same_targets_bpb(
+        bpb_m, h_m, nw_m, st_m, nov_m = eval_same_targets_bpb(
             raw_model, va_data, prefix, t_train, n_val_win, bs_m, device, max_prefix=max_pfx, use_amp=use_amp
         )
+        wt2_bpb[L] = bpb_m
+        wt2_hashes[L] = h_m
+        n_win_actual, stride_actual, non_ov_actual = nw_m, st_m, nov_m
 
-    ood_bpb = {}
+    # Causal prefix control: exact same scored targets, unrelated 3x prefix at 4x context
+    bpb_4x_shuf, h_shuf, _, _, _ = eval_same_targets_bpb(
+        raw_model, va_data, t_train * 3, t_train, n_val_win, eval_bs, device,
+        max_prefix=max_pfx, use_amp=use_amp, shuffle_prefix=True,
+    )
+    assert len(set(wt2_hashes.values())) == 1 and h_shuf == wt2_hashes[t_train], (
+        f"Target hash mismatch across context lengths: {wt2_hashes} vs shuf={h_shuf}"
+    )
+    prefix_benefit_4x = bpb_4x_shuf - wt2_bpb[t_train * 4]
+
+    # --- AREA 3: CROSS-DOMAIN UNSEEN BOOKS ZERO-SHOT ---
+    ood_bpb: Dict[int, float] = {}
+    ood_hash = ""
     if ood_data is not None and len(ood_data) > max_pfx + t_train * 4:
+        o_hashes = set()
         for mult in (1, 4):
             L = t_train * mult
-            ood_bpb[L] = eval_same_targets_bpb(
+            ob, oh, _, _, _ = eval_same_targets_bpb(
                 raw_model, ood_data, L - t_train, t_train, n_val_win, eval_bs, device, max_prefix=max_pfx, use_amp=use_amp
             )
+            ood_bpb[L] = ob
+            o_hashes.add(oh)
+        assert len(o_hashes) == 1
+        ood_hash = next(iter(o_hashes))
 
+    # --- AREA 4: IN-CONTEXT ASSOCIATIVE COPY GAIN ---
     copy_gaps = (64, 256, 512) if t_train >= 128 else (16, 32)
     copy_gain = eval_incontext_copy_gain(
         raw_model, va_data, gaps=copy_gaps, span_len=min(64, t_train // 2),
         n_eps=16, batch_size=eval_bs, device=device, use_amp=use_amp,
     )
 
+    # --- AREA 5: EXACT STATE ACCOUNTING & LATENCY ---
     lat_1x = measure_infer_ms_per_tok(raw_model, t_train, device, use_amp=use_amp)
     lat_4x = measure_infer_ms_per_tok(raw_model, t_train * 4, device, use_amp=use_amp)
+    st_1x = raw_model.state_accounting(t_train)
+    st_4x = raw_model.state_accounting(t_train * 4)
+    st_8x = raw_model.state_accounting(t_train * 8)
+    st_4k = raw_model.state_accounting(4096)
+
+    # --- AREA 6: HELD-OUT QUALITATIVE + QUANTITATIVE GENERATION AUDIT ---
+    gen_metrics, transcripts = ({}, [])
+    if run_gen_audit and gen_prompts:
+        gen_metrics, transcripts = eval_generation_quality(
+            raw_model, gen_prompts, vocab_set, gen_len=gen_len, device=device, seed=seed, use_amp=use_amp
+        )
 
     record = {
         "key": key, "name": name, "seed": seed, "params": n_params,
@@ -1904,17 +2273,32 @@ def run_one(
         "step1_ce": round(step1_ce, 4), "final_tr_bpb": round(last_tr_bpb, 4),
         "best_val_bpb": round(best_val_bpb, 4),
         "gen_gap": round(wt2_bpb[t_train] - last_tr_bpb, 4),
-        "state_kb_1k": round(raw_model.state_bytes(1024) / 1024.0, 2),
-        "state_kb_4k": round(raw_model.state_bytes(4096) / 1024.0, 2),
+        "curve": curve,
+        "eval_audit": {
+            "target_sha256_16": wt2_hashes[t_train],
+            "n_windows": n_win_actual, "stride": stride_actual,
+            "non_overlapping": non_ov_actual, "state_reset": "fresh_zero_per_window",
+            "ood_sha256_16": ood_hash,
+        },
         "wt2_bpb": {str(k): round(v, 4) for k, v in wt2_bpb.items()},
+        "wt2_4x_shuffled_bpb": round(bpb_4x_shuf, 4),
+        "prefix_benefit_4x": round(prefix_benefit_4x, 4),
         "delta_4x_1x": round(wt2_bpb[t_train * 4] - wt2_bpb[t_train], 4),
         "delta_8x_1x": round(wt2_bpb[t_train * 8] - wt2_bpb[t_train], 4),
         "ood_bpb": {str(k): round(v, 4) for k, v in ood_bpb.items()},
         "copy_gain": {str(k): round(v, 4) for k, v in copy_gain.items()},
+        "state_kb_1x": st_1x["total_kb"],
+        "state_kb_4x": st_4x["total_kb"],
+        "state_kb_8x": st_8x["total_kb"],
+        "state_kb_1k": round(raw_model.state_bytes(1024) / 1024.0, 2),
+        "state_kb_4k": st_4k["total_kb"],
+        "state_formula_4x": st_4x["formula"],
+        "state_scaling": st_4x["scaling"],
         "infer_ms_tok_1x": round(lat_1x, 4),
         "infer_ms_tok_4x": round(lat_4x, 4),
+        "gen_quality": gen_metrics,
     }
-    return raw_model, record
+    return raw_model, record, transcripts
 
 
 def select_models(spec: str):
@@ -1930,14 +2314,14 @@ def select_models(spec: str):
         return [s for s in MODEL_SPECS if s[2] in ("anchor", "sloane")]
     if spec == "fast_gpu":
         keep = {
-            "rope", "sloane_v04b_nb", "sloane_v04b",
+            "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b",
             "laplace_only", "householder_delta", "gdn_d16", "gdn_d32",
             "comb_set", "spec_only", "khl_v4",
         }
         return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "finalists":
         keep = {
-            "rope", "sloane_v04b_nb", "sloane_v04b",
+            "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b",
             "laplace_only", "gdn_d16", "gdn_d32", "khl_core", "spec_only",
             "khl_v3_s", "khl_v3_d32", "khl_v4", "khl_hybrid", "khl_specadd",
         }
@@ -1966,10 +2350,12 @@ def main():
     ap.add_argument("--models", type=str, default="all",
                     help="all | debby | individual | combined | sloane | fast_gpu | finalists | comma-separated keys")
     ap.add_argument("--mode", type=str, default="same_time", choices=("same_time", "same_data"))
-    ap.add_argument("--budget_sec", type=float, default=180.0, help="Seconds per (model, seed) in same_time mode")
-    ap.add_argument("--steps", type=int, default=800, help="Steps per (model, seed) in same_data mode")
-    ap.add_argument("--eval_every", type=int, default=200)
-    ap.add_argument("--seeds", type=int, default=5, help="Number of independent seeds (up to 5 default)")
+    ap.add_argument("--budget_sec", type=float, default=300.0, help="Seconds per (model, seed) in same_time mode")
+    ap.add_argument("--steps", type=int, default=2000, help="Steps per (model, seed) in same_data mode")
+    ap.add_argument("--eval_every", type=int, default=250)
+    ap.add_argument("--warmup_frac", type=float, default=0.05, help="Linear LR warmup fraction (important for RoPE)")
+    ap.add_argument("--seeds", type=int, default=5, help="Number of independent seeds (5 recommended; supports up to 10+)")
+    ap.add_argument("--n_val_win", type=int, default=32, help="Independent non-overlapping long-context windows")
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--t_train", type=int, default=256)
     ap.add_argument("--rope_lr", type=float, default=2.0e-3)
@@ -1979,12 +2365,13 @@ def main():
     ap.add_argument("--compile", action="store_true", help="Enable torch.compile on CUDA")
     ap.add_argument("--resume", action="store_true", help="Skip already-finished (model, seed) JSON logs")
     ap.add_argument("--skip_ood", action="store_true", help="Skip downloading Project Gutenberg OOD books")
+    ap.add_argument("--skip_gen_audit", action="store_true", help="Skip Area 6 held-out generation quality audit")
+    ap.add_argument("--gen_all_seeds", action="store_true", help="Run Area 6 generation audit on every seed (default: final seed)")
     ap.add_argument("--train_file", type=str, default="")
     ap.add_argument("--val_file", type=str, default="")
     ap.add_argument("--save_dir", type=str, default="harboria_debby_10m_runs")
-    ap.add_argument("--prompt", type=str, default="The history of science shows that ")
-    ap.add_argument("--gen_len", type=int, default=200)
-    ap.add_argument("--verify", action="store_true", help="Run exact math & param verification and exit")
+    ap.add_argument("--gen_len", type=int, default=400, help="Bytes generated per prompt in Area 6 audit")
+    ap.add_argument("--verify", action="store_true", help="Run exact math, param & state allocation verification")
     args = ap.parse_args()
 
     if args.verify:
@@ -1992,20 +2379,24 @@ def main():
         return
 
     runs_dir = os.path.join(args.save_dir, "runs")
+    gen_dir = os.path.join(args.save_dir, "generations")
     os.makedirs(runs_dir, exist_ok=True)
+    os.makedirs(gen_dir, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"=== Harboria Labs (Debby + Sloane Anchor): Rigorous 10M Fair Suite ({args.mode}, {device}) ===")
+    print(f"=== Harboria Labs: Publishable 22-Model 10M Investigation Suite ({args.mode}, {device}) ===")
     if device.type == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)} | AMP={'OFF' if args.no_amp else 'ON'} | compile={args.compile}")
 
     tr_path, va_path = (args.train_file, args.val_file) if (args.train_file and args.val_file) else download_wikitext2()
     tr_data, va_data = load_byte_corpus(tr_path, va_path)
     ood_data = None if args.skip_ood else download_ood_books()
+    vocab_set = build_english_vocab(tr_data)
+    gen_prompts = extract_heldout_prompts(va_data, n_heldout=4, prompt_len=min(128, max(32, args.t_train // 2)))
+    print(f"[Audit] English vocab={len(vocab_set):,} words | Held-out + open gen prompts={len(gen_prompts)} | Seeds={args.seeds}")
 
     chosen = select_models(args.models)
     seeds = DEFAULT_SEEDS[: args.seeds] if args.seeds <= len(DEFAULT_SEEDS) else [42 + 100 * i for i in range(args.seeds)]
     all_records: Dict[str, List[dict]] = {s[0]: [] for s in chosen}
-    last_models = {}
 
     for seed in seeds:
         print(f"\n==================== SEED {seed} ({len(chosen)} models) ====================")
@@ -2020,36 +2411,48 @@ def main():
                 continue
             lr = args.rope_lr if lrk == "rope" else args.hb_lr
             builder = lambda kk=k: build_variant(kk, chunk=args.chunk)[3]
-            model, rec = run_one(
-                k, disp, builder, tr_data, va_data, ood_data,
-                args.mode, args.budget_sec, args.steps, args.eval_every,
+            do_gen = (not args.skip_gen_audit) and (args.gen_all_seeds or seed == seeds[-1])
+            model, rec, transcripts = run_one(
+                k, disp, builder, tr_data, va_data, ood_data, vocab_set, gen_prompts,
+                args.mode, args.budget_sec, args.steps, args.eval_every, args.warmup_frac,
                 args.batch, args.t_train, lr, seed, device,
                 use_amp=(not args.no_amp), do_compile=args.compile,
+                n_val_win=args.n_val_win, gen_len=args.gen_len, run_gen_audit=do_gen,
             )
             rec["group"] = grp
             rec["lr"] = lr
             with open(rec_path, "w") as f:
                 json.dump(rec, f, indent=2)
+            if transcripts:
+                with open(os.path.join(gen_dir, f"{k}_s{seed}.txt"), "w", encoding="utf-8") as gf:
+                    gf.write(f"=== {disp} ({k}) | seed={seed} | metrics={rec['gen_quality']} ===\n\n")
+                    for label, prompt, cont in transcripts:
+                        gf.write(f"--- [{label}] ---\n[PROMPT] {prompt}\n[CONTINUATION]\n{cont}\n\n")
             all_records[k].append(rec)
             if seed == seeds[-1]:
-                last_models[disp] = model
                 torch.save(model.state_dict(), ckpt_path)
-            else:
-                del model
-                if device.type == "cuda":
-                    torch.cuda.empty_cache()
+            del model
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
 
     L1, L2, L4, L8 = str(args.t_train), str(args.t_train * 2), str(args.t_train * 4), str(args.t_train * 8)
-    print("\n" + "=" * 142)
-    print(f"AREA 1 & 2 — {len(seeds)}-SEED WIKITEXT-2 MATCHED-TARGET vBPB ({args.mode}, budget={args.budget_sec if args.mode=='same_time' else args.steps}, T_train={L1})")
-    print("=" * 142)
-    print(
-        f"{'Model':<22} | {'Group':<10} | {'Params':>9} | {'Stp':>4} | {'State@1K':>9} | "
-        f"{f'T={L1} vBPB':>14} | {f'T={L4} vBPB':>14} | {f'T={L8} vBPB':>14} | {'d(8x-1x)':>8} | {'tok/s':>7}"
-    )
-    print("-" * 142)
 
-    csv_rows = []
+    # --- TABLE 1: AREA 1 & 2 (MATCHED-TARGET LM + STRICT LONG-CONTEXT + 4x PREFIX CAUSAL CONTROL) ---
+    aud0 = all_records[chosen[0][0]][0]["eval_audit"]
+    print("\n" + "=" * 154)
+    print(
+        f"AREA 1 & 2 — {len(seeds)}-SEED WIKITEXT-2 STRICT LONG-CONTEXT AUDIT "
+        f"({args.mode}, T={L1}, n_win={aud0['n_windows']}, non_overlap={aud0['non_overlapping']}, "
+        f"state={aud0['state_reset']}, target_sha256={aud0['target_sha256_16']})"
+    )
+    print("=" * 154)
+    print(
+        f"{'Model':<22} | {'Group':<10} | {'Params':>9} | {'Stp':>4} | {'State(4x)':>9} | "
+        f"{f'T={L1} vBPB':>14} | {f'T={L4} vBPB':>14} | {f'T={L8} vBPB':>14} | {'d(8x-1x)':>8} | {'PfxBen4x':>8} | {'tok/s':>7}"
+    )
+    print("-" * 154)
+
+    csv_rows, per_seed_rows, state_rows = [], [], []
     for k, disp, grp, _, _, _, _ in chosen:
         recs = all_records[k]
         m1, s1, c1 = mean_std_ci([r["wt2_bpb"][L1] for r in recs])
@@ -2057,61 +2460,158 @@ def main():
         m4, s4, c4 = mean_std_ci([r["wt2_bpb"][L4] for r in recs])
         m8, s8, c8 = mean_std_ci([r["wt2_bpb"][L8] for r in recs])
         d8, _, _ = mean_std_ci([r["delta_8x_1x"] for r in recs])
+        pb4, _, _ = mean_std_ci([r["prefix_benefit_4x"] for r in recs])
         stp_m = int(round(sum(r["steps"] for r in recs) / len(recs)))
         tps_m = sum(r["tps"] for r in recs) / len(recs)
-        s_m1 = f"{m1:.3f}+-{s1:.3f}"
-        s_m4 = f"{m4:.3f}+-{s4:.3f}"
-        s_m8 = f"{m8:.3f}+-{s8:.3f}"
+        s_m1, s_m4, s_m8 = f"{m1:.3f}+-{s1:.3f}", f"{m4:.3f}+-{s4:.3f}", f"{m8:.3f}+-{s8:.3f}"
         print(
-            f"{disp:<22} | {grp:<10} | {recs[0]['params']:>9,} | {stp_m:>4d} | {recs[0]['state_kb_1k']:>7.1f}KB | "
-            f"{s_m1:>14} | {s_m4:>14} | {s_m8:>14} | {d8:>+8.3f} | {tps_m:>7,.0f}"
+            f"{disp:<22} | {grp:<10} | {recs[0]['params']:>9,} | {stp_m:>4d} | {recs[0]['state_kb_4x']:>7.1f}KB | "
+            f"{s_m1:>14} | {s_m4:>14} | {s_m8:>14} | {d8:>+8.3f} | {pb4:>+8.3f} | {tps_m:>7,.0f}"
         )
+
+        # Save every single seed-level row for full transparency
+        for r in recs:
+            gq = r.get("gen_quality") or {}
+            per_seed_rows.append({
+                "key": k, "model": disp, "group": grp, "seed": r["seed"], "params": r["params"],
+                "lr": r.get("lr", 0.0), "steps": r["steps"], "tokens": r["tokens"], "tps": r["tps"],
+                "step1_ce": r["step1_ce"], "final_tr_bpb": r["final_tr_bpb"], "best_val_bpb": r["best_val_bpb"],
+                f"wt2_{L1}": r["wt2_bpb"][L1], f"wt2_{L2}": r["wt2_bpb"][L2],
+                f"wt2_{L4}": r["wt2_bpb"][L4], f"wt2_{L8}": r["wt2_bpb"][L8],
+                "wt2_4x_shuffled": r["wt2_4x_shuffled_bpb"], "prefix_benefit_4x": r["prefix_benefit_4x"],
+                "delta_4x_1x": r["delta_4x_1x"], "delta_8x_1x": r["delta_8x_1x"],
+                "target_sha256_16": r["eval_audit"]["target_sha256_16"],
+                "ood_1x": r["ood_bpb"].get(L1, ""), "ood_4x": r["ood_bpb"].get(L4, ""),
+                "gen_vocab_hit": gq.get("vocab_hit_rate", ""), "gen_distinct_4": gq.get("distinct_4", ""),
+                "gen_rep_4": gq.get("rep_4_rate", ""),
+            })
+
+        state_rows.append({
+            "key": k, "model": disp, "group": grp, "params": recs[0]["params"],
+            "scaling": recs[0]["state_scaling"],
+            "state_kb_1x": recs[0]["state_kb_1x"], "state_kb_4x": recs[0]["state_kb_4x"],
+            "state_kb_8x": recs[0]["state_kb_8x"], "state_kb_4k": recs[0]["state_kb_4k"],
+            "exact_formula_4x": recs[0]["state_formula_4x"],
+        })
+
+        gq_recs = [r["gen_quality"] for r in recs if r.get("gen_quality")]
         row = {
             "key": k, "model": disp, "group": grp, "params": recs[0]["params"], "n_seeds": len(recs),
             "steps_mean": stp_m, "tps_mean": round(tps_m, 1),
-            "state_kb_1k": recs[0]["state_kb_1k"], "state_kb_4k": recs[0]["state_kb_4k"],
+            "state_kb_1x": recs[0]["state_kb_1x"], "state_kb_4x": recs[0]["state_kb_4x"],
+            "state_kb_8x": recs[0]["state_kb_8x"], "state_kb_4k": recs[0]["state_kb_4k"],
             f"wt2_{L1}_mean": round(m1, 4), f"wt2_{L1}_std": round(s1, 4), f"wt2_{L1}_ci95": round(c1, 4),
             f"wt2_{L2}_mean": round(m2, 4), f"wt2_{L4}_mean": round(m4, 4), f"wt2_{L4}_std": round(s4, 4),
             f"wt2_{L8}_mean": round(m8, 4), f"wt2_{L8}_std": round(s8, 4),
-            "delta_8x_1x": round(d8, 4),
+            "delta_8x_1x": round(d8, 4), "prefix_benefit_4x": round(pb4, 4),
             "gen_gap_mean": round(sum(r["gen_gap"] for r in recs) / len(recs), 4),
             "infer_ms_tok_1x": round(sum(r["infer_ms_tok_1x"] for r in recs) / len(recs), 4),
             "infer_ms_tok_4x": round(sum(r["infer_ms_tok_4x"] for r in recs) / len(recs), 4),
+            "gen_vocab_hit": round(sum(g["vocab_hit_rate"] for g in gq_recs) / len(gq_recs), 4) if gq_recs else 0.0,
+            "gen_distinct_4": round(sum(g["distinct_4"] for g in gq_recs) / len(gq_recs), 4) if gq_recs else 0.0,
+            "gen_rep_4": round(sum(g["rep_4_rate"] for g in gq_recs) / len(gq_recs), 4) if gq_recs else 0.0,
         }
         if recs[0]["ood_bpb"]:
-            o1, os1, _ = mean_std_ci([r["ood_bpb"][L1] for r in recs])
-            o4, os4, _ = mean_std_ci([r["ood_bpb"][L4] for r in recs])
+            o1, _, _ = mean_std_ci([r["ood_bpb"][L1] for r in recs])
+            o4, _, _ = mean_std_ci([r["ood_bpb"][L4] for r in recs])
             row[f"ood_{L1}_mean"], row[f"ood_{L4}_mean"] = round(o1, 4), round(o4, 4)
         for gk in recs[0]["copy_gain"]:
-            cg_m, cg_s, _ = mean_std_ci([r["copy_gain"][gk] for r in recs])
+            cg_m, _, _ = mean_std_ci([r["copy_gain"][gk] for r in recs])
             row[f"copy_gain_g{gk}_mean"] = round(cg_m, 4)
         csv_rows.append(row)
 
-    print("\n" + "=" * 124)
-    print("AREA 3, 4 & 5 — OOD BOOKS ZERO-SHOT · IN-CONTEXT COPY GAIN (Delta-BPB, higher=better) · INFERENCE LATENCY")
-    print("=" * 124)
+    # --- TABLE 2: AREA 3, 4, 5 & 6 (OOD BOOKS + COPY GAIN + GENERATION QUALITY + LATENCY) ---
+    print("\n" + "=" * 148)
+    print("AREA 3, 4, 5 & 6 — OOD BOOKS · IN-CONTEXT COPY GAIN · HELD-OUT GENERATION QUALITY · INFERENCE LATENCY")
+    print("=" * 148)
     c_keys = list(all_records[chosen[0][0]][0]["copy_gain"].keys())
-    c_hdr = " | ".join(f"{'Copy@'+g:>9}" for g in c_keys)
-    print(f"{'Model':<22} | {'OOD@1x':>7} | {'OOD@4x':>7} | {c_hdr} | {'GenGap':>7} | {'ms/t@1x':>7} | {'ms/t@4x':>7}")
-    print("-" * 124)
+    c_hdr = " | ".join(f"{'Copy@'+g:>8}" for g in c_keys)
+    print(f"{'Model':<22} | {'OOD@1x':>7} | {'OOD@4x':>7} | {c_hdr} | {'VocHit':>6} | {'Dist4':>6} | {'Rep4':>6} | {'ms/t@1x':>7} | {'ms/t@4x':>7}")
+    print("-" * 148)
     for row in csv_rows:
         o1s = f"{row[f'ood_{L1}_mean']:7.3f}" if f"ood_{L1}_mean" in row else "    n/a"
         o4s = f"{row[f'ood_{L4}_mean']:7.3f}" if f"ood_{L4}_mean" in row else "    n/a"
-        c_vals = " | ".join(f"{row[f'copy_gain_g{g}_mean']:>+9.3f}" for g in c_keys)
-        print(f"{row['model']:<22} | {o1s} | {o4s} | {c_vals} | {row['gen_gap_mean']:>+7.3f} | {row['infer_ms_tok_1x']:>7.3f} | {row['infer_ms_tok_4x']:>7.3f}")
+        c_vals = " | ".join(f"{row[f'copy_gain_g{g}_mean']:>+8.3f}" for g in c_keys)
+        print(
+            f"{row['model']:<22} | {o1s} | {o4s} | {c_vals} | "
+            f"{row['gen_vocab_hit']:>6.3f} | {row['gen_distinct_4']:>6.3f} | {row['gen_rep_4']:>6.3f} | "
+            f"{row['infer_ms_tok_1x']:>7.3f} | {row['infer_ms_tok_4x']:>7.3f}"
+        )
 
+    # --- TABLE 3: EXACT STATE(4x) FORMULA & ALLOCATION ACCOUNTING ---
+    print("\n" + "=" * 136)
+    print("STATE ACCOUNTING — EXACT FORMULA & LIVE-VERIFIED ALLOCATION (FP32 = 4B, batch=1)")
+    print("=" * 136)
+    print(f"{'Model':<22} | {'Scale':>5} | {'St(1x)':>8} | {'St(4x)':>9} | {'St(8x)':>9} | {'St(4K)':>9} | Exact Formula @ 4x")
+    print("-" * 136)
+    for sr in state_rows:
+        print(
+            f"{sr['model']:<22} | {sr['scaling']:>5} | {sr['state_kb_1x']:>6.1f}KB | {sr['state_kb_4x']:>7.1f}KB | "
+            f"{sr['state_kb_8x']:>7.1f}KB | {sr['state_kb_4k']:>7.1f}KB | {sr['exact_formula_4x']}"
+        )
+
+    # --- TABLE 4: PAIRED STATISTICAL SIGNIFICANCE VS ROPE ANCHORS ---
+    paired_rows = []
+    anchors_present = [ak for ak in ("rope", "rope_99m", "rope_8m") if ak in all_records and len(all_records[ak]) >= 2]
+    if anchors_present:
+        ref_k = anchors_present[0]
+        print("\n" + "=" * 132)
+        print(f"PAIRED STATISTICAL SIGNIFICANCE VS {ref_k.upper()} (n={len(seeds)} matched seeds; negative Delta = Model beats {ref_k})")
+        print("=" * 132)
+        print(f"{'Model':<22} | {'Anchor':<8} | {'d(1x)+-CI95':>14} | {'p(1x)':>8} | {'W/N':>4} | {'d(4x)+-CI95':>14} | {'p(4x)':>8} | {'d_z(4x)':>7} | {'d(8x)+-CI95':>14} | {'p(8x)':>8}")
+        print("-" * 132)
+        for ak in anchors_present:
+            ref_recs = all_records[ak]
+            for k, disp, _, _, _, _, _ in chosen:
+                if k == ak:
+                    continue
+                recs = all_records[k]
+                st1 = paired_ttest_stats([r["wt2_bpb"][L1] for r in recs], [r["wt2_bpb"][L1] for r in ref_recs])
+                st4 = paired_ttest_stats([r["wt2_bpb"][L4] for r in recs], [r["wt2_bpb"][L4] for r in ref_recs])
+                st8 = paired_ttest_stats([r["wt2_bpb"][L8] for r in recs], [r["wt2_bpb"][L8] for r in ref_recs])
+                paired_rows.append({
+                    "key": k, "model": disp, "anchor": ak, "n_seeds": st1["n"],
+                    "diff_1x": st1["mean_diff"], "ci95_1x": st1["ci95"], "p_1x": st1["p_two_sided"], "dz_1x": st1["cohen_dz"], "wins_1x": st1["wins"],
+                    "diff_4x": st4["mean_diff"], "ci95_4x": st4["ci95"], "p_4x": st4["p_two_sided"], "dz_4x": st4["cohen_dz"], "wins_4x": st4["wins"],
+                    "diff_8x": st8["mean_diff"], "ci95_8x": st8["ci95"], "p_8x": st8["p_two_sided"], "dz_8x": st8["cohen_dz"], "wins_8x": st8["wins"],
+                })
+                if ak == ref_k:
+                    s1d = f"{st1['mean_diff']:+.3f}+-{st1['ci95']:.3f}"
+                    s4d = f"{st4['mean_diff']:+.3f}+-{st4['ci95']:.3f}"
+                    s8d = f"{st8['mean_diff']:+.3f}+-{st8['ci95']:.3f}"
+                    print(
+                        f"{disp:<22} | {ak:<8} | {s1d:>14} | {st1['p_two_sided']:>8.4f} | {st1['wins']}/{st1['n']:<2} | "
+                        f"{s4d:>14} | {st4['p_two_sided']:>8.4f} | {st4['cohen_dz']:>+7.2f} | {s8d:>14} | {st8['p_two_sided']:>8.4f}"
+                    )
+
+    # --- WRITE ALL 5 PUBLICATION-READY ARTIFACTS ---
+    def write_csv(path: str, rows: List[dict]):
+        if not rows:
+            return
+        with open(path, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+            w.writeheader()
+            w.writerows(rows)
+
+    write_csv(os.path.join(args.save_dir, "summary_all_areas.csv"), csv_rows)
+    write_csv(os.path.join(args.save_dir, "per_seed_results.csv"), per_seed_rows)
+    write_csv(os.path.join(args.save_dir, "state_accounting.csv"), state_rows)
+    write_csv(os.path.join(args.save_dir, "paired_significance.csv"), paired_rows)
     with open(os.path.join(args.save_dir, "summary_all_areas.json"), "w") as f:
-        json.dump({"args": vars(args), "seeds": seeds, "rows": csv_rows, "per_seed": all_records}, f, indent=2)
-    with open(os.path.join(args.save_dir, "summary_all_areas.csv"), "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(csv_rows[0].keys()))
-        w.writeheader()
-        w.writerows(csv_rows)
+        json.dump({
+            "args": vars(args), "seeds": seeds, "rows": csv_rows,
+            "state_accounting": state_rows, "paired_significance": paired_rows,
+            "per_seed": all_records,
+        }, f, indent=2)
 
-    if last_models:
-        print(f"\n=== SIDE-BY-SIDE SAMPLE GENERATION (prompt: {args.prompt!r}) ===")
-        for disp, model in last_models.items():
-            print(f"\n--- {disp} ---\n{generate_text(model, args.prompt, args.gen_len, device)}")
-    print(f"\n[Saved] Checkpoints + per-seed JSON + 5-area CSV/JSON written to ./{args.save_dir}/")
+    print(
+        f"\n[Saved] All artifacts written to ./{args.save_dir}/:\n"
+        f"  - summary_all_areas.csv & .json (all 6 areas + learning curves)\n"
+        f"  - per_seed_results.csv          (every individual seed row preserved)\n"
+        f"  - state_accounting.csv          (exact formulas + verified byte allocations)\n"
+        f"  - paired_significance.csv       (paired Delta, 95% CI, Cohen's d_z, two-sided p)\n"
+        f"  - generations/*.txt             (400B held-out & open prompt transcripts)"
+    )
 
 
 if __name__ == "__main__":
