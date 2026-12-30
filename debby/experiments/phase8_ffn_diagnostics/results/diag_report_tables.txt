@@ -1,0 +1,23 @@
+=== PHASE 8 FFN RESPONSIBILITY DIAGNOSTICS SUMMARY (SEEDS 4,5,6) ===
+
+-- OVERALL & AXIS 5 (p3_test & val13) --
+  p3_test swiglu_100 | p=1,080,891 | 1x=133.56+/-2.49 | 4x=133.54 (-0.02) | shuf=+3.87 dist_shuf=+0.02 | top1=15.57% tok/s=1230
+  p3_test swiglu_50  | p=  933,435 | 1x=143.41+/-1.51 | 4x=143.43 (+0.02) | shuf=+4.00 dist_shuf=+0.01 | top1=14.95% tok/s=1432
+  p3_test noffn_0    | p=  785,979 | 1x=154.74+/-3.72 | 4x=154.75 (+0.01) | shuf=+6.22 dist_shuf=+0.00 | top1=14.96% tok/s=1717
+  p3_test sgb_100    | p=1,084,563 | 1x=133.01+/-1.50 | 4x=133.02 (+0.01) | shuf=+4.01 dist_shuf=-0.00 | top1=15.73% tok/s=1201
+  p3_test sgb_50     | p=  937,107 | 1x=142.89+/-1.16 | 4x=142.88 (-0.01) | shuf=+4.66 dist_shuf=+0.01 | top1=15.25% tok/s=1389
+  p3_test scad_50    | p=  933,624 | 1x=146.60+/-1.89 | 4x=146.60 (+0.00) | shuf=+4.95 dist_shuf=+0.01 | top1=15.27% tok/s=1589
+  val13   swiglu_100 | p=1,080,891 | 1x=137.16+/-1.33 | 4x=137.14 (-0.02) | shuf=+3.33 dist_shuf=+0.02 | top1=14.80% tok/s=1230
+  val13   swiglu_50  | p=  933,435 | 1x=145.50+/-1.60 | 4x=145.50 (+0.00) | shuf=+3.40 dist_shuf=+0.01 | top1=14.73% tok/s=1432
+  val13   noffn_0    | p=  785,979 | 1x=155.09+/-0.95 | 4x=155.08 (-0.02) | shuf=+4.63 dist_shuf=+0.01 | top1=14.54% tok/s=1717
+  val13   sgb_100    | p=1,084,563 | 1x=137.11+/-2.04 | 4x=137.11 (+0.01) | shuf=+3.26 dist_shuf=+0.00 | top1=15.21% tok/s=1201
+  val13   sgb_50     | p=  937,107 | 1x=145.11+/-2.60 | 4x=145.09 (-0.02) | shuf=+3.54 dist_shuf=-0.01 | top1=14.93% tok/s=1389
+  val13   scad_50    | p=  933,624 | 1x=148.99+/-3.05 | 4x=148.99 (-0.00) | shuf=+3.80 dist_shuf=+0.01 | top1=14.70% tok/s=1589
+
+-- AXIS 6: THREE SEPARATE COSTS (PER LAYER, 1M KHL-v3) --
+  swiglu_100 | stored FP32=393,216 B (Q4=55,296 B) | FFN FLOPs=197,120 | physRead FP32 CL=393,216 B | physRead FP32 4K=393,216 B (amp=1.00x) | physRead Q4 4K= 57,344 B (amp=1.04x)
+  swiglu_50  | stored FP32=196,608 B (Q4=27,648 B) | FFN FLOPs= 98,560 | physRead FP32 CL=196,608 B | physRead FP32 4K=196,608 B (amp=1.00x) | physRead Q4 4K= 28,672 B (amp=1.04x)
+  noffn_0    | stored FP32=      0 B (Q4=     0 B) | FFN FLOPs=      0 | physRead FP32 CL=      0 B | physRead FP32 4K=      0 B (amp=1.00x) | physRead Q4 4K=      0 B (amp=1.00x)
+  sgb_100    | stored FP32=398,112 B (Q4=55,984 B) | FFN FLOPs=199,840 | physRead FP32 CL=398,144 B | physRead FP32 4K=401,408 B (amp=1.01x) | physRead Q4 4K= 57,344 B (amp=1.02x)
+  sgb_50     | stored FP32=201,504 B (Q4=28,336 B) | FFN FLOPs=101,152 | physRead FP32 CL=201,536 B | physRead FP32 4K=204,800 B (amp=1.02x) | physRead Q4 4K= 28,672 B (amp=1.01x)
+  scad_50    | stored FP32=196,860 B (Q4=27,683 B) | FFN FLOPs= 53,375 | physRead FP32 CL=107,264 B | physRead FP32 4K=172,032 B (amp=1.60x) | physRead Q4 4K= 86,016 B (amp=5.70x)
