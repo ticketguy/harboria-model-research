@@ -1,6 +1,6 @@
 # Plain-English Overview: What Debby’s Research Is Doing
 
-**Author:** Debby · **Updated:** 2026-12-29
+**Author:** Debby · **Updated:** 2026-12-30
 
 ---
 
@@ -175,6 +175,32 @@ Preserving our frozen 10M recipe untouched, we built a dedicated `128`-key × `6
 * **Root Cause, Exploratory Screens (`n=1`) & 3-Seed `low_tau` Discovery (`n=3`):** Writing succeeds (`93.0%` immediately at `N=64`); the bottleneck is **write-on-write matrix crowding** inside `16×16` state matrices. Single-seed screens (`n=1`) strongly favor width/head area (`d32_H4 66 KB`: `98.4% @N=48, 91.3% @N=64`) over depth (`L=4`: `55.3%`). Most importantly, a **3-seed-verified zero-parameter Householder init (`b_g4 = -2.0`, `arch_low_tau`, `17 KB`)** jumped `N=64` at step `5,200` by **`+21.0 pp`** (`55.4% → 76.4%`, `tau: 0.548 → 0.102`, filler drift `14.6×` lower)—pending $S_5$ swap and real-book validation before any change to the frozen 10M recipe.
 
 Full plain-English + technical report (with 6 publication figures): **[11_khlv3_capacity_saturation_report.md](11_khlv3_capacity_saturation_report.md)**.
+
+---
+
+## 14. Phases 7C–8 — Full-Stack Reconstruction (`Docs 12–26`)
+
+After mapping all 12 jobs inside a modern AI foundation model ([Doc 15](15_full_stack_khl_architecture_map_and_gap_analysis.md)), we retired bare numbered experiment labels in favor of mathematics-first names ([Doc 24](24_research_naming_convention_and_taxonomy.md)) and tested every single piece honestly on fresh seeds:
+
+* **Wrap Fix & `split_tau` (`Phase 7C`, [Doc 12](12_phase7c_low_tau_validation_report.md)):** Fixed a cross-head shift leak (`+1.63 pp` @1K OOD `3/3`) and proved splitting heads (`H=4 split_2_2`) keeps `3/3` shell-game tracking while boosting overwrites `+13.3 pp`.
+* **FFN Replacement Shootout & Diagnostics (`Phase 7D` + `Doc 25`, [Doc 16](16_khl_native_nonlinear_computation_report.md), [Doc 25](25_ffn_responsibility_diagnostic_and_next_math_direction.md)):** Screened `11` Debby mechanisms plus Sloane's external `Givens-CRF` anchor. Full **`SGB v1@100`** (`133.01` vs `133.56` `SwiGLU@100`) edged `SwiGLU` on Books quality at `+1.2%` stored bytes / `+1.4%` FLOPs. **Honest diagnostic finding:** neither half-width `SGB@50` (`142.89`) nor `SCAD@50` (`146.60`) replaces `SwiGLU@100` yet — low-entropy deterministic transitions (`BG_low`) lose `5.65×–5.88×` more than high-entropy tokens, `SCAD@50` suffers `0.506×` amplitude starvation plus `5.70×` `Q4_0` SSD amplification, and Stage 0 zero-FFN ST stays marked `[Exploratory / n=1]`.
+* **Custom Normalization Breakthrough (`Phase 8N`, [Doc 23](23_custom_normalization_reconstruction_report.md)):** **`RSLN v1`** (`g·x / (softplus(c) + mean|x|)`, zero `sqrt`, zero `tanh`, **`−98.4%` norm params**) beat `RMSNorm` on **`3/3` seeds** across `p3` (`−3.64 PPL`), unseen `val13` (`−5.34 PPL`), and `BPB` (`−0.0111`).
+* **Optimizer, Memory Blocks & Continual Learning ([Docs 17–19](17_khl_native_block_proposals_and_experiments.md)):** **`Geo-AdamW v1` (`P4`)** won `3/3` at zero cost; **`DQ-KHL`** (`b1_unified_noffn`) set a `126K` memory record (`98.38% N32`, `88.75% C4b`); **`Phase 8 CL`** ([Doc 19](19_khl_continual_learning_study.md)) proved episodic memory does *not* stop parametric forgetting (`+35.63` vs RoPE `+29.07`), yet `KHL-v3` won `3/3` `MeanEnd` (`93.63` vs `98.88` with `10%` replay, `−76%` forgetting).
+* **Custom AVX-512 CPU Kernels & Real `O_DIRECT` SSD Streaming ([Doc 26](26_custom_simd_kernel_and_ssd_streaming_benchmark.md)):** Hand-written C11 AVX-512 reached **`9,337.1 tok/s`** at `1M` and **`1,652.9` dense / `2,211.4 tok/s` sieve** at `10M` (`4T, L=512`), `8.25×–8.91×` faster training GEMMs (`240 GFLOP/s`), and real `O_DIRECT` `1,411.6 MB/s` at `QD=16` (`1 MiB` slabs) while proving `512 B` random reads suffer **`8.0×` sector amplification** and `100B–1T` streaming remains a bandwidth-physics **design hypothesis**.
+
+---
+
+## 15. Final Pre-Registered `10M` Candidate Gate & Go/No-Go Package ([Doc 20](20_khl_native_foundation_model_spec_and_roadmap.md))
+
+Before scaling to `10M`, we locked a strict **5/5 binary pass mark** ([`PREREGISTERED_GATE_PROTOCOL.md`](experiments/phase8_10m_gate/PREREGISTERED_GATE_PROTOCOL.md)) on **fresh untouched seeds `7, 8, 9` (`701, 802, 903` for `S5`)**, with `FP64` gradcheck `TOTAL FAILED: 0` and **no unverified surprise routing or `50%` FFN claim**:
+
+| Model | `p3_1x` SD | `val13_1x` SD | `45s` ST (`4T`) | PC `N32 / N64 / C3b` | `S5 L=12 / L=32` | Norm Params (`1M` → `10M C11`) | Verdict |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| **`Frozen KHL-v3`** *(Protected Control)* | `131.98` | `135.79` | `161.43` | `66.67 / 29.06 / 32.36%` | `97.92 / 71.54%` | `896` → `5,440` | Protected Anchor |
+| **`khl_v3_rsln_p4_swiglu`** *(Winner ★)* | **`129.44`** (`−2.54`, `3/3`) | **`134.24`** (`−1.55`, `2/3`) | **`152.44`** (**`−8.99`!**) | **`83.29 / 44.27 / 42.51%`** | **`99.96 / 94.46%`** | **`14` → `34` (`−99.38%`)** | **`PASS (5/5)`** |
+| `khl_v3_rsln_p4_sgb100` *(Cand B)* | `128.89` (`−3.09`, `3/3`) | `132.71` (`−3.08`, `3/3`) | `165.65` (`+4.22`, **FAIL**) | `79.08 / 39.95 / 38.74%` | `99.96 / 97.75%` | `14` → `34` (`−99.38%`) | `MISS (4/5)` |
+
+**RoPE Fairness Fix Ready:** [colab_harboria_debby_fair_10m.py](experiments/phase8_10m/colab_harboria_debby_fair_10m.py) now defaults `--rope_lr 5e-4` (down from `2e-3`) with a pre-flight `--lr_sweep` on independent `seed=99`. Complete Go/No-Go checklist, runtime estimates, and post-`10M` Ruby roadmap: **[20_khl_native_foundation_model_spec_and_roadmap.md](20_khl_native_foundation_model_spec_and_roadmap.md)**.
 
 
 
