@@ -1,88 +1,114 @@
-# Sloane — Full Architecture Review & Continual Learning
+# Sloane — Full-Stack Architecture Research & Continual Learning
 
-**Workstream:** Sloane architecture audit and continual-learning research  
-**Status:** Research directive  
-**Relationship to existing work:** Review and extend Sloane's existing architecture; do not replace it with KHL or assume that Sloane and KHL are the same design.
+**Status:** Active research directive  
+**Scope:** Sloane's independent architecture line  
+**Priority:** High  
+**Important:** This is not a request to abandon Sloane's existing work or replace it with KHL. Build on Sloane's own results.
 
-## Harboria-wide research objective
+## Harboria-wide objective
 
-Investigate how neural architectures can continuously acquire new knowledge, representations and capabilities while preserving previously acquired knowledge and capabilities.
+Harboria is developing architectures that can replace the conventional Transformer stack as a complete system, not merely remove attention while retaining most of the conventional block.
 
-This is a shared research objective across Harboria. The mechanisms and solutions should remain architecture-specific.
+Sloane must independently investigate the full set of addressable architectural functions and determine which should be replaced, redesigned, retained, or integrated differently. Do not assume that the solution must be developed one component at a time: many components interact, so investigate coherent groups and complete block designs together.
 
-## Part 1 — Review Sloane's existing work before proposing changes
+The long-term question is whether Sloane can become a genuinely non-Transformer foundation-model architecture rather than a hybrid that depends on conventional Transformer infrastructure.
 
-The Sloane research already contains substantial work. Begin by reviewing the actual source, reports, experiments and commit history rather than treating it as an unreviewed proposal.
+## 1. Begin with a complete audit of Sloane
 
-The review must cover, where present in the repository:
+Review source code, reports, experiments, ablations and commit history. Explicitly account for achievements already made. Do not restart or duplicate work.
 
-- Organ A and the recurrent working-memory mechanism, including OA-2 and Wave-KQ.
-- Organ B and its associative-memory mechanism, including Sieve-indexed retrieval and write/supersession behaviour.
-- Earlier v0.1 and v0.2 implementations and the progression to v0.3/v0.4.
-- Givens-CRF and earlier FFN research, including FWHT-Wave, FWHT-Clifford, HC-CRF, MB-Clifford and Local-Givens investigations.
-- Residual pathways, normalisation, gates, embeddings/tokenisation, output projection and other supporting infrastructure actually present in each implementation.
-- The real-data language-model tests, long-context tests, scaling tests, quantisation tests and ablations.
-- CPU performance, parameter/compute allocation and the dense FFN bottleneck identified in the scaling work.
+At minimum examine:
 
-For every major claim, record the exact implementation/report and whether the result is independently reproduced, a reported experiment, a theoretical argument or an open hypothesis.
+- Organ A, OA-2, Wave-KQ, recurrent matrix-state updates and their actual mathematical implementation.
+- Organ B, associative memory, write/read mechanisms and interactions with Organ A.
+- v0.2 and v0.4b differences and the evidence supporting each design choice.
+- Givens-CRF, Local-Givens transformations, SieveD sparse atoms and all earlier FFN investigations.
+- Embeddings, positional representation, residual pathways, normalization, output projection, vocabulary prediction and training objective.
+- Optimizer, gradient flow, initialization, scheduling, numerical stability and hardware execution.
+- Existing language-model, memory, long-context, throughput and parameter/state-accounting experiments.
 
-Do not assume that conventional Transformer FFNs are superior. Equally, do not assume that Sloane's alternatives are superior merely because they are architecturally different.
+Produce a source-grounded component map. For every component state: current implementation, purpose, evidence, limitations, dependencies and replacement status. Clearly separate verified implementation facts from hypotheses.
 
-## Part 2 — Continual-learning questions for Sloane
+## 2. Investigate the complete architecture as an interacting system
 
-Investigate whether Sloane can acquire new knowledge through successive training stages while retaining earlier capabilities.
+Do not treat the Transformer components as isolated boxes. Investigate interactions among:
 
-1. Does updating shared weights damage previously learned representations?
-2. Does Organ A preserve useful information across long sequences and successive training stages?
-3. Does Organ B protect earlier facts, or can new writes cause interference, overwrite or displacement?
-4. Can the system distinguish a genuinely updated fact from an unrelated new fact?
-5. Does Givens-CRF or another Sloane feature-processing mechanism help preserve and use earlier representations?
-6. Can recursive or iterative learning use prior model knowledge as a foundation for later learning without compounding errors?
-7. Which failure modes arise from memory capacity, weight drift, representation drift, optimisation instability or distribution shift?
+- Input representation, embeddings and positional/temporal information.
+- Recurrent sequence processing, associative memory and information routing.
+- Feature transformation, nonlinear computation, gating and feature mixing.
+- Residual flow, normalization, depth and optimization.
+- Output representation, decoding and vocabulary projection.
+- Training objectives, optimizer dynamics and deployment/inference execution.
 
-## Part 3 — Sequential-learning evaluation
+Identify which combinations create bottlenecks or unnecessary duplication. Ask whether Sloane's memory mechanisms, feature transformations and information pathways can be redesigned together into a more coherent computational block.
 
-Specify a staged protocol:
+## 3. FFN and feature-processing research
 
-- Stage A: establish initial capabilities and per-task baseline scores.
-- Stage B: train on new material without resetting the model; measure new acquisition and re-test Stage A.
-- Stage C and subsequent stages: continue learning and re-test all earlier capabilities after each stage.
-- Include related and unrelated tasks, balanced and imbalanced stage sizes, and controlled examples of legitimate knowledge updates or supersession.
+Do not treat SwiGLU, GELU or the conventional FFN as mandatory components. They are baselines to investigate, not architectural requirements.
 
-Measure acquisition, per-stage retention, forgetting, backward/forward transfer, interference, generalization, memory occupancy, parameter drift, training cost and inference cost.
+Sloane already has substantial Givens-CRF research. Preserve and assess it rigorously; do not discard it merely to explore a new idea. Investigate whether it should be extended, integrated differently, or replaced by a better Sloane-native mechanism.
 
-Where possible, distinguish:
-- information remaining in Organ B from the model's ability to retrieve and use it;
-- recurrent state retention from learned parameter retention;
-- memory interference from shared-weight catastrophic forgetting.
+Research the functions conventionally provided by an FFN: nonlinear feature transformation, feature expansion/compression, cross-channel interaction, conditional computation and representational capacity. Explore alternatives where justified, including structured algebraic transformations, sparse computation, state-conditioned computation, multiplicative/gated interactions and other first-principles designs.
 
-Include joint/offline training and replay controls where feasible. Match data exposure, compute budgets, tuning opportunity, stage order and evaluation episodes. Use multiple seeds for confirmatory claims.
+Evaluate these mechanisms inside complete language-model blocks, not only as isolated microbenchmarks.
 
-## Part 4 — Sloane-specific architectural opportunities
+## 4. Full-stack replacement map
 
-Only after the existing architecture review, identify changes that may improve continual learning.
+For every addressable part of the conventional Transformer system, classify Sloane's position:
 
-Investigate the roles of Organ A, Organ B, Givens-CRF and their interaction. Consider whether the feature-processing system can help resolve noisy memory readouts, preserve reusable features or support selective updates.
+1. Already replaced with working implementation and evidence.
+2. Partially replaced or implemented as a hybrid.
+3. Research candidate with mathematical or prototype evidence.
+4. Not yet seriously investigated.
+5. Deliberately retained, with an explicit reason and evidence.
 
-Do not create a separate generic FFN research track and do not duplicate Debbie's KHL-native FFN programme. Sloane's FFN work is its own research line. Do not replace Givens-CRF or other established components without controlled evidence.
+Cover at least:
 
-## Scientific boundaries
+- Token/input representation and embeddings.
+- Positional and temporal representation.
+- Attention and sequence mixing.
+- KV-cache / historical-context storage.
+- FFN and nonlinear feature computation.
+- Residual pathways and normalization.
+- Cross-layer communication and routing.
+- Output projection and vocabulary prediction.
+- Training objective and optimization system.
+- Inference execution, state management and hardware mapping.
 
-- Do not conflate Sloane's Organ B with the complete ASI Memory Fabric.
-- Do not conflate Sloane v0.4b with KHL-v3.
-- Do not generalise tiny synthetic retrieval results into natural-language or continual-learning claims.
-- Do not treat bounded recurrent state as proof that all model memory or compute is constant.
-- Keep the existing baselines and report unsuccessful results.
-- Separate direct experimental evidence from proposed mechanisms.
+Do not claim a component is replaced merely because a different name is used. Define the function, implementation and test that establish replacement.
 
-## Deliverables
+## 5. Continual and recursive learning
 
-1. Full source-grounded Sloane architecture review.
-2. FFN and feature-processing assessment based on the existing Sloane experiments.
-3. Continual-learning failure-mode and evidence map.
-4. Sequential-learning benchmark design.
-5. Sloane-specific experiment roadmap and measurable acceptance criteria.
+Investigate whether Sloane can learn successive stages of knowledge while preserving previously acquired capabilities.
 
-## Long-term question
+Design sequential learning experiments that establish a baseline, introduce new material, measure acquisition, and re-test all earlier capabilities after every stage. Measure retention, forgetting, interference, displacement, generalization and learning efficiency.
 
-Can Sloane accumulate useful capabilities across successive learning stages while preserving its ability to use previously acquired knowledge?
+Distinguish:
+- Knowledge retained in recurrent or associative state.
+- Capabilities encoded in shared parameters.
+- Knowledge that can be retrieved but no longer used correctly.
+- Intentional updates or supersession versus destructive forgetting.
+
+Explore recursive or iterative learning mechanisms where they offer a testable benefit. Do not equate recursive learning with continual learning.
+
+## 6. Experimental standards
+
+- Preserve existing baselines and reproducibility.
+- Do not alter frozen recipes or sealed tests without explicit authorization.
+- Compare against tuned Transformer baselines with equal tuning opportunity.
+- Use matched data, evaluation targets, seeds and compute/time budgets where applicable.
+- Report parameter count, persistent state, peak runtime memory where measurable, throughput, latency and training cost separately.
+- Use ablations to identify which interacting components cause gains or regressions.
+- Do not infer full-stack superiority from a single component or synthetic task.
+
+## 7. Deliverables
+
+1. Source-grounded Sloane full-stack component map.
+2. Retrospective review of existing Organ A, Organ B and Givens-CRF achievements.
+3. Full-stack architectural gap and interaction analysis.
+4. FFN/feature-processing assessment and next research directions.
+5. Candidate coherent block architectures, with mathematical rationale.
+6. Continual-learning experimental plan.
+7. Prioritized roadmap identifying what is already solved, partially solved and still open.
+
+**Primary outcome:** Establish a credible path from Sloane's existing architecture to a complete, independently designed foundation-model stack. Do not leave it dependent on conventional Transformer components by default, and do not remove components merely for novelty.
