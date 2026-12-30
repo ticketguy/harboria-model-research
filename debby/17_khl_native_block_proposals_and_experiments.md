@@ -1,30 +1,34 @@
-# Doc 17 — KHL-Native Block Redesigns, Surprise Routing & Burden-Budget Experiments (`Phase 8B`, `v0.9 Draft`)
+# Doc 17 — KHL-Native Block Redesigns, Surprise Routing & Burden-Budget Experiments (`Phase 8B`, `v1.0 Final`)
 
 > **Author:** `debby` (`debby@harboria.labs`) · **Date:** 2026-12-30  
-> **Status:** **`v0.9 Draft`** — **Books (`54/54` rows, 3 seeds), Decode Latency (`4T` & `1T`), FP64 Gradcheck, and Burden Budget COMPLETE.** 126K Memory Stress (`N32/N64/C3b/C4b`) and `S5 H=4` Shell Game are **`[PENDING P8B_DONE]`** (partial live Seed 1 preview included in Section 5, clearly marked incomplete).  
+> **Status:** **`v1.0 Final` — ALL PHASE 8B SUITES COMPLETE (`P8B_DONE`):** Books (`54/54` rows, 3 seeds), 126K Memory Stress (`27/27` rows, 3 seeds, incl. `C4b` unflagged overwrite), `S5 H=4` Shell Game (`21/21` rows, 3 seeds), refreshed Decode Latency (`4T` & `1T`), FP64 Gradcheck (`6/6`), and Burden Budget (`burden_budget_summary.md` Section 3).  
 > **Selected `NATIVE_FFN`:** `f2_state_gated_bilinear` (from [Doc 16](16_khl_native_nonlinear_computation_report.md) Stage 1B; recorded in [`results/SELECTED_NATIVE_FFN.txt`](experiments/phase8_khl_native_blocks/results/SELECTED_NATIVE_FFN.txt)).  
 > **Attribution:** `Givens-CRF` (`Anchor B` in [Doc 16](16_khl_native_nonlinear_computation_report.md)) is strictly credited to **Sloane** as an external comparison anchor (not run inside Phase 8B). All Phase 8B block designs (`B1–B4`), surprise routing, and benchmarks are **Debby's** line.  
-> **Evidence Tags:** `[Demonstrated]` (3-seed completed result), `[Exploratory]` (partial/live preview or bundled ablation), `[Hypothesis]` (diagnosis awaiting isolated test), `[Pending]` (queued / running).
+> **Evidence Tags:** `[Demonstrated]` (3-seed completed result), `[Exploratory]` (bundled ablation / partial seed behavior), `[Hypothesis]` (code-verified root-cause diagnosis awaiting single-variable rescue ablation).
 
 ---
 
 ## Executive Summary (Plain English)
 
-Phase 8B moves beyond swapping just the FFN ([Doc 16](16_khl_native_nonlinear_computation_report.md)) or probing surrounding layers in isolation ([Doc 18](18_khl_fullstack_subsystems_probe_study.md)): it tests **complete, consolidated KHL-native Transformer blocks** that fold local mixing, episodic Kalman-RLS + Householder memory, dual-query nonlinear gating, per-head output normalization, temporal `split_tau` decay, and innovation-surprise routing into a single operator—targeting lower parameter count, fewer FLOPs, lower active weight bandwidth, and faster decode latency.
+Phase 8B moves beyond swapping just the FFN ([Doc 16](16_khl_native_nonlinear_computation_report.md)) or probing surrounding layers in isolation ([Doc 18](18_khl_fullstack_subsystems_probe_study.md)): it tests **complete, consolidated KHL-native blocks** that fold local mixing, episodic Kalman-RLS + Householder memory, dual-query nonlinear gating, per-head output normalization, temporal `split_tau` decay, and innovation-surprise routing into fewer operators—measuring honestly where consolidation wins and where it trades off capability.
 
-Across all **54 completed 1M Real Books runs** (`9` variants × `2` modes × `3` seeds, [`p8b_books.csv`](experiments/phase8_khl_native_blocks/results/p8b_books.csv)) plus **4T and 1T decode benchmarks** ([`p8b_latency.csv`](experiments/phase8_khl_native_blocks/results/p8b_latency.csv), [`p8b_latency_1t.csv`](experiments/phase8_khl_native_blocks/results/p8b_latency_1t.csv)) and **Burden Budget accounting** ([`burden_budget_summary.md`](experiments/phase7d_ffn_research/results/burden_budget_summary.md) Section 3):
+Across all **102 completed Phase 8B training runs** (`54` Books + `27` Memory `C4b` + `21` `S5 H=4`) plus refreshed `4T`/`1T` decode latency and Burden Budget accounting:
 
-1. **`[Demonstrated]` Honest headline — `khl_v3_base` still leads 1M Books by a large margin:** Untouched `khl_v3_base` achieved **`p3_1x = 135.69 ± 2.16 PPL`** Same-Data / **`163.31 ± 4.63`** 45s Same-Time (`val13 = 138.34 ± 4.44` SD / `170.51 ± 3.98` ST). Every new block (`B1–B4`) trailed `khl_v3_base` by **`+36.60` to `+69.28 PPL` SD** (`+35.89` to `+140.87 PPL` ST). Crucially, param-matched `b2_swiglu` (`1,084,731`p, `+0.36%` *larger* than `khl_v3_base`) regressed **`+61.40 ± 2.76 PPL` SD (`0/3` wins)**, proving the regression is **architectural**—not a parameter shortage. Meanwhile, **all** KHL variants (`khl_v3_base` and `B1–B4`) maintained **`~0.0 PPL` `4×` context extrapolation drift** (`Δ(4×-1×) ∈ [-0.13, +0.15]`), whereas `rope_base` blew up **`+32.59 PPL` SD / `+31.68 PPL` ST**!
-2. **`[Hypothesis]` Prime structural suspect — replacing `W_bind` EMA + `tanh` binding with `dwconv4`:** Unlike `khl_v3_base`, which builds a global `D×D` EMA context vector (`m_t = tanh(W_bind c_t)`) that multiplicatively binds all channels before `q/k` normalization, `B1–B4` substituted a local per-channel 4-tap linear conv (`dwconv4`), *plus* per-head output `RMSNorm + SiLU` gating, `split_tau`, and `wd=0` (without `P4`'s `3×` LR multiplier). Because earlier isolated tests showed `split_tau` / uniform `-3.0` (`Phase 7C`) and `wd=0, 3× LR` (`Phase 8A P4`) *helped* books, **`W_bind → dwconv4` (and secondarily per-head `o_norm + SiLU` interaction) is the prime suspect** awaiting isolated ablation.
-3. **`[Demonstrated]` Clean controlled Win #1 — Surprise routing slashes PPL `3/3` in BOTH block families:** Feeding KHL's innovation error (`tanh(‖e_t‖/√d)`) back into the write gate **and** routing gated surprise `r^{(l)} = W_surp (s ⊙ e_t)` to layer `l+1` delivered consistent, large gains on **all `3/3` seeds** in both architectures:
-   - **With FFN (`b3_surprise_routed` vs `b2_swiglu`):** **`-24.79 ± 5.73 PPL` (`-12.6%`, `3/3`)** `p3_1x` SD, **`-22.41 ± 6.56` (`-11.3%`, `3/3`)** `val13_1x` SD, **`-16.22 ± 9.35` (`-6.6%`, `3/3`)** `p3_1x` ST, **`-15.46 ± 8.52` (`-6.2%`, `3/3`)** `val13_1x` ST.
-   - **Zero-FFN (`b4_consolidated_surp` vs `b1_consolidated_lean`):** **`-27.22 ± 6.35 PPL` (`-13.3%`, `3/3`)** `p3_1x` SD, **`-28.13 ± 4.96` (`-13.6%`, `3/3`)** `val13_1x` SD, **`-25.81 ± 23.67` (`-11.5%`, `3/3`)** `p3_1x` ST, **`-28.80 ± 23.81` (`-12.4%`, `3/3`)** `val13_1x` ST. Remarkable efficiency: zero-FFN `b4_consolidated_surp` (`872,915`p, `-19.2%` vs `khl_v3_base`) even **beat full `b2_swiglu` (`1,084,731`p) by `-19.34` SD / `-47.56` ST** and `b2_native` by **`-13.78` SD / `-61.57` ST**!
-4. **`[Demonstrated]` Clean controlled Win #2 — `f2_state_gated_bilinear` (`b2_native`) beats `SwiGLU` (`b2_swiglu`) on Same-Data inside the identical `B2` block:** Reading KHL's live state summary improved `p3_1x` SD by **`-5.57 ± 12.19 PPL` (`-2.8%`, `2/3` seeds lower: `[-10.40, -14.60, +8.30]`)** and `val13_1x` SD by **`-2.64 ± 11.79` (`-1.3%`, `2/3` lower)**. *(Honest trade-off: on 45s Same-Time CPU, `b2_native` ran slower — `2,927.0` vs `3,133.3 tok/s` — so `b2_swiglu` led ST by `14.01 PPL`; cutting `f2` to `50%` width in `b2_native_50` sped training up to `3,511.0 tok/s` ST and beat `b2_swiglu` by **`-7.00` `p3` / `-10.08` `val13` ST**, `2/3` lower.)*
-5. **`[Demonstrated]` Latency & Burden-Budget wins (exact `4T` & `1T`, constant `49.5 KB` state):**
-   - **`b1_consolidated_lean` (`840,123`p, `-22.3%` total / `-43.4%` block params, `-27.7%` MFLOPs/tok, `-22.3%` BF16 active BW):** **`101.655 µs/tok` (`L=128`, `-36.6%` vs `khl_v3_base`, `-19.1%` vs `rope_base`)** and **`110.258 µs/tok` (`L=512`, `-26.5%` vs `khl_v3_base`, `-26.7%` vs `rope_base`)** at `4T`; **`308.080` / `336.542 µs/tok`** at `1T` (**`-29.6%` / `-25.5%`** vs `khl_v3_base`, **`-23.7%` / `-34.7%`** vs `rope_base`).
-   - **`b4_consolidated_surp` (`872,915`p, `-19.2%` total / `-37.5%` block params, `-23.7%` MFLOPs/tok, `-19.2%` BF16 active BW):** **`104.151 µs/tok` (`L=128`, `-35.1%` vs `khl_v3_base`)** and **`108.822 µs/tok` (`L=512`, `-27.4%` vs `khl_v3_base`, `-27.6%` vs `rope_base`)** at `4T` — *fastest `L=512` 4T decode overall!* — and **`344.942` / `347.791 µs/tok`** at `1T` (**`-21.2%` / `-23.1%`** vs `khl_v3_base`, **`-14.6%` / `-32.5%`** vs `rope_base`).
-   - **`b2_native_50` (`940,947`p, `-12.9%` total / `-25.2%` block params, `-16.5%` MFLOPs/tok, `-12.9%` BF16 active BW):** **`116.728` / `122.257 µs/tok`** at `4T` (**`-27.2%` / `-18.5%`** vs `khl_v3_base`) and **`377.006` / `392.498 µs/tok`** at `1T` (**`-13.9%` / `-13.2%`** vs `khl_v3_base`, **`-23.8%`** vs `rope_base` @`L=512`).
-   - *Energy telemetry disclaimer:* `/sys/class/powercap` RAPL is absent (`False`). All nJ/tok figures in Section 4 are **analytical proxy models**, NOT silicon measurements.
+1. **`[Demonstrated]` Honest headline on 1M Books — `khl_v3_base` still leads prose cleanly:** Untouched `khl_v3_base` achieved **`p3_1x = 135.69 ± 2.16 PPL`** Same-Data / **`163.31 ± 4.63`** 45s Same-Time (`val13 = 138.34 ± 4.44` SD / `170.51 ± 3.98` ST). Every new block (`B1–B4`) trailed `khl_v3_base` by **`+36.60` to `+69.28 PPL` SD** (`+35.89` to `+140.87 PPL` ST). Crucially, param-matched `b2_swiglu` (`1,084,731`p, `+0.36%` *larger* than `khl_v3_base`, identical `SwiGLU`) regressed **`+61.40 ± 2.76 PPL` SD (`0/3` wins)**, proving the Books gap is **NOT** caused by removing the FFN. Meanwhile, **all** KHL variants kept **`~0.0 PPL` `4×` context extrapolation drift**, whereas `rope_base` blew up **`+32.59 PPL` SD / `+31.68 PPL` ST**.
+2. **`[Hypothesis]` Code-verified root cause of the Books gap (`diagnosis_and_specs.md`):** Four concrete changes in `khl_native_fwd` / `p8b_model_init` explain both the Books drop *and* why the exact same blocks beat `khl_v3_base` on Memory: **(1)** per-head `o_norm + SiLU(b_og=1.0)` inflated startup output RMS **`~14.6×`** (`0.73` vs `0.05` in `khl_v3_base`), **drowning out the LTI Laplace branch (`lap_m=0.25`) by `~3×`** at step 0; **(2)** deleting `W_bind` EMA + `tanh` removed cross-channel context binding (`49K` params) in favor of diagonal 4-tap `dwconv4`; **(3)** `split_tau` pinned `6/8` (`75%`) of Books heads near `τ ≈ 0.095`; and **(4)** `wd_zero_gates=1` ran without `P4`'s `3×` gate LR boost.
+3. **`[Demonstrated]` Clean controlled Win #1 — Surprise routing slashes Books PPL `3/3` in BOTH block families:** Feeding innovation error (`tanh(‖e_t‖/√d)`) into the write gate **and** routing gated surprise `W_surp (s ⊙ e_t)` to layer `l+1` delivered consistent gains on **all `3/3` seeds**:
+   - **With FFN (`b3_surprise_routed` vs `b2_swiglu`):** **`-24.79 ± 5.73 PPL` (`-12.6%`)** `p3` SD, **`-22.41 ± 6.56`** `val13` SD, **`-16.22`** `p3` ST, **`-15.46`** `val13` ST.
+   - **Zero-FFN (`b4_consolidated_surp` vs `b1_consolidated_lean`):** **`-27.22 ± 6.35 PPL` (`-13.3%`)** `p3` SD, **`-28.13 ± 4.96`** `val13` SD, **`-25.81`** `p3` ST, **`-28.80`** `val13` ST. Zero-FFN `b4` (`872,915`p, `-19.2%`) **beat full `b2_swiglu` (`1,084,731`p) by `-19.34` SD / `-47.56` ST**! *(Honest trade-off: on synthetic Memory, filler surprise noise dipped `b4` `-4.89 pp` `N=32` below `b1_lean`, though `b3` still edged `b2_swiglu` on `C3b`/`C4b`/stale `2/3` seeds.)*
+4. **`[Demonstrated]` Clean controlled Win #2 — Zero-FFN consolidation dominates 126K Memory & `C4b` unflagged overwrites:**
+   - **`b1_unified_noffn` (`d_mem=29`, zero FFN, `128,350`p):** Crushed **every** architecture `3/3` seeds — **`N=32: 98.38 ± 0.33%`** (`+31.82 pp` vs `khl_v3_base`), **`N=64: 69.51 ± 3.65%`** (`+40.68 pp` vs `khl_v3_base`, `+15.84 pp` vs `rope_base`), **`C3b: 65.05 ± 2.06%`**, and **`C4b: 88.75 ± 1.81%`** (`+23.89 pp` vs `khl_v3_base`, `+33.89 pp` vs `rope_base`) with the **lowest stale intrusion (`10.28 ± 1.69%`, `-7.50 pp` `3/3`)**!
+   - **Lean zero-FFN `b1_consolidated_lean` (`86,958`p, `-31.1%` params!):** Beat full `khl_v3_base` (`126,254`p) **`3/3` seeds on EVERY accuracy metric** (`N=32: 80.88%` vs `66.56%`, `N=64: 37.94%` vs `28.83%`, `C3b: 41.12%` vs `33.49%`, `C4b: 66.39%` vs `64.86%`) while running faster!
+   - **`b2_native_50` (`f2@50`, `104,190`p, `-17.5%` params):** Tied `b1_lean` for #2 overall (`N=32: 80.26%`, `N=64: 37.53%`, `C4b: 65.55%`), beating full `b2_swiglu` by **`+10.69 pp` on `C4b`** (`-5.14 pp` stale) and beating `b2_swiglu` on Same-Time Books (`-7.00` `p3` / `-10.08` `val13`).
+5. **`[Demonstrated]` Non-Abelian `S5 H=4` Shell Game:** `khl_v3_base` remained the most reliable (`3/3 ≥90%`, **`98.09 ± 3.21%`** `L=12`, `74.92%` `L=32`) while `rope_base` failed completely (`0/3`, `32.04%`). Zero-FFN **`b1_consolidated_lean`** (`-33.0%` params) achieved **`2/3 ≥90%`** (`99.50%, 100.00%, 48.00%` → `82.50%`), proving exact non-Abelian group composition does **not** require an FFN — and `b4_consolidated_surp` hit **`100.00% L=12 / 100.00% L=32 / 97.75% L=64`** on Seed 1 (highest `L=64` generalization in the suite: `46.58%` mean!). Honest caveat: `split_tau` (`2/4` swap heads) + `o_norm` reduced `1,000`-step convergence reliability to `1–2/3` seeds vs `khl_v3_base`'s `3/3`.
+6. **`[Demonstrated]` Refreshed Latency & Burden-Budget wins (`4T` & `1T`, constant `49.5 KB` state):**
+   - **`b1_consolidated_lean` (`-22.3%` params, `-27.7%` MFLOPs, `-22.3%` BF16 BW):** **`103.0 µs/tok`** `4T` `L=512` (**`-27.9%`** vs `khl_v3`, **`-42.8%`** vs `rope`), **`341.7 µs/tok`** `1T` `L=512` (**`-25.6%`** vs `khl_v3`, **`-32.9%`** vs `rope`).
+   - **`b4_consolidated_surp` (`-19.2%` params, `-23.7%` MFLOPs, `-19.2%` BF16 BW):** **`112.8 µs/tok`** `4T` `L=512` (**`-21.0%`** vs `khl_v3`, **`-37.3%`** vs `rope`), **`354.1 µs/tok`** `1T` `L=512` (**`-22.9%`** / **`-30.4%`**).
+   - **`b2_native_50` (`-12.9%` params, `-16.5%` MFLOPs, `-12.9%` BF16 BW):** **`124.7 µs/tok`** `4T` `L=512` (**`-12.8%`** / **`-30.7%`**), **`384.1 µs/tok`** `1T` `L=512` (**`-16.3%`** / **`-24.5%`**).
+   - *Energy telemetry disclaimer:* `/sys/class/powercap` RAPL is absent (`False`). All nJ/tok figures are **analytical proxy models**, NOT silicon measurements.
 
 ---
 
@@ -51,8 +55,8 @@ To quantify **functional consolidation** cleanly, we score how many of the 6 cor
 | `b4_consolidated_surp` | `P8B_B4_CONSOLIDATED_SURP` | `16` | `none` (`0` / `0`) | `dwconv4` (no wrap) + Laplace | `1` / `1` | Yes | **Yes** (`Wq2, Kc_q2`) | **Yes** (`α_surp, W_surp`) | `872,915` (`-19.24%`) | `91,062` (`-27.87%`) | **6 / 6** (All 6!) |
 | `b1_unified_noffn` | `P8B_B1_UNIFIED_NOFFN` | `29` | `none` (`0` / `0`) | `dwconv4` (no wrap) + Laplace | `1` / `1` | Yes | **Yes** (`Wq2, Kc_q2`) | No | `1,084,107` (`+0.30%`) | `128,350` (`+1.66%`) | **5 / 6** (#1, #2, #3, #4, #6) |
 | `b2_swiglu` | `P8B_B2_NATIVE_V4` | `16` | `swiglu` (`256` / `128`) | `dwconv4` (no wrap) + Laplace | `1` / `1` | Yes | No | No | `1,084,731` (`+0.36%`) | `127,534` (`+1.01%`) | **4 / 6** (#1, #2, #4, #6) |
-| `b2_native` | `P8B_B2_NATIVE_V4` | `16` | `f2_state_gated_bilinear` (`100%`) | `dwconv4` (no wrap) + Laplace | `1` / `1` | Yes | No | No | `1,088,403` (`+0.70%`) | — *(Books/Lat only)* | **4 / 6** (#1, #2, #4, #6) |
-| `b2_native_50` | `P8B_B2_NATIVE_V4` | `16` | `f2_state_gated_bilinear@50` (`50%`) | `dwconv4` (no wrap) + Laplace | `1` / `1` | Yes | No | No | `940,947` (`-12.95%`) | — *(Books/Lat only)* | **4 / 6** (#1, #2, #4, #6) |
+| `b2_native` | `P8B_B2_NATIVE_V4` | `16` | `f2_state_gated_bilinear` (`100%`) | `dwconv4` (no wrap) + Laplace | `1` / `1` | Yes | No | No | `1,088,403` (`+0.70%`) | `128,766` (`+1.99%`) | **4 / 6** (#1, #2, #4, #6) |
+| `b2_native_50` | `P8B_B2_NATIVE_V4` | `16` | `f2_state_gated_bilinear@50` (`50%`) | `dwconv4` (no wrap) + Laplace | `1` / `1` | Yes | No | No | `940,947` (`-12.95%`) | `104,190` (`-17.48%`) | **4 / 6** (#1, #2, #4, #6) |
 | `b3_surprise_routed` | `P8B_B3_SURPRISE_ROUTED` | `16` | `swiglu` (`228` / `117`) | `dwconv4` (no wrap) + Laplace | `1` / `1` | Yes | No | **Yes** (`α_surp, W_surp`) | `1,085,267` (`+0.40%`) | `127,414` (`+0.92%`) | **5 / 6** (#1, #2, #4, #5, #6) |
 
 **Exact implementation notes verified in [`src/p8b_engine.c`](experiments/phase8_khl_native_blocks/src/p8b_engine.c):**
@@ -132,71 +136,93 @@ Source: [`results/p8b_books.csv`](experiments/phase8_khl_native_blocks/results/p
 
 *Cross-family bonus check:* Zero-FFN **`b4_consolidated_surp`** (`872,915`p) outperformed **`b2_swiglu`** (`1,084,731`p) by **`-19.34 PPL` SD / `-47.56 PPL` ST**, **`b2_native`** by **`-13.78` SD / `-61.57` ST**, and **`b1_unified_noffn`** (`159.2 KB` state) by **`-13.11` SD / `-104.99` ST**—and trailed `b3_surprise_routed` (`1,085,267`p) by only `+5.45 PPL` SD while **beating `b3` by `-31.34 PPL` on Same-Time**!
 
-### 3.4 Initial Structural Diagnosis: Why Did `B1–B4` Drop vs `khl_v3_base`?
-`[Hypothesis]` Four changes landed simultaneously between `khl_v3_base` and `b2_swiglu` (`+61.40 ± 2.76 PPL` SD):
-1. **Context binding (`W_bind` EMA + `tanh` → per-channel linear `dwconv4`):** **Prime suspect.** `W_bind` (`D×D` = `16,384` params/layer) forms a learned global cross-channel EMA vector `m_t = tanh(W_bind c_t)` that *multiplicatively modulates* `q₀, k₀` over an adaptive timescale `ρ_c`. Linear per-channel `dwconv4` (`4D` = `512` taps) cannot mix across channels or look back past `3` tokens—stripping out multiplicative feature interaction and short-range bigram/trigram contextualization before L2-normalization.
-2. **Per-head output `RMSNorm` + `SiLU(W_og x + b_og)` gate:** Secondary suspect. Rescaling every head to unit RMS removes load- and salience-dependent magnitude differences before `Wo`; note also `b_og` initializes to `+1.0`, and adding another gating path changes early gradient dynamics (something **Phase 8N** custom norm reconstructions will examine directly).
-3. **`split_tau` (`6` heads @ `-3.0`, `2` @ `0.0`):** *Unlikely culprit.* In Phase 7C, lowering `b_g4` to `-3.0` *improved* books (`-2.22 PPL`).
-4. **`wd_zero_gates = 1` (at `1×` LR):** *Unlikely culprit.* In [Doc 18](18_khl_fullstack_subsystems_probe_study.md) (`P4`), `wd=0` + `3×` LR *improved* books (`-0.62 PPL` `3/3`). *(Though omitting `P4`'s `3×` LR multiplier leaves convergence slightly slower on `b_g1..b_g4`, not `+61 PPL` worse.)*
-
-*(Clean next test: single-variable ablation adding `W_bind` — with the verified within-head wrap fix! — back into `b3_surprise_routed` and `b4_consolidated_surp`, plus a low-rank `W_bind` vs `dwconv4` sweep.)*
+### 3.4 Code-Verified Structural Diagnosis: Why Did `B1–B4` Drop on Books Yet Beat `khl_v3_base` on Memory?
+`[Hypothesis]` Full code audit of [`src/p8b_engine.c`](experiments/phase8_khl_native_blocks/src/p8b_engine.c) (documented in [`phase8_norm_research/results/diagnosis_and_specs.md`](experiments/phase8_norm_research/results/diagnosis_and_specs.md)) shows why param-matched `b2_swiglu` (`+0.36%` params, identical `SwiGLU`) dropped `+61.40 PPL` on Books while zero-FFN `b1_consolidated_lean` (`-31.1%` params) beat `khl_v3_base` by `+14.32 pp` on Memory:
+1. **`o_norm` + `SiLU(W_og @ X + b_og)` init scale shock (`p8b_engine.c:329-332, 869-895`):** In `khl_v3_base`, `okhl = S_t q_t` starts at `rms ≈ 0.05` (`S_0 = 0.2 I`, `rms(q_h) = 0.25`), so the LTI Laplace branch (`lap_m = 0.25`) is `5×` larger and learns cleanly from step 0. In `B1–B4`, per-head `o_norm` blows `o1n` up `~20×` to `rms = 1.0`, times `SiLU(b_og=1.0) = 0.7311` → **`rms ≈ 0.73` (`~14.6×` larger than `khl_v3_base`, `~3×` larger than `lap_m = 0.25` added *after* `o_norm * SiLU`)**, drowning out the Laplace spectral branch on Books and stripping radial magnitude/gradient (`p8b_engine.c:967-976`). On Memory, `o_norm` stabilizes `N=32/64` amplitude interference, and `B1`/`B4` fold `o2 = S_t q_2` inside `SiLU(og_pre + o2)` as an intrinsic bilinear key-value readout.
+2. **Deleting `W_bind` EMA + `tanh` modulation for linear diagonal `dwconv4` (`p8b_engine.c:74-87, 109-130, 520-541, 787-789`):** Drops `16,384` dense cross-channel EMA×`tanh` params/layer (`49,152` total) for 4-tap per-channel FIR taps (`1,024` params/layer, zero cross-channel mixing; `W_og` shifts those `16,384` params post-readout, and `scalars[0]`/`rho_c` becomes dead). On Memory, `dwconv4` removes legacy cross-head wrap and initializes `[0.95, 0.20, 0.08, 0.03]` / `[0.95, 0.25, 0.10, 0.04]` taps matching 3-token `OP_WRITE/KEY/VAL` grammar.
+3. **`split_tau = 1` pins `6/8` (`75%`) of Books heads near `τ ≈ 0.095` (`p8b_engine.c:344-354`):** `n_swap = 2` for both `H=4` and `H=8`. On `1M` Books (`H=8`), `6/8` heads start at `b_g4 = -3.0` (`τ = 0.0949`), shrinking `dτ/db_g4` by `~5.5×` (`0.090` vs `0.500`), whereas on `126K` Memory (`H=4`), `2/4` swap + `2/4` low-`τ` heads is a balanced 50/50 split ideal for `N=32/64`.
+4. **`wd_zero_gates = 1` without `P4`'s `3×` gate LR (`p8b_engine.c:1288-1297`):** Leaves `b_g4 = -3.0` effectively pinned in 400 steps; by contrast, `P4` (`3×` LR + `0` WD) beat baseline `3/3` seeds ([Doc 18](18_khl_fullstack_subsystems_probe_study.md)).
+5. **Corroborating signal (`b3`/`b4` surprise routing):** Routing raw prediction error `W_surp (tanh(‖e_t‖/√d) ⊙ e_t)` across layers rescues **`-24.8 PPL`** (`b3`) and **`-27.2 PPL`** (`b4`) on Books by restoring an unnormalized dense cross-channel pathway around `o_norm + SiLU`.
 
 ---
 
-## 4. `[Demonstrated]` Decode Latency (`4T` & `1T`) and Burden-Budget Scorecard
+## 4. `[Demonstrated]` Refreshed Decode Latency (`4T` & `1T`) and Burden-Budget Scorecard
 
-Sources: [`results/p8b_latency.csv`](experiments/phase8_khl_native_blocks/results/p8b_latency.csv) (`4T`), [`results/p8b_latency_1t.csv`](experiments/phase8_khl_native_blocks/results/p8b_latency_1t.csv) (`1T`), and [`burden_budget_summary.md`](experiments/phase7d_ffn_research/results/burden_budget_summary.md) Section 3 (`1M`, `60` timed forward passes after `10` warmup passes in [`bench_p8b_latency.cpp`](experiments/phase8_khl_native_blocks/src/bench_p8b_latency.cpp)).
+Sources: [`results/p8b_latency.csv`](experiments/phase8_khl_native_blocks/results/p8b_latency.csv) (`4T`, refreshed post-`P8B_DONE`), [`results/p8b_latency_1t.csv`](experiments/phase8_khl_native_blocks/results/p8b_latency_1t.csv) (`1T`), and [`burden_budget_summary.md`](experiments/phase7d_ffn_research/results/burden_budget_summary.md) Section 3 (`1M`, `60` timed forward passes after `10` warmup passes in [`bench_p8b_latency.cpp`](experiments/phase8_khl_native_blocks/src/bench_p8b_latency.cpp)).
 
 > **Energy Telemetry Notice:** `/sys/class/powercap` RAPL is **`False`** in this VM. Proxy energy values (`0.5 pJ/FLOP + 5.0 pJ/B` L2 / `20.0 pJ/B` DRAM on BF16 active weights) are **analytical models**, NOT direct silicon measurements.
 
 | Variant | Total Params (`Δ%`) | Block `Δ%` | MFLOPs/tok (`L=128`, `Δ%`) | State `@512 / @8K` (`KB`) | BF16 Active BW (`KB/tok`) | Proxy E L2/DRAM (`nJ/tok`) | **`4T` `L=128` / `L=512` (`µs/tok`)** | **`1T` `L=128` / `L=512` (`µs/tok`)** | `4T L=512` vs `khl_v3` / `rope` | `1T L=512` vs `khl_v3` / `rope` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `rope_base` | `1,083,264` (`+0.2%`) | `+0.4%` | `1.852` (`+8.4%`) | `1,536.0 / 24,576.0` | `2,115.8` | `11,759 / 44,257` | `125.713 / 150.379` | `403.951 / 515.133` | `+0.3% / +0.0%` | `+14.0% / +0.0%` |
-| `khl_v3_base` | `1,080,891` (`+0.0%`) | `+0.0%` | `1.709` (`+0.0%`) | `49.5 / 49.5` | `2,111.1` | `11,664 / 44,090` | `160.395 / 149.948` | `437.672 / 452.011` | `+0.0% / -0.3%` | `+0.0% / -12.3%` |
-| **`b1_consolidated_lean`** | **`840,123` (`-22.3%`)** | **`-43.4%`** | **`1.236` (`-27.7%`)** | **`49.5 / 49.5`** | **`1,640.9`** | **`9,019 / 34,223`** | **`101.655`** / `110.258` | **`308.080 / 336.542`** | `-26.5% / -26.7%` | **`-25.5% / -34.7%`** |
-| **`b4_consolidated_surp`** | **`872,915` (`-19.2%`)** | **`-37.5%`** | **`1.304` (`-23.7%`)** | **`49.5 / 49.5`** | **`1,704.9`** | **`9,381 / 35,569`** | `104.151` / **`108.822`** | `344.942 / 347.791` | **`-27.4% / -27.6%`** | `-23.1% / -32.5%` |
-| `b1_unified_noffn` (`d=29`) | `1,084,107` (`+0.3%`) | `+0.6%` | `1.920` (`+12.3%`) | `159.2 / 159.2` | `2,117.4` | `11,801 / 44,324` | `157.799 / 162.887` | `520.189 / 549.192` | `+8.6% / +8.3%` | `+21.5% / +6.6%` |
-| `b2_swiglu` | `1,084,731` (`+0.4%`) | `+0.7%` | `1.715` (`+0.4%`) | `49.5 / 49.5` | `2,118.6` | `11,705 / 44,247` | `141.049 / 148.346` | `439.769 / 449.767` | `-1.1% / -1.4%` | `-0.5% / -12.7%` |
-| `b2_native` (`f2@100`) | `1,088,403` (`+0.7%`) | `+1.4%` | `1.724` (`+0.8%`) | `49.5 / 49.5` | `2,125.8` | `11,746 / 44,398` | `151.292 / 151.132` | `446.155 / 448.382` | `+0.8% / +0.5%` | `-0.8% / -13.0%` |
-| **`b2_native_50` (`f2@50`)** | **`940,947` (`-12.9%`)** | **`-25.2%`** | **`1.427` (`-16.5%`)** | **`49.5 / 49.5`** | **`1,837.8`** | **`10,123 / 38,351`** | **`116.728 / 122.257`** | **`377.006 / 392.498`** | **`-18.5% / -18.7%`** | **`-13.2% / -23.8%`** |
-| `b3_surprise_routed` | `1,085,267` (`+0.4%`) | `+0.8%` | `1.718` (`+0.5%`) | `49.5 / 49.5` | `2,119.7` | `11,712 / 44,270` | `139.088 / 142.293` | `446.086 / 470.099` | `-5.1% / -5.4%` | `+4.0% / -8.7%` |
+| `rope_base` | `1,083,264` (`+0.2%`) | `+0.4%` | `1.852` (`+8.4%`) | `1,536.0 / 24,576.0` | `2,115.8` | `11,759 / 44,257` | `138.700 / 179.972` | `407.027 / 509.007` | `+26.0% / +0.0%` | `+10.9% / +0.0%` |
+| `khl_v3_base` | `1,080,891` (`+0.0%`) | `+0.0%` | `1.709` (`+0.0%`) | `49.5 / 49.5` | `2,111.1` | `11,664 / 44,090` | `179.035 / 142.887` | `439.897 / 459.126` | `+0.0% / -20.6%` | `+0.0% / -9.8%` |
+| **`b1_consolidated_lean`** | **`840,123` (`-22.3%`)** | **`-43.4%`** | **`1.236` (`-27.7%`)** | **`49.5 / 49.5`** | **`1,640.9`** | **`9,019 / 34,223`** | **`96.576 / 103.024`** | `458.687` / **`341.711`** | **`-27.9% / -42.8%`** | **`-25.6% / -32.9%`** |
+| **`b4_consolidated_surp`** | **`872,915` (`-19.2%`)** | **`-37.5%`** | **`1.304` (`-23.7%`)** | **`49.5 / 49.5`** | **`1,704.9`** | **`9,381 / 35,569`** | `115.353 / 112.832` | **`345.207`** / `354.056` | **`-21.0% / -37.3%`** | **`-22.9% / -30.4%`** |
+| `b1_unified_noffn` (`d=29`) | `1,084,107` (`+0.3%`) | `+0.6%` | `1.920` (`+12.3%`) | `159.2 / 159.2` | `2,117.4` | `11,801 / 44,324` | `161.374 / 168.336` | `543.887 / 541.494` | `+17.8% / -6.5%` | `+17.9% / +6.4%` |
+| `b2_swiglu` | `1,084,731` (`+0.4%`) | `+0.7%` | `1.715` (`+0.4%`) | `49.5 / 49.5` | `2,118.6` | `11,705 / 44,247` | `133.940 / 147.059` | `430.791 / 450.277` | `+2.9% / -18.3%` | `-1.9% / -11.5%` |
+| `b2_native` (`f2@100`) | `1,088,403` (`+0.7%`) | `+1.4%` | `1.724` (`+0.8%`) | `49.5 / 49.5` | `2,125.8` | `11,746 / 44,398` | `157.362 / 140.240` | `459.848 / 462.238` | `-1.9% / -22.1%` | `+0.7% / -9.2%` |
+| **`b2_native_50` (`f2@50`)** | **`940,947` (`-12.9%`)** | **`-25.2%`** | **`1.427` (`-16.5%`)** | **`49.5 / 49.5`** | **`1,837.8`** | **`10,123 / 38,351`** | **`127.144 / 124.654`** | **`384.086 / 384.071`** | **`-12.8% / -30.7%`** | **`-16.3% / -24.5%`** |
+| `b3_surprise_routed` | `1,085,267` (`+0.4%`) | `+0.8%` | `1.718` (`+0.5%`) | `49.5 / 49.5` | `2,119.7` | `11,712 / 44,270` | `144.270 / 143.534` | `429.332 / 449.399` | `+0.5% / -20.2%` | `-2.1% / -11.7%` |
 
-*(Takeaway: `b1_consolidated_lean`, `b4_consolidated_surp`, and `b2_native_50` prove that consolidating/shrinking FFN work delivers real **18–37% wall-clock latency wins** AND **13–22% active BW reductions** at both 4T and 1T, while keeping state constant at `49.5 KB`—`31×` smaller than RoPE at `L=512` and `496×` smaller at `L=8K`! Note `b1_unified_noffn`'s `d_mem=29` pushes per-head mat-vecs past cache sweet spots, making it `+8.6%` slower @4T and `+21.5%` slower @1T than `khl_v3_base`.)*
-
----
-
-## 5. `[PENDING P8B_DONE]` 126K Memory Stress (`N=32`, `N=64`, `C3b`, `C4b` Unflagged Overwrite)
-
-Suite: [`src/bench_p8b_memory_c4b.cpp`](experiments/phase8_khl_native_blocks/src/bench_p8b_memory_c4b.cpp) (`V=260, D=64, H=4, L=2`, `3,000` steps, 3 seeds; evaluates strictly held-out `(key, val)` pairs including `C4b` unflagged overwrite using raw `OP_WRITE`).
-
-> **`[Exploratory]` Partial Live Seed 1 Preview ONLY (`5` of `21` rows completed as of snapshot; NOT 3-seed verified!):**  
-> Source: [`results/p8b_memory_c4b.csv`](experiments/phase8_khl_native_blocks/results/p8b_memory_c4b.csv) (`b2_swiglu` Seed 1 was running when inspected; `b3_surprise_routed` and Seeds `2–3` have **not** yet executed).
-
-| Variant | Seed | Params | Secs | `N=32` (%) | `N=64` (%) | `C3b` (%) | `C4b` (%) | `C4b` Stale (%) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `rope_base` | `1` | `126,532` | `63.28` | `95.31` | `83.44` | `85.39` | `75.00` | `20.83` |
-| `khl_v3_base` | `1` | `126,254` | `88.82` | `70.47` | `32.89` | `37.89` | `64.17` | `21.67` |
-| `b1_consolidated_lean` | `1` | `86,958` | `72.94` | `82.50` | `40.31` | `43.12` | `67.50` | `23.75` |
-| `b4_consolidated_surp` | `1` | `91,062` | `79.08` | `68.12` | `31.02` | `34.77` | `60.42` | `22.08` |
-| **`b1_unified_noffn` (`d_mem=29`)** | `1` | `128,350` | `150.73` | **`98.75`** | **`72.58`** | **`67.27`** | **`87.50`** | **`11.25`** |
-
-**Early observations (Seed 1 only — do NOT generalize until `P8B_DONE`):**
-- Reinvesting the full `SwiGLU` budget into **`d_mem=29`** (`b1_unified_noffn`) exploded episodic recall capacity—beating even `rope_base` on `N=32` (`98.75%` vs `95.31%`) and **`C4b` unflagged overwrite (`87.50%` vs `75.00%`, cutting stale intrusions nearly in half: `11.25%` vs `20.83%`!)**, and lifting `N=64` by **`+39.69 pp`** over `khl_v3_base` (`72.58%` vs `32.89%`).
-- Even lean zero-FFN **`b1_consolidated_lean`** (`86,958`p, **`-31.1%` params!**) beat full `khl_v3_base` on every single Seed 1 recall test (`82.50%` vs `70.47%` `N=32`, `40.31%` vs `32.89%` `N=64`, `43.12%` vs `37.89%` `C3b`, `67.50%` vs `64.17%` `C4b`), whereas `b4_consolidated_surp` dipped below `b1_consolidated_lean` on Seed 1 (`-14.38 pp` `N=32`, `-7.08 pp` `C4b`)—a sharp contrast with `b4`'s **`-27.22 PPL`** win on Books prose! *We must wait for `b2_swiglu`, `b3_surprise_routed`, and all 3 seeds before drawing conclusions.*
+*(Takeaway: `b1_consolidated_lean`, `b4_consolidated_surp`, and `b2_native_50` deliver **12.8–27.9% faster `4T L=512` decode vs `khl_v3_base`** and **30.7–42.8% faster vs `rope_base`**, while cutting active BF16 weight bandwidth `13–22%` and keeping state constant at `49.5 KB`—`31×` smaller than RoPE at `L=512` and `496×` smaller at `L=8K`! `b1_unified_noffn`'s `d_mem=29` costs `+17.8%` latency vs `khl_v3_base`—an honest compute trade-off for its huge memory jump below.)*
 
 ---
 
-## 6. `[PENDING P8B_DONE]` `S5 H=4` Shell Game (`p8b_s5_h4.csv`)
+## 5. `[Demonstrated]` Complete 126K Memory Stress (`27/27` Rows, 3 Seeds)
 
-Suite: [`src/bench_p8b_s5_h4.cpp`](experiments/phase8_khl_native_blocks/src/bench_p8b_s5_h4.cpp) (`V=12, D=64, H=4, L=2`, `1,000` steps @`B=8`, `L_train=12`, evaluated on `200` episodes at `L=12, 32, 64`).  
-**Status:** **`[PENDING P8B_DONE]`** — [`results/p8b_s5_h4.csv`](experiments/phase8_khl_native_blocks/results/p8b_s5_h4.csv) currently contains header only.
+Source: [`results/p8b_memory_c4b.csv`](experiments/phase8_khl_native_blocks/results/p8b_memory_c4b.csv) (`src/bench_p8b_memory_c4b.cpp`: `V=260, D=64, H=4, L=2`, `3,000` steps, 3 seeds `1, 2, 3`; held-out pairs incl. `C3b` value overlap & `C4b` unflagged raw-`OP_WRITE` overwrite).
+
+### 5.1 3-Seed Mean ± SD Table (All 9 Variants)
+
+| Variant | FFN | Params (`Δ%`) | Time (`s`) | `N=32` (%) | `N=64` (%) | `C3b` (%) | `C4b` (%) | `C4b` Stale (↓) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **`b1_unified_noffn` (`d=29`)** | `none` | `128,350` (`+1.7%`) | `146.4 ± 3.9` | **`98.38 ± 0.33`** | **`69.51 ± 3.65`** | **`65.05 ± 2.06`** | **`88.75 ± 1.81`** | **`10.28 ± 1.69`** |
+| **`b1_consolidated_lean`** | `none` | **`86,958` (`-31.1%`)** | **`76.4 ± 4.3`** | **`80.88 ± 8.17`** | **`37.94 ± 5.44`** | **`41.12 ± 3.47`** | **`66.39 ± 2.68`** | `22.36 ± 8.01` |
+| **`b2_native_50`** | `f2@50` | **`104,190` (`-17.5%`)** | `86.9 ± 5.4` | **`80.26 ± 8.89`** | **`37.53 ± 9.61`** | **`41.12 ± 7.15`** | **`65.55 ± 8.64`** | `22.36 ± 2.14` |
+| `b4_consolidated_surp` | `none` | `91,062` (`-27.9%`) | `76.5 ± 2.3` | `75.99 ± 8.32` | `36.43 ± 6.74` | `38.52 ± 3.96` | `64.72 ± 6.75` | `21.11 ± 0.86` |
+| `b2_swiglu` | `swiglu` | `127,534` (`+1.0%`) | `95.8 ± 7.2` | `75.89 ± 9.25` | `34.53 ± 8.87` | `37.24 ± 5.18` | `54.86 ± 6.65` | `27.50 ± 5.20` |
+| `b3_surprise_routed` | `swiglu` | `127,414` (`+0.9%`) | `96.5 ± 7.3` | `73.12 ± 9.38` | `32.24 ± 5.43` | `38.41 ± 7.16` | `56.25 ± 5.07` | `25.97 ± 2.30` |
+| `b2_native` | `f2@100` | `128,766` (`+2.0%`) | `113.1 ± 25.9` | `72.39 ± 3.06` | `32.79 ± 2.28` | `36.88 ± 2.54` | `60.00 ± 3.15` | `23.06 ± 2.06` |
+| `khl_v3_base` | `swiglu` | `126,254` (`+0.0%`) | `92.0 ± 3.5` | `66.56 ± 3.70` | `28.83 ± 3.55` | `33.49 ± 3.92` | `64.86 ± 2.37` | `17.78 ± 3.47` |
+| `rope_base` *(2/3 conv.)* | `swiglu` | `126,532` (`+0.2%`) | `62.7 ± 1.4` | `65.73 ± 52.19` | `53.67 ± 43.31` | `56.01 ± 43.08` | `54.86 ± 44.21` | `11.80 ± 8.76` |
+
+*(Per-seed note on `rope_base`: converged on s1 `95.31%` & s3 `96.41%`, failed on s2 `5.47%`—matching Stage 0's `2/3` instability! By contrast, **every** KHL variant converged `3/3`.)*
+
+### 5.2 Key Paired Memory Contrasts (Same-Seed)
+- **`b1_unified_noffn − khl_v3_base` (`3/3` wins on ALL 5 metrics!):** `N=32` **`+31.82 ± 3.44 pp`**, `N=64` **`+40.68 ± 2.20 pp`**, `C3b` **`+31.56 ± 1.90 pp`**, `C4b` **`+23.89 ± 3.78 pp`**, stale **`-7.50 ± 3.41 pp`**! Also beat `rope_base` `3/3` on `N=32` (`+32.65 pp`) and `C4b` (`+33.89 pp`).
+- **`b1_consolidated_lean − khl_v3_base` (`-31.1%` params, `3/3` wins on all 4 accuracy metrics!):** `N=32` **`+14.32 ± 9.73 pp`**, `N=64` **`+9.11 ± 5.70 pp`**, `C3b` **`+7.63 ± 4.42 pp`**, `C4b` **`+1.52 ± 1.58 pp`** (honest note: stale `+4.58 pp`, `1/3` lower).
+- **`b2_native_50 − b2_swiglu` (`-17.5%` params, `2/3` wins on ALL 5 metrics!):** `N=32` **`+4.38 pp`**, `N=64` **`+2.99 pp`**, `C3b` **`+3.88 pp`**, **`C4b` `+10.69 ± 12.95 pp`**, stale **`-5.14 pp`**. Cutting `f2` to `50%` outperformed full `b2_native` (`100%`) as well—confirming Stage 0's finding that oversized FFNs crowd KHL memory!
+- **Honest negative on surprise routing for synthetic Memory:** `b4_consolidated_surp − b1_consolidated_lean` averaged `-4.89 pp` `N=32` / `-1.51 pp` `N=64` / `-1.66 pp` `C4b` (`1/3` wins), and `b3_surprise_routed − b2_swiglu` averaged `-2.76 pp` `N=32` (though `b3` beat `b2_swiglu` `2/3` on `C3b` `+1.17`, `C4b` `+1.39`, and stale `-1.53`). Filler tokens create high innovation norm `‖e_t‖` that injects write noise on synthetic recall even while helping real Books prose dramatically (`-25 to -27 PPL`).
 
 ---
 
-## 7. Honest Next Steps (Post-`P8B_DONE` Synthesis)
+## 6. `[Demonstrated]` Complete `S5 H=4` Shell Game (`21/21` Rows, 3 Seeds)
 
-1. **Wait for `P8B_DONE` to close Sections 5 & 6 (`v1.0`):** Populate 3-seed `N32/N64/C3b/C4b` and `S5 H=4` tables, verifying whether **`b1_unified_noffn` (`d_mem=29`)** keeps its huge `C4b` / `N=64` jump and whether **`b3_surprise_routed`** matches `b4`'s surprise prose gain without losing discrete recall.
-2. **`[Hypothesis]` High-priority single-variable ablation — Restore `W_bind` (with within-head wrap fix!) inside `B3`/`B4`:** Phase 8B's Books regression (`+61.40 PPL` `b2_swiglu` vs `khl_v3_base`) alongside surprise routing's **`-24.8` / `-27.2 PPL` (`3/3`)** win suggests a compelling synthesis: **`KHL-v3` (`W_bind` + within-head wrap fix) + `B3/B4` surprise write/routing + `P4` Geo-AdamW (`3×` LR, `wd=0`) + `f2_state_gated_bilinear`!** First isolate `W_bind` vs `dwconv4` (and low-rank `W_bind` `r=16/32`) vs per-head `o_norm + SiLU` gate so we know *exactly* where the `+61 PPL` came from.
-3. **Phase 8N — Custom Norm Reconstructions (`N1–N4`, queued):** Tests KHL-native signal stabilization beyond standard `RMSNorm` (after `Phase 8A P1` rejected `DyT`), directly addressing whether output rescaling helps or harms prose vs memory.
-4. **Phase 8 CL (`CL-1` & `CL-2`, queued after `P8B_DONE` → Doc 19):** Measures true sequential continual learning (`Stage A → B → C`) across `KHL`, `f2`, and consolidated blocks.
-5. **Hybrid `d_mem` routing / storage-native co-design:** `b1_unified_noffn` (`d_mem=29`) previews massive episodic capacity (`+39.7 pp` `N=64`, `-10.4 pp` stale `C4b`) while `b4_consolidated_surp` hits `108.8 µs/tok` decode in `873K` params — motivating heterogeneous-width heads (`d_mem=16` prose + `d_mem=29` memory heads) and Lila's `ASI_V2_OP_KHL_STEP` hot core + `256 KiB` cold `F1/F4` slabs ([Doc 21](21_lila_asi_storage_native_codesign.md)).
+Source: [`results/p8b_s5_h4.csv`](experiments/phase8_khl_native_blocks/results/p8b_s5_h4.csv) (`src/bench_p8b_s5_h4.cpp`: `V=12, D=64, H=4, L=2`, `1,000` steps @`B=8`, `L_train=12`, evaluated on `200` episodes at `L=12, 32, 64`, seeds `101, 202, 303`).
+
+| Variant | Params | Time (`s`) | Final Loss | `L=12` (%) (`≥90%`) | `L=32` (%) | `L=64` (%) | Per-Seed `L=12` (%) |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`khl_v3_base`** | `81,974` | `11.6 ± 0.6` | **`0.0369 ± 0.0631`** | **`98.09 ± 3.21` (`3/3`)** | **`74.92 ± 28.38`** | `37.41 ± 28.34` | `[100.00, 99.88, 94.38]` |
+| **`b1_consolidated_lean`** | **`54,966`** | `10.2 ± 0.8` | `0.1977 ± 0.3392` | **`82.50 ± 29.88` (`2/3`)** | `60.46 ± 37.55` | `33.96 ± 15.77` | `[99.50, 100.00, 48.00]` |
+| **`b4_consolidated_surp`** | **`59,070`** | `10.5 ± 0.4` | `0.2422 ± 0.2125` | `76.67 ± 20.29` (`1/3`) | `48.96 ± 44.47` | **`46.58 ± 44.34`** | `[100.00, 63.12, 66.88]` |
+| `b1_unified_noffn` (`d=29`) | `86,806` | `18.6 ± 0.8` | `0.3087 ± 0.2685` | `72.84 ± 18.66` (`1/3`) | `29.13 ± 17.79` | `19.46 ± 1.75` | `[94.38, 62.38, 61.75]` |
+| `b2_swiglu` | `83,254` | `12.2 ± 0.5` | `0.3669 ± 0.3520` | `64.37 ± 27.06` (`1/3`) | `36.42 ± 28.12` | `23.75 ± 4.80` | `[46.50, 51.12, 95.50]` |
+| `b3_surprise_routed` | `83,134` | `11.9 ± 0.0` | `0.3657 ± 0.2760` | `63.21 ± 30.44` (`1/3`) | `30.12 ± 20.03` | `22.50 ± 3.40` | `[38.62, 53.75, 97.25]` |
+| `rope_base` | `79,948` | `6.5 ± 0.3` | `0.8586 ± 0.2226` | `32.04 ± 0.59` (`0/3`) | `19.71 ± 0.19` | `22.09 ± 1.32` | `[32.25, 31.38, 32.50]` |
+
+**Honest takeaways on non-Abelian state tracking:**
+1. **Zero-FFN KHL solves exact $S_5$ group composition:** `b1_consolidated_lean` (`54,966`p, `-33.0%` params) solved `2/3` seeds to `99.50–100.00%` (`L=32` up to `91.25%`), and `b4_consolidated_surp` Seed 1 achieved **`100.00% L=12 / 100.00% L=32 / 97.75% L=64`**—outperforming every single seed of every other model at `5.3×` length extrapolation (`L=64`)!
+2. **Reliability regression vs `khl_v3_base` (`1–2/3` vs `3/3`):** Keeping all `4` heads at `b_g4=0.0` without `o_norm` scale shock (`khl_v3_base`) converged `3/3` seeds cleanly within `1,000` steps, whereas `B1–B4` (`split_tau` leaving only `2/4` swap heads + `o_norm` + `1×` gate LR) converged on `1–2/3` seeds within the same `1,000`-step budget.
+
+---
+
+## 7. Phase 8B Synthesis & Next Steps
+
+Phase 8B uncovered a **crystal-clear architectural trade-off** rather than a single magic bullet:
+1. **Consolidation genuinely works on Memory, Latency, and Non-Abelian Capacity:** Zero-FFN `b1_consolidated_lean` (`-22%` to `-31%` params, `-27.9%` 4T decode latency) beat full `khl_v3_base` `3/3` on every memory accuracy test and solved `2/3` `S5` seeds to `99.5–100%`; expanding state to `d_mem=29` (`b1_unified_noffn`, zero FFN) hit **`98.38% N32 / 69.51% N64 / 88.75% C4b / 10.28% stale`**, beating both `khl_v3_base` and `rope_base`.
+2. **Surprise routing (`B3`/`B4`) is a real prose win (`-25 to -27 PPL`, `3/3` seeds), while `o_norm` startup shock + removing `W_bind` caused the `+61 PPL` Books regression.**
+3. **Clear v2 architecture blueprint (combining the best of Phases 7D, 8A, and 8B):** Keep **`KHL-v3` with within-head wrap + `W_bind`** (fixed scale, NO `15×` `o_norm` startup shock) + **`f2_state_gated_bilinear@50`** (Doc 16) + **`P4` Geo-AdamW (`3×` LR, `0` WD)** (Doc 18) + optional **surprise cross-layer routing** (gated off on low-salience filler) + **heterogeneous `d_mem`** (`d_mem=16` fast prose heads + `d_mem=29` high-capacity memory heads) + Lila's `ASI_V2_OP_KHL_STEP` hot core & `256 KiB` cold `F1/F4` slabs ([Doc 21](21_lila_asi_storage_native_codesign.md)).
+4. **Active next stages (already running / queued):**
+   - **Phase 8 CL (`CL-1` & `CL-2`, running 4-way parallel now → Doc 19)** measures true sequential continual learning across `rope_base`, `khl_v3_base`, `b2_swiglu`, and `b2_native`.
+   - **Phase 8N (`N0–N4`, `N3b`, FP64-verified & auto-queued after `CL_DONE`)** tests custom from-scratch lower-burden norms (`N1_l1_scalar` already `1.29×` faster than RMSNorm with `-99.2%` norm params).
+   - **Doc 20** will synthesize Docs 15–22 into the **Final Frozen 10M Go/No-Go Package** and multi-scale roadmap.

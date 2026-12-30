@@ -1,0 +1,208 @@
+=== [1/3] Phase 8B 1M Books (SD + ST interleaved, p3_test + val13, 3 seeds) ===
+[RUN ] books rope_base samedata s=1
+rope_base,swiglu,1,samedata,1083264,1536.0,400,204800,51.365,3987.2,151.405,180.553,157.181,187.001
+[RUN ] books khl_v3_base samedata s=1
+khl_v3_base,swiglu,1,samedata,1080891,49.5,400,204800,60.550,3382.3,136.061,136.102,143.033,143.115
+[RUN ] books b1_consolidated_lean samedata s=1
+b1_consolidated_lean,none,1,samedata,840123,49.5,400,204800,50.997,4015.9,200.770,200.826,207.374,207.579
+[RUN ] books b4_consolidated_surp samedata s=1
+b4_consolidated_surp,none,1,samedata,872915,49.5,400,204800,57.007,3592.5,178.269,178.254,183.064,183.080
+[RUN ] books b1_unified_noffn samedata s=1
+b1_unified_noffn,none,1,samedata,1084107,159.2,400,204800,86.377,2371.0,187.494,187.431,191.183,191.228
+[RUN ] books b2_swiglu samedata s=1
+b2_swiglu,swiglu,1,samedata,1084731,49.5,400,204800,63.349,3232.9,196.642,196.571,198.671,198.621
+[RUN ] books b3_surprise_routed samedata s=1
+b3_surprise_routed,swiglu,1,samedata,1085267,49.5,400,204800,57.584,3556.6,173.357,173.492,179.442,179.522
+[RUN ] books b2_native samedata s=1
+b2_native,f2_state_gated_bilinear,1,samedata,1088403,49.5,400,204800,62.433,3280.3,186.245,186.346,193.692,193.811
+[RUN ] books b2_native_50 samedata s=1
+b2_native_50,f2_state_gated_bilinear@50,1,samedata,940947,49.5,400,204800,54.362,3767.3,210.147,210.341,211.431,211.410
+[RUN ] books rope_base sametime s=1
+rope_base,swiglu,1,sametime,1083264,1536.0,349,178688,45.116,3960.7,163.249,191.058,172.066,200.773
+[RUN ] books khl_v3_base sametime s=1
+khl_v3_base,swiglu,1,sametime,1080891,49.5,273,139776,45.046,3102.9,159.483,159.449,173.920,173.908
+[RUN ] books b1_consolidated_lean sametime s=1
+b1_consolidated_lean,none,1,sametime,840123,49.5,339,173568,45.071,3851.0,210.511,210.402,226.172,226.131
+[RUN ] books b4_consolidated_surp sametime s=1
+b4_consolidated_surp,none,1,sametime,872915,49.5,330,168960,45.070,3748.9,201.027,200.993,213.777,213.731
+[RUN ] books b1_unified_noffn sametime s=1
+b1_unified_noffn,none,1,sametime,1084107,159.2,218,111616,45.268,2465.7,275.928,275.826,282.999,282.936
+[RUN ] books b2_swiglu sametime s=1
+b2_swiglu,swiglu,1,sametime,1084731,49.5,306,156672,45.066,3476.5,224.995,224.947,242.017,241.942
+[RUN ] books b3_surprise_routed sametime s=1
+b3_surprise_routed,swiglu,1,sametime,1085267,49.5,300,153600,45.063,3408.6,208.987,209.119,226.213,226.316
+[RUN ] books b2_native sametime s=1
+b2_native,f2_state_gated_bilinear,1,sametime,1088403,49.5,239,122368,45.024,2717.8,263.310,263.190,274.173,274.744
+[RUN ] books b2_native_50 sametime s=1
+b2_native_50,f2_state_gated_bilinear@50,1,sametime,940947,49.5,280,143360,45.004,3185.5,264.172,264.017,275.464,276.215
+[RUN ] books rope_base samedata s=2
+rope_base,swiglu,2,samedata,1083264,1536.0,400,204800,61.566,3326.5,152.187,191.000,159.370,198.854
+[RUN ] books khl_v3_base samedata s=2
+khl_v3_base,swiglu,2,samedata,1080891,49.5,400,204800,73.891,2771.6,137.647,137.650,137.785,137.786
+[RUN ] books b1_consolidated_lean samedata s=2
+b1_consolidated_lean,none,2,samedata,840123,49.5,400,204800,49.560,4132.3,210.623,210.664,211.339,211.326
+[RUN ] books b4_consolidated_surp samedata s=2
+b4_consolidated_surp,none,2,samedata,872915,49.5,400,204800,50.839,4028.4,176.178,176.210,177.601,177.617
+[RUN ] books b1_unified_noffn samedata s=2
+b1_unified_noffn,none,2,samedata,1084107,159.2,400,204800,83.625,2449.0,192.239,192.254,189.920,189.762
+[RUN ] books b2_swiglu samedata s=2
+b2_swiglu,swiglu,2,samedata,1084731,49.5,400,204800,73.392,2790.5,202.121,202.043,203.836,203.772
+[RUN ] books b3_surprise_routed samedata s=2
+b3_surprise_routed,swiglu,2,samedata,1085267,49.5,400,204800,65.120,3145.0,170.988,171.013,173.879,174.094
+[RUN ] books b2_native samedata s=2
+b2_native,f2_state_gated_bilinear,2,samedata,1088403,49.5,400,204800,64.444,3178.0,187.520,187.421,190.751,190.680
+[RUN ] books b2_native_50 samedata s=2
+b2_native_50,f2_state_gated_bilinear@50,2,samedata,940947,49.5,400,204800,53.541,3825.1,195.990,195.921,196.777,196.775
+[RUN ] books rope_base sametime s=2
+rope_base,swiglu,2,sametime,1083264,1536.0,365,186880,45.076,4145.9,164.335,205.219,167.407,204.381
+[RUN ] books khl_v3_base sametime s=2
+khl_v3_base,swiglu,2,sametime,1080891,49.5,270,138240,45.104,3064.9,168.452,168.448,166.134,166.140
+[RUN ] books b1_consolidated_lean sametime s=2
+b1_consolidated_lean,none,2,sametime,840123,49.5,364,186368,45.045,4137.4,216.272,216.177,215.401,215.319
+[RUN ] books b4_consolidated_surp sametime s=2
+b4_consolidated_surp,none,2,sametime,872915,49.5,335,171520,45.123,3801.2,201.286,201.375,197.510,197.521
+[RUN ] books b1_unified_noffn sametime s=2
+b1_unified_noffn,none,2,sametime,1084107,159.2,182,93184,45.107,2065.9,332.358,332.148,320.241,320.254
+[RUN ] books b2_swiglu sametime s=2
+b2_swiglu,swiglu,2,sametime,1084731,49.5,250,128000,45.054,2841.0,263.949,264.006,257.587,257.539
+[RUN ] books b3_surprise_routed sametime s=2
+b3_surprise_routed,swiglu,2,sametime,1085267,49.5,255,130560,45.053,2897.9,238.280,238.251,233.780,233.842
+[RUN ] books b2_native sametime s=2
+b2_native,f2_state_gated_bilinear,2,sametime,1088403,49.5,258,132096,45.077,2930.5,259.512,259.444,253.247,253.180
+[RUN ] books b2_native_50 sametime s=2
+b2_native_50,f2_state_gated_bilinear@50,2,sametime,940947,49.5,304,155648,45.049,3455.1,230.433,230.513,226.654,226.626
+[RUN ] books rope_base samedata s=3
+rope_base,swiglu,3,samedata,1083264,1536.0,400,204800,59.728,3428.9,148.232,178.036,153.488,180.432
+[RUN ] books khl_v3_base samedata s=3
+khl_v3_base,swiglu,3,samedata,1080891,49.5,400,204800,65.233,3139.5,133.368,133.361,134.206,134.238
+[RUN ] books b1_consolidated_lean samedata s=3
+b1_consolidated_lean,none,3,samedata,840123,49.5,400,204800,52.250,3919.6,203.508,203.662,202.197,202.393
+[RUN ] books b4_consolidated_surp samedata s=3
+b4_consolidated_surp,none,3,samedata,872915,49.5,400,204800,54.902,3730.3,178.796,178.750,175.852,175.862
+[RUN ] books b1_unified_noffn samedata s=3
+b1_unified_noffn,none,3,samedata,1084107,159.2,400,204800,88.506,2314.0,192.841,192.956,190.529,190.522
+[RUN ] books b2_swiglu samedata s=3
+b2_swiglu,swiglu,3,samedata,1084731,49.5,400,204800,79.355,2580.8,192.503,192.411,191.489,191.398
+[RUN ] books b3_surprise_routed samedata s=3
+b3_surprise_routed,swiglu,3,samedata,1085267,49.5,400,204800,65.809,3112.0,172.537,172.523,173.447,173.382
+[RUN ] books b2_native samedata s=3
+b2_native,f2_state_gated_bilinear,3,samedata,1088403,49.5,400,204800,65.660,3119.1,200.805,200.790,201.642,201.839
+[RUN ] books b2_native_50 samedata s=3
+b2_native_50,f2_state_gated_bilinear@50,3,samedata,940947,49.5,400,204800,58.331,3511.0,200.089,200.131,198.753,198.847
+[RUN ] books rope_base sametime s=3
+rope_base,swiglu,3,sametime,1083264,1536.0,335,171520,45.088,3804.1,164.718,191.066,172.427,196.168
+[RUN ] books khl_v3_base sametime s=3
+khl_v3_base,swiglu,3,sametime,1080891,49.5,262,134144,45.136,2972.0,161.996,162.048,171.466,171.464
+[RUN ] books b1_consolidated_lean sametime s=3
+b1_consolidated_lean,none,3,sametime,840123,49.5,315,161280,45.107,3575.5,248.234,248.670,252.741,252.166
+[RUN ] books b4_consolidated_surp sametime s=3
+b4_consolidated_surp,none,3,sametime,872915,49.5,338,173056,45.052,3841.3,195.275,195.219,196.631,196.707
+[RUN ] books b1_unified_noffn sametime s=3
+b1_unified_noffn,none,3,sametime,1084107,159.2,204,104448,45.188,2311.4,304.269,304.200,294.146,294.190
+[RUN ] books b2_swiglu sametime s=3
+b2_swiglu,swiglu,3,sametime,1084731,49.5,271,138752,45.015,3082.4,251.310,251.237,251.121,250.965
+[RUN ] books b3_surprise_routed sametime s=3
+b3_surprise_routed,swiglu,3,sametime,1085267,49.5,256,131072,45.120,2904.9,244.330,244.684,244.352,244.675
+[RUN ] books b2_native sametime s=3
+b2_native,f2_state_gated_bilinear,3,sametime,1088403,49.5,276,141312,45.108,3132.8,259.466,259.918,253.692,253.927
+[RUN ] books b2_native_50 sametime s=3
+b2_native_50,f2_state_gated_bilinear@50,3,sametime,940947,49.5,343,175616,45.117,3892.4,224.636,224.782,218.361,218.424
+=== [2/3] Phase 8B 126K Memory Stress (N=32/64, C3b, C4b unflagged, 3 seeds) ===
+[RUN ] mem rope_base s=1
+rope_base,swiglu,1,126532,3000,63.28,95.31,83.44,85.39,75.00,20.83
+[RUN ] mem khl_v3_base s=1
+khl_v3_base,swiglu,1,126254,3000,88.82,70.47,32.89,37.89,64.17,21.67
+[RUN ] mem b1_consolidated_lean s=1
+b1_consolidated_lean,none,1,86958,3000,72.94,82.50,40.31,43.12,67.50,23.75
+[RUN ] mem b4_consolidated_surp s=1
+b4_consolidated_surp,none,1,91062,3000,79.08,68.12,31.02,34.77,60.42,22.08
+[RUN ] mem b1_unified_noffn s=1
+b1_unified_noffn,none,1,128350,3000,150.73,98.75,72.58,67.27,87.50,11.25
+[RUN ] mem b2_swiglu s=1
+b2_swiglu,swiglu,1,127534,3000,104.12,86.56,44.77,42.81,60.42,29.17
+[RUN ] mem b3_surprise_routed s=1
+b3_surprise_routed,swiglu,1,127414,3000,104.55,70.31,30.94,35.94,53.75,27.50
+[RUN ] mem b2_native s=1
+b2_native,f2_state_gated_bilinear,1,128766,3000,142.80,71.56,30.62,34.38,60.42,22.08
+[RUN ] mem b2_native_50 s=1
+b2_native_50,f2_state_gated_bilinear@50,1,104190,3000,82.69,72.97,29.77,33.98,56.25,22.92
+[RUN ] mem rope_base s=2
+rope_base,swiglu,2,126532,3000,63.75,5.47,3.98,6.56,4.17,3.33
+[RUN ] mem khl_v3_base s=2
+khl_v3_base,swiglu,2,126254,3000,91.46,66.09,27.27,32.19,67.50,15.00
+[RUN ] mem b1_consolidated_lean s=2
+b1_consolidated_lean,none,2,86958,3000,75.15,72.03,31.72,37.11,68.33,13.75
+[RUN ] mem b4_consolidated_surp s=2
+b4_consolidated_surp,none,2,91062,3000,75.81,84.69,43.98,42.66,72.50,20.42
+[RUN ] mem b1_unified_noffn s=2
+b1_unified_noffn,none,2,128350,3000,142.96,98.12,70.47,64.69,87.92,11.25
+[RUN ] mem b2_swiglu s=2
+b2_swiglu,swiglu,2,127534,3000,92.21,70.94,29.45,36.33,47.50,31.67
+[RUN ] mem b3_surprise_routed s=2
+b3_surprise_routed,swiglu,2,127414,3000,90.36,83.59,38.20,46.48,62.08,27.08
+[RUN ] mem b2_native s=2
+b2_native,f2_state_gated_bilinear,2,128766,3000,95.19,69.84,32.58,36.80,56.67,25.42
+[RUN ] mem b2_native_50 s=2
+b2_native_50,f2_state_gated_bilinear@50,2,104190,3000,85.08,77.66,34.53,41.09,67.08,20.00
+[RUN ] mem rope_base s=3
+rope_base,swiglu,3,126532,3000,61.06,96.41,73.59,76.09,85.42,11.25
+[RUN ] mem khl_v3_base s=3
+khl_v3_base,swiglu,3,126254,3000,95.74,63.12,26.33,30.39,62.92,16.67
+[RUN ] mem b1_consolidated_lean s=3
+b1_consolidated_lean,none,3,86958,3000,81.23,88.12,41.80,43.12,63.33,29.58
+[RUN ] mem b4_consolidated_surp s=3
+b4_consolidated_surp,none,3,91062,3000,74.68,75.16,34.30,38.12,61.25,20.83
+[RUN ] mem b1_unified_noffn s=3
+b1_unified_noffn,none,3,128350,3000,145.64,98.28,65.47,63.20,90.83,8.33
+[RUN ] mem b2_swiglu s=3
+b2_swiglu,swiglu,3,127534,3000,91.12,70.16,29.38,32.58,56.67,21.67
+[RUN ] mem b3_surprise_routed s=3
+b3_surprise_routed,swiglu,3,127414,3000,94.51,65.47,27.58,32.81,52.92,23.33
+[RUN ] mem b2_native s=3
+b2_native,f2_state_gated_bilinear,3,128766,3000,101.32,75.78,35.16,39.45,62.92,21.67
+[RUN ] mem b2_native_50 s=3
+b2_native_50,f2_state_gated_bilinear@50,3,104190,3000,93.01,90.16,48.28,48.28,73.33,24.17
+=== [3/3] Phase 8B S5 Shell Game H=4 (3 seeds) ===
+[RUN ] s5 rope_base s=101
+rope_base,101,79948,6.60,0.63011,32.25,19.75,20.88
+[RUN ] s5 khl_v3_base s=101
+khl_v3_base,101,81974,11.11,0.00032,100.00,98.38,70.12
+[RUN ] s5 b1_consolidated_lean s=101
+b1_consolidated_lean,101,54966,9.80,0.00093,99.50,71.50,34.88
+[RUN ] s5 b4_consolidated_surp s=101
+b4_consolidated_surp,101,59070,10.48,0.00037,100.00,100.00,97.75
+[RUN ] s5 b1_unified_noffn s=101
+b1_unified_noffn,101,86806,19.42,0.01264,94.38,49.38,20.88
+[RUN ] s5 b2_swiglu s=101
+b2_swiglu,101,83254,12.09,0.36048,46.50,19.38,20.38
+[RUN ] s5 b3_surprise_routed s=101
+b3_surprise_routed,101,83134,11.93,0.41435,38.62,18.50,22.00
+[RUN ] s5 rope_base s=202
+rope_base,202,79948,6.79,0.87103,31.38,19.50,21.88
+[RUN ] s5 khl_v3_base s=202
+khl_v3_base,202,81974,12.18,0.00055,99.88,83.00,22.12
+[RUN ] s5 b1_consolidated_lean s=202
+b1_consolidated_lean,202,54966,11.05,0.00269,100.00,91.25,49.25
+[RUN ] s5 b4_consolidated_surp s=202
+b4_consolidated_surp,202,59070,10.99,0.39901,63.12,18.62,19.38
+[RUN ] s5 b1_unified_noffn s=202
+b1_unified_noffn,202,86806,18.46,0.53638,62.38,22.00,17.50
+[RUN ] s5 b2_swiglu s=202
+b2_swiglu,202,83254,11.77,0.72201,51.12,21.00,21.62
+[RUN ] s5 b3_surprise_routed s=202
+b3_surprise_routed,202,83134,11.87,0.61419,53.75,18.62,19.38
+[RUN ] s5 rope_base s=303
+rope_base,303,79948,6.19,1.07469,32.50,19.88,23.50
+[RUN ] s5 khl_v3_base s=303
+khl_v3_base,303,81974,11.40,0.10979,94.38,43.38,20.00
+[RUN ] s5 b1_consolidated_lean s=303
+b1_consolidated_lean,303,54966,9.65,0.58938,48.00,18.62,17.75
+[RUN ] s5 b4_consolidated_surp s=303
+b4_consolidated_surp,303,59070,10.12,0.32724,66.88,28.25,22.62
+[RUN ] s5 b1_unified_noffn s=303
+b1_unified_noffn,303,86806,17.85,0.37717,61.75,16.00,20.00
+[RUN ] s5 b2_swiglu s=303
+b2_swiglu,303,83254,12.79,0.01816,95.50,68.88,29.25
+[RUN ] s5 b3_surprise_routed s=303
+b3_surprise_routed,303,83134,11.86,0.06866,97.25,53.25,26.12
+PHASE8B_DONE
