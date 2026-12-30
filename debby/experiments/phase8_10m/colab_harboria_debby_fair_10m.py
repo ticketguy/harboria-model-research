@@ -8,7 +8,7 @@ Built directly on Sloane's latest fair 10M protocol (`colab_harboria_v04_fair_10
   - Exact same-target-byte evaluation across 1x / 2x / 4x / 8x context lengths (256 / 512 / 1024 / 2048)
   - Crash-proof per-(model, seed) checkpoint & JSON saving with automatic --resume
 
-Models (22 parameter-matched architectures — 3 RoPE anchors + 2 Sloane anchors + 9 Debby individual + 8 Debby combined):
+Models (24 parameter-matched architectures — 3 RoPE anchors + 2 Sloane anchors + 9 Debby individual + 9 Debby combined + Claire RF-LM):
   [RoPE Transformer Anchors — answering Parameter Matching & Schedule Fairness]
     1. rope_8m          : RoPE-TF (7.98M SwiG)   — Modern SwiGLU RoPE matched to Sloane v0.4b (+B) (~7.98M params)
     2. rope             : RoPE-TF (9.75M Tanh)   — Exact Sloane db0cc07 RoPE baseline (9,747,968 params)
@@ -29,15 +29,17 @@ Models (22 parameter-matched architectures — 3 RoPE anchors + 2 Sloane anchors
    13. spec_only        : Debby: Spec-Lap M64    — Phase 5 Cand 2: Bochner Cauchy-Laplace/RBF M=64 (chunkwise WY)
    14. thermo_slot      : Debby: Thermo-Slot M32 — Phase 5 Cand 3: Helmholtz Free-Energy Metric-Slot Memory
 
-  [Debby Combined Versions — full multi-path lineage from Phase 1 to Phase 7A at ~9.75M params, SwiGLU FFN]
+  [Debby Combined Versions — full multi-path lineage from Phase 1 to Phase 8 Gate at ~9.75M params, SwiGLU FFN]
    15. kalman_laplace   : Debby: Kalman+Laplace  — Phase 1 Winner: Sherman-Morrison Kalman + 1D Laplace (tau=0)
    16. khl_v1           : Debby: KHL-v1 (noHPH)  — Phase 2 v1: Reflective Kalman gain (pre-H*P*H^T fix) + Laplace
    17. khl_v3_u         : Debby: KHL-v3 (Unif)   — Phase 2–4: Full H*P*H^T + 1D Laplace, uniform b_g3=3.0
-   18. khl_v3_s         : Debby: KHL-v3 (Stag)*  — Phase 7A FROZEN 10M RECIPE: KHL-v3 d=16 + staggered b_g3 [1.5..6.0]
-   19. khl_v3_d32       : Debby: KHL-v3 (d=32)   — Phase 6B-2: Wider state H=12, d=32 + staggered b_g3 + Laplace
-   20. khl_v4           : Debby: KHL-v4 (Spec)   — Phase 5 Stage 2: Bochner Spectral M=48 + Diag Kalman + Laplace
-   21. khl_hybrid       : Debby: KHL-Hybrid 50/50— Phase 6A: 50% KHL-v3 heads + 50% Spec-Laplace M=64 + Laplace
-   22. khl_specadd      : Debby: KHL-v3+SpecAdd  — Phase 6B-1: 100% KHL-v3 + parallel additive Spec-Laplace + Laplace
+   18. khl_v3_s         : Debby: KHL-v3 (Stag)*  — Phase 7A PROTECTED FROZEN 10M CONTROL: KHL-v3 d=16 + staggered b_g3 [1.5..6.0]
+   19. khl_v3_rsln_p4   : Debby: KHLv3+RSLN+P4*  — Phase 8 5/5 Gate Winner: KHL-v3 + within-head wrap + RSLN v1 (2 scalars/site) + Geo-AdamW v1 (3x LR / 0 WD)
+   20. khl_v3_d32       : Debby: KHL-v3 (d=32)   — Phase 6B-2: Wider state H=12, d=32 + staggered b_g3 + Laplace
+   21. khl_v4           : Debby: KHL-v4 (Spec)   — Phase 5 Stage 2: Bochner Spectral M=48 + Diag Kalman + Laplace
+   22. khl_hybrid       : Debby: KHL-Hybrid 50/50— Phase 6A: 50% KHL-v3 heads + 50% Spec-Laplace M=64 + Laplace
+   23. khl_specadd      : Debby: KHL-v3+SpecAdd  — Phase 6B-1: 100% KHL-v3 + parallel additive Spec-Laplace + Laplace
+   24. rf_lm            : Claire: RF-LM (10M)    — Register-Fabric LM (zero attention)
 
 Publishable 6-Area Investigation Suite (5–10 Independent Seeds + Paired Significance Tests):
   Area 1 — WikiText-2 Matched-Target LM & Full Learning Curves (warmup + cosine, vBPB/trBPB vs time & tokens)
@@ -52,6 +54,7 @@ Publishable 6-Area Investigation Suite (5–10 Independent Seeds + Paired Signif
 
 Usage:
   !python3 colab_harboria_debby_fair_10m.py --verify
+  !python3 colab_harboria_debby_fair_10m.py --models gate10m --lr_sweep --mode same_time --budget_sec 300 --seeds 5 --resume
   !python3 colab_harboria_debby_fair_10m.py --models all --mode same_time --budget_sec 300 --seeds 5 --resume
   !python3 colab_harboria_debby_fair_10m.py --models finalists --mode same_data --steps 2000 --seeds 5 --resume
 """
@@ -167,6 +170,24 @@ class RMSNorm(nn.Module):
         return self.g * (x * torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + self.eps))
 
 
+class RSLN(nn.Module):
+    """Rational Soft-L1 Normalization (Phase 8N Winner, Doc 23):
+    y = g * x / (softplus(c) + 1e-7 + mean(|x|)), 2 scalars/site, 0 sqrt, 0 tanh.
+    Matches p8n_engine.c / p8g_engine.c verbatim.
+    """
+    def __init__(self, eps: float = 1e-7):
+        super().__init__()
+        self.g = nn.Parameter(torch.tensor(1.0))
+        self.c = nn.Parameter(torch.tensor(-2.0))
+        self.eps = eps
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        xf = x.float()
+        delta = F.softplus(self.c.float()) + self.eps
+        inv = 1.0 / (delta + xf.abs().mean(dim=-1, keepdim=True))
+        return (xf * (self.g.float() * inv)).to(x.dtype)
+
+
 class SwiGLUFFN(nn.Module):
     def __init__(self, d: int, d_ff: int):
         super().__init__()
@@ -196,11 +217,20 @@ def causal_ema_prev(x: torch.Tensor, rho: torch.Tensor) -> torch.Tensor:
     return out.to(dtype)
 
 
-def bind_norm_vec(v0: torch.Tensor, m: torch.Tensor, n_heads: int, dh: int) -> torch.Tensor:
-    """Exact bilinear context binding + per-head L2 norm (p5_engine.c:664-677)."""
-    v0_roll = torch.roll(v0, shifts=-1, dims=-1)
-    vt = v0 * (1.0 + m) + v0_roll * m
-    vt = vt.view(v0.shape[0], v0.shape[1], n_heads, dh)
+def bind_norm_vec(
+    v0: torch.Tensor, m: torch.Tensor, n_heads: int, dh: int,
+    within_head_wrap: bool = False,
+) -> torch.Tensor:
+    """Exact bilinear context binding + per-head L2 norm (p5_engine.c:664-677;
+    within_head_wrap=True matches p8g_engine.c:188-196)."""
+    if within_head_wrap:
+        v0_h = v0.view(v0.shape[0], v0.shape[1], n_heads, dh)
+        m_h = m.view(m.shape[0], m.shape[1], n_heads, dh)
+        vt = v0_h * (1.0 + m_h) + torch.roll(v0_h, shifts=-1, dims=-1) * m_h
+    else:
+        v0_roll = torch.roll(v0, shifts=-1, dims=-1)
+        vt = v0 * (1.0 + m) + v0_roll * m
+        vt = vt.view(v0.shape[0], v0.shape[1], n_heads, dh)
     inv = torch.rsqrt((vt * vt).sum(dim=-1, keepdim=True) + 1e-5)
     return vt * inv
 
@@ -1060,11 +1090,13 @@ class ThermoMetricSlotMixer(nn.Module):
 
 
 class KHLv3Mixer(nn.Module):
-    """KHL-v3 (H*P*H^T Kalman+Householder + optional 1D Laplace + optional staggered b_g3)."""
-    def __init__(self, d: int, n_heads: int, use_laplace: bool = True, stagger_decay: bool = False):
+    """KHL-v3 (H*P*H^T Kalman+Householder + optional 1D Laplace + optional staggered b_g3 / within-head wrap)."""
+    def __init__(self, d: int, n_heads: int, use_laplace: bool = True, stagger_decay: bool = False,
+                 within_head_wrap: bool = False):
         super().__init__()
         self.d, self.n_heads, self.dh = d, n_heads, d // n_heads
         self.use_laplace, self.stagger_decay = use_laplace, stagger_decay
+        self.within_head_wrap = within_head_wrap
         self.w_bind = nn.Linear(d, d, bias=False)
         self.rho_raw = nn.Parameter(torch.tensor(0.0))
         self.wq = nn.Linear(d, d, bias=False)
@@ -1097,8 +1129,8 @@ class KHLv3Mixer(nn.Module):
         h, dh = self.n_heads, self.dh
         c_prev = causal_ema_prev(x, torch.sigmoid(self.rho_raw))
         m = torch.tanh(self.w_bind(c_prev))
-        q = bind_norm_vec(self.wq(x), m, h, dh)
-        k = bind_norm_vec(self.wk(x), m, h, dh)
+        q = bind_norm_vec(self.wq(x), m, h, dh, within_head_wrap=self.within_head_wrap)
+        k = bind_norm_vec(self.wk(x), m, h, dh, within_head_wrap=self.within_head_wrap)
         v = self.wv(x).view(b, t, h, dh)
 
         lam = torch.sigmoid(self.g_lam(x))
@@ -1308,7 +1340,8 @@ class KHLv3SpecAddMixer(nn.Module):
 class HarboriaBlock(nn.Module):
     def __init__(self, d: int, n_heads: int, d_ff: int, variant: str, ffn_type: str, chunk: int = 32):
         super().__init__()
-        self.n1 = RMSNorm(d)
+        use_rsln = (variant == "khl_v3_rsln_p4")
+        self.n1 = RSLN() if use_rsln else RMSNorm(d)
         if variant in ("rope", "rope_8m", "rope_99m"):
             self.mixer = RoPEAttnMixer(d, n_heads)
         elif variant in ("sloane_v04b_nb", "sloane_v04b"):
@@ -1337,6 +1370,8 @@ class HarboriaBlock(nn.Module):
             self.mixer = KHLv3Mixer(d, n_heads, use_laplace=True, stagger_decay=False)
         elif variant in ("khl_v3_s", "khl_v3_d32"):
             self.mixer = KHLv3Mixer(d, n_heads, use_laplace=True, stagger_decay=True)
+        elif variant == "khl_v3_rsln_p4":
+            self.mixer = KHLv3Mixer(d, n_heads, use_laplace=True, stagger_decay=True, within_head_wrap=True)
         elif variant == "khl_v4":
             self.mixer = KHLv4Mixer(d, n_heads, m_feat=48, chunk=chunk)
         elif variant == "khl_hybrid":
@@ -1346,7 +1381,7 @@ class HarboriaBlock(nn.Module):
         else:
             raise ValueError(f"Unknown variant: {variant}")
 
-        self.n2 = RMSNorm(d)
+        self.n2 = RSLN() if use_rsln else RMSNorm(d)
         self.ffn_type = ffn_type
         if ffn_type == "tanh":
             self.w1 = nn.Linear(d, d_ff)
@@ -1389,6 +1424,8 @@ class HarboriaFairLM(nn.Module):
         super().__init__()
         self.vocab, self.d, self.n_layers, self.n_heads = vocab, d, n_layers, n_heads
         self.dh, self.variant, self.use_organ_b = d // n_heads, variant, use_organ_b
+        self.use_rsln = (variant == "khl_v3_rsln_p4")
+        self.use_geo_adamw = (variant == "khl_v3_rsln_p4")
         self.fab_layer = n_layers // 2
         self.emb = nn.Embedding(vocab, d)
         self.blocks = nn.ModuleList([
@@ -1396,7 +1433,7 @@ class HarboriaFairLM(nn.Module):
             for _ in range(n_layers)
         ])
         self.organ_b = SloaneOrganB(d, m_slots=256, d_fab=48, k_active=8, chunk=chunk) if use_organ_b else None
-        self.norm_f = RMSNorm(d)
+        self.norm_f = RSLN() if self.use_rsln else RMSNorm(d)
         self.bout = nn.Parameter(torch.zeros(vocab))
         init_model_weights(self, n_layers=n_layers, std=0.02)
 
@@ -1456,7 +1493,7 @@ class HarboriaFairLM(nn.Module):
             tensors.append(("Thermo_K", (nl, h, 32, dh)))
             tensors.append(("Thermo_V", (nl, h, 32, dh)))
             tensors.append(("Thermo_u", (nl, h, 32)))
-        elif v in ("kalman_laplace", "khl_v1", "khl_v3_u", "khl_v3_s", "khl_v3_d32"):
+        elif v in ("kalman_laplace", "khl_v1", "khl_v3_u", "khl_v3_s", "khl_v3_d32", "khl_v3_rsln_p4"):
             formula = f"L*(2*D + 2*H*d^2)*4B = {nl}*(2*{d} + 2*{h}*{dh}^2)*4B [EMA + Lap1D + S + P]"
             scaling = "O(1)"
             tensors.append(("EMA_c", (nl, d)))
@@ -1556,6 +1593,7 @@ MODEL_SPECS = [
     ("khl_v1",            "Debby: KHL-v1(noHPH)", "combined",  24, "swiglu", False, "hb"),
     ("khl_v3_u",          "Debby: KHL-v3 Unif",   "combined",  24, "swiglu", False, "hb"),
     ("khl_v3_s",          "Debby: KHL-v3 Stag*",  "combined",  24, "swiglu", False, "hb"),
+    ("khl_v3_rsln_p4",    "Debby: KHLv3+RSLN+P4*", "combined",  24, "swiglu", False, "hb"),
     ("khl_v3_d32",        "Debby: KHL-v3 d=32",   "combined",  12, "swiglu", False, "hb"),
     ("khl_v4",            "Debby: KHL-v4 Spec",   "combined",  24, "swiglu", False, "hb"),
     ("khl_hybrid",        "Debby: KHL-Hybrid",    "combined",  24, "swiglu", False, "hb"),
@@ -1866,7 +1904,64 @@ def verify_all_models():
     print(f"  [Check 7] Stacked-[S;P] KHL-v3 vs unstacked   : max_diff={d_khl:.3e} {'PASS' if d_khl < 1e-5 else 'FAIL'}")
     assert d_khl < 1e-5
 
-    # 8. All 22 models: params, exact formula == live allocated State(1x/4x/4K), step-1 CE ~ 5.545, finite grads
+    # 8. RSLN exact C11 formula parity, within_head_wrap parity, and Geo-AdamW (P4) group verification
+    with torch.enable_grad():
+        xr = torch.randn(2, 16, 32, requires_grad=True)
+        rsln_m = RSLN()
+        yr = rsln_m(xr)
+        gr = torch.randn_like(yr)
+        yr.backward(gr)
+    with torch.no_grad():
+        xr_d = xr.detach()
+        delta_ref = F.softplus(rsln_m.c.detach()) + 1e-7
+        inv_ref = 1.0 / (delta_ref + xr_d.abs().mean(dim=-1, keepdim=True))
+        yr_ref = rsln_m.g.detach() * xr_d * inv_ref
+        dot_ref = (gr * (xr_d * inv_ref)).sum(dim=-1, keepdim=True)
+        dg_ref = dot_ref.sum()
+        dc_ref = (-(rsln_m.g.detach() * inv_ref) * dot_ref * torch.sigmoid(rsln_m.c.detach())).sum()
+        sgn_ref = torch.sign(xr_d)
+        dx_ref = (rsln_m.g.detach() * inv_ref) * (gr - (dot_ref / 32.0) * sgn_ref)
+        d_rsln = max(
+            (yr.detach() - yr_ref).abs().max().item(),
+            (xr.grad - dx_ref).abs().max().item(),
+            (rsln_m.g.grad - dg_ref).abs().item() / max(1.0, dg_ref.abs().item()),
+            (rsln_m.c.grad - dc_ref).abs().item() / max(1.0, dc_ref.abs().item()),
+        )
+    v0_w = torch.randn(2, 4, 32)
+    m_w = torch.tanh(torch.randn(2, 4, 32))
+    out_wh = bind_norm_vec(v0_w, m_w, 4, 8, within_head_wrap=True)
+    out_leg = bind_norm_vec(v0_w, m_w, 4, 8, within_head_wrap=False)
+    ref_wh = torch.zeros_like(out_wh)
+    for hh in range(4):
+        base = hh * 8
+        vt_h = torch.zeros(2, 4, 8)
+        for jj in range(8):
+            ii = base + jj
+            ip = base + (0 if jj + 1 == 8 else jj + 1)
+            vt_h[..., jj] = v0_w[..., ii] * (1.0 + m_w[..., ii]) + v0_w[..., ip] * m_w[..., ii]
+        ref_wh[:, :, hh, :] = vt_h * torch.rsqrt((vt_h * vt_h).sum(dim=-1, keepdim=True) + 1e-5)
+    d_wh = (out_wh - ref_wh).abs().max().item()
+    wh_diff_leg = (out_wh - out_leg).abs().max().item()
+    _, _, _, m_base = build_variant("khl_v3_s")
+    _, _, _, m_gate = build_variant("khl_v3_rsln_p4")
+    norm_base = sum(p.numel() for n, p in m_base.named_parameters() if n.endswith((".n1.g", ".n2.g", "norm_f.g")))
+    norm_gate = sum(p.numel() for n, p in m_gate.named_parameters() if n in ("norm_f.g", "norm_f.c") or n.endswith((".n1.g", ".n1.c", ".n2.g", ".n2.c")))
+    opt_base = make_optimizer(m_base, 1e-3, 0.05)
+    opt_gate = make_optimizer(m_gate, 1e-3, 0.05)
+    n_geo = sum(p.numel() for p in opt_gate.param_groups[1]["params"])
+    p_base_tot = sum(p.numel() for p in m_base.parameters())
+    p_gate_tot = sum(p.numel() for p in m_gate.parameters())
+    assert d_rsln < 1e-5 and d_wh < 1e-6 and wh_diff_leg > 1e-3
+    assert norm_base == 5760 and norm_gate == 30 and (p_base_tot - p_gate_tot) == 5730
+    assert len(opt_base.param_groups) == 1 and len(opt_gate.param_groups) == 2
+    assert n_geo == 4909 and opt_gate.param_groups[1]["weight_decay"] == 0.0 and opt_gate.param_groups[1]["lr_scale"] == 3.0
+    assert abs(opt_gate.param_groups[1]["lr"] - 3.0 * opt_gate.param_groups[0]["lr"]) < 1e-12
+    print(
+        f"  [Check 8] RSLN/Wrap/Geo-AdamW parity          : d_rsln={d_rsln:.3e} d_wh={d_wh:.3e} "
+        f"norm={norm_base}->{norm_gate} (-99.48%) geo={n_geo} PASS"
+    )
+
+    # 9. All models: params, exact formula == live allocated State(1x/4x/4K), step-1 CE ~ 5.545, finite grads
     print(f"\n  {'Key':<17} | {'Display Name':<22} | {'Group':<10} | {'Params':>10} | {'St(1x)':>8} | {'St(4x)':>9} | {'St(4K)':>9} | {'Alloc':>5} | {'CE1':>5} | {'Grad':>4}")
     print("  " + "-" * 124)
     toks = torch.randint(0, 256, (2, 16))
@@ -1892,12 +1987,12 @@ def verify_all_models():
             )
             assert grads_ok and alloc_ok and 4.5 < ce.item() < 6.5
 
-    print("\n  [Check 8] Exact State(4x = 1024) Formula & Allocation Accounting (all 22 models):")
+    print(f"\n  [Check 9] Exact State(4x = 1024) Formula & Allocation Accounting (all {len(MODEL_SPECS)} models):")
     for k, disp, _, _, _, _, _ in MODEL_SPECS:
         _, _, _, m = build_variant(k)
         acc = m.state_accounting(1024)
         print(f"    {k:<17} ({acc['scaling']:>4}, {acc['total_kb']:>8.1f} KB @4x): {acc['formula']}")
-    print(f"\n[ALL {len(MODEL_SPECS)} MODELS, 7 KERNEL CHECKS & LIVE STATE ALLOCATION ACCOUNTING PASSED]")
+    print(f"\n[ALL {len(MODEL_SPECS)} MODELS, 8 KERNEL CHECKS & LIVE STATE ALLOCATION ACCOUNTING PASSED]")
 
 
 # ============================================================================
@@ -2233,6 +2328,40 @@ def eval_generation_quality(
 
 
 # ============================================================================
+# OPTIMIZER (STANDARD ADAMW vs GEO-ADAMW v1 / P4 FOR khl_v3_rsln_p4)
+# ============================================================================
+GEO_PARAM_SUFFIXES = (
+    ".n1.g", ".n1.c", ".n2.g", ".n2.c",
+    ".norm_f.g", ".norm_f.c",
+    ".g_lam.bias", ".g_w.bias", ".g_gam.bias", ".g_tau.bias",
+    ".rho_raw", ".s0",
+    ".lap.a_raw", ".lap.w", ".lap.mix",
+)
+
+
+def make_optimizer(model: nn.Module, lr: float, weight_decay: float = 0.05) -> torch.optim.Optimizer:
+    """Standard AdamW for all baseline models; Geo-AdamW v1 (P4: 3x LR, 0 WD on
+    RSLN scalars, gate biases, rho_raw, s0, and Laplace poles/mix) for khl_v3_rsln_p4."""
+    if not getattr(model, "use_geo_adamw", False):
+        return torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    base_params, geo_params = [], []
+    for name, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        if name in ("norm_f.g", "norm_f.c") or name.endswith(GEO_PARAM_SUFFIXES):
+            geo_params.append(p)
+        else:
+            base_params.append(p)
+    assert len(geo_params) > 0, "Geo-AdamW enabled but matched 0 geometric parameters"
+    return torch.optim.AdamW(
+        [
+            {"params": base_params, "lr": lr, "weight_decay": weight_decay, "lr_scale": 1.0},
+            {"params": geo_params, "lr": lr * 3.0, "weight_decay": 0.0, "lr_scale": 3.0},
+        ]
+    )
+
+
+# ============================================================================
 # TRAINING LOOP (WARMUP + COSINE + FULL LEARNING CURVES + 6-AREA AUDIT)
 # ============================================================================
 def run_one(
@@ -2255,7 +2384,7 @@ def run_one(
         except Exception as exc:
             print(f"  [Warn] torch.compile skipped ({exc})")
 
-    opt = torch.optim.AdamW(raw_model.parameters(), lr=lr, weight_decay=0.05)
+    opt = make_optimizer(raw_model, lr=lr, weight_decay=0.05)
     amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
     scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and device.type == "cuda" and amp_dtype == torch.float16))
 
@@ -2291,7 +2420,7 @@ def run_one(
             cos_p = (prog - warmup_frac) / max(1e-6, 1.0 - warmup_frac)
             cur_lr = lr * (0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, cos_p))))
         for pg in opt.param_groups:
-            pg["lr"] = cur_lr
+            pg["lr"] = cur_lr * pg.get("lr_scale", 1.0)
 
         opt.zero_grad(set_to_none=True)
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=(use_amp and device.type == "cuda")):
@@ -2437,6 +2566,9 @@ def run_one(
 def select_models(spec: str):
     if spec == "all":
         return list(MODEL_SPECS)
+    if spec == "gate10m":
+        keep = {"rope_99m", "khl_v3_s", "khl_v3_rsln_p4"}
+        return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "debby":
         return [s for s in MODEL_SPECS if s[2] in ("anchor", "individual", "combined")]
     if spec == "individual":
@@ -2456,7 +2588,7 @@ def select_models(spec: str):
         keep = {
             "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b",
             "laplace_only", "gdn_d16", "gdn_d32", "khl_core", "spec_only",
-            "khl_v3_s", "khl_v3_d32", "khl_v4", "khl_hybrid", "khl_specadd", "rf_lm",
+            "khl_v3_s", "khl_v3_rsln_p4", "khl_v3_d32", "khl_v4", "khl_hybrid", "khl_specadd", "rf_lm",
         }
         return [s for s in MODEL_SPECS if s[0] in keep]
     wanted = {x.strip() for x in spec.split(",") if x.strip()}
@@ -2505,7 +2637,7 @@ def _eval_lr_candidate(
     data_gen = torch.Generator(device="cpu").manual_seed(seed + 1000003)
     _, _, _, model = build_variant(model_key, chunk=chunk)
     model = model.to(device)
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.05)
+    opt = make_optimizer(model, lr=lr, weight_decay=0.05)
     amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
     scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and device.type == "cuda" and amp_dtype == torch.float16))
 
@@ -2521,7 +2653,7 @@ def _eval_lr_candidate(
             cos_p = (prog - warmup_frac) / max(1e-6, 1.0 - warmup_frac)
             cur_lr = lr * (0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, cos_p))))
         for pg in opt.param_groups:
-            pg["lr"] = cur_lr
+            pg["lr"] = cur_lr * pg.get("lr_scale", 1.0)
         opt.zero_grad(set_to_none=True)
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=(use_amp and device.type == "cuda")):
             logits, g_mean = model(x)
@@ -2565,7 +2697,7 @@ def run_lr_fairness_sweep(
     hb_keys = [s[0] for s in chosen if s[6] != "rope"]
 
     rope_rep = next((k for k in ("rope_99m", "rope", "rope_8m") if k in rope_keys), rope_keys[0] if rope_keys else None)
-    hb_rep = next((k for k in ("khl_v3_s", "khl_v3_u", "khl_v3_d32") if k in hb_keys),
+    hb_rep = next((k for k in ("khl_v3_s", "khl_v3_rsln_p4", "khl_v3_u", "khl_v3_d32") if k in hb_keys),
                   next((k for k in hb_keys if k.startswith("khl")), hb_keys[0] if hb_keys else None))
 
     sweep_path = os.path.join(args.save_dir, "lr_sweep_seed99.json")
@@ -2641,7 +2773,7 @@ def run_lr_fairness_sweep(
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", type=str, default="all",
-                    help="all | debby | individual | combined | sloane | fast_gpu | finalists | comma-separated keys")
+                    help="all | gate10m | debby | individual | combined | sloane | fast_gpu | finalists | comma-separated keys")
     ap.add_argument("--mode", type=str, default="same_time", choices=("same_time", "same_data"))
     ap.add_argument("--budget_sec", type=float, default=300.0, help="Seconds per (model, seed) in same_time mode")
     ap.add_argument("--steps", type=int, default=2000, help="Steps per (model, seed) in same_data mode")
@@ -2682,7 +2814,7 @@ def main():
     os.makedirs(runs_dir, exist_ok=True)
     os.makedirs(gen_dir, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"=== Harboria Labs: Publishable 22-Model 10M Investigation Suite ({args.mode}, {device}) ===")
+    print(f"=== Harboria Labs: Publishable {len(MODEL_SPECS)}-Model 10M Investigation Suite ({args.mode}, {device}) ===")
     if device.type == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)} | AMP={'OFF' if args.no_amp else 'ON'} | compile={args.compile}")
 

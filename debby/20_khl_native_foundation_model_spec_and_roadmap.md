@@ -134,7 +134,7 @@ Per-layer FFN / full-block costs at `1M` (`D=128, H=8, L=3`), separating **Store
 - **Mandatory pre-flight `--lr_sweep`** on independent tuning **`seed=99`** (disjoint from evaluation seeds `42, 123, 999, 2025, 7777`):
   - `RoPE` grid: **`{2.5e-4, 5.0e-4, 1.0e-3, 2.0e-3}`**
   - `KHL` / Harboria grid: **`{5.0e-4, 1.0e-3, 1.5e-3}`**
-- **Next Code Step *After* User Green-Light:** Add `khl_v3_rsln_p4` (exact Gate Winner: within-head wrap + `RSLN` + `Geo-AdamW`) alongside protected `khl_v3_s` (`Frozen KHL-v3`) and `rope_99m` in `colab_harboria_debby_fair_10m.py`, run `test_parity` + `--lr_sweep`, and evaluate on **both** WT2 and the **Sealed Milestone Test Vault (`3.56 MB`, 5 zero-overlap unseen books)**.
+- **Wired & Verified in Colab `10M` Suite:** `khl_v3_rsln_p4` (exact Gate Winner: within-head wrap + `RSLN v1` + `Geo-AdamW v1` with `3×` LR / `0` WD preserved across cosine decay) is now wired and verified alongside protected `khl_v3_s` (`Frozen KHL-v3`) and `rope_99m` in [`colab_harboria_debby_fair_10m.py`](experiments/phase8_10m/colab_harboria_debby_fair_10m.py) / [`.ipynb`](experiments/phase8_10m/colab_harboria_debby_fair_10m.ipynb) under `--models gate10m --lr_sweep` (ready for Colab GPU launch + evaluation on **both** WT2 and the **Sealed Milestone Test Vault (`3.56 MB`, 5 zero-overlap unseen books)**).
 
 ### 7.2 `10M` Acceptance Criteria & Go/No-Go Checklist
 - **Go Criteria to Claim `10M` Milestone:** `khl_v3_rsln_p4` matches or beats **both** LR-tuned `RoPE-Transformer` and protected `Frozen KHL-v3` across `≥3` (target `5`) seeds on `1×–8×` non-overlapping BPB + `4×` real-vs-shuffled control + Sealed Vault OOD Gutenberg books + in-context associative copy gain + fixed `O(1)` live state bytes.
