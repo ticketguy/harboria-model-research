@@ -1,0 +1,4 @@
+build/
+checkpoints/
+data/*.bin
+*.o

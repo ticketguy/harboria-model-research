@@ -1,0 +1,11 @@
+=======================================================================================
+  PHASE 8A FULL-STACK PROBES FP64 GRADCHECK (100% of Parameters, eps=1e-6)
+=======================================================================================
+base_rmsnorm_untied    | params= 6062 | max_rel=0.000e+00 | max_abs=8.856e-10 | worst=0 | PASS
+p1_dyt_normfree        | params= 6147 | max_rel=0.000e+00 | max_abs=6.929e-10 | worst=0 | PASS
+p2a_tied_head          | params= 5678 | max_rel=0.000e+00 | max_abs=1.573e-09 | worst=0 | PASS
+p2b_lowrank_head       | params= 5998 | max_rel=0.000e+00 | max_abs=9.150e-10 | worst=0 | PASS
+p3_mhc_2stream         | params= 6082 | max_rel=0.000e+00 | max_abs=9.340e-10 | worst=0 | PASS
+p5b_byte_patch2        | params= 1399 | max_rel=0.000e+00 | max_abs=8.103e-10 | worst=0 | PASS
+
+TOTAL FAILED: 0

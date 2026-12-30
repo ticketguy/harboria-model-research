@@ -67,6 +67,7 @@ static EvalMetrics evaluate_matched(P7dModel *m, const std::vector<uint16_t> &te
 int main(int argc, char **argv) {
     std::string train_path = "../phase3_scale/data/train_tokens.bin";
     std::string test_path  = "../phase3_scale/data/test_tokens.bin";
+    std::string val_path   = "";
     std::string test_tag   = "p3_test";
     std::string ffn_arg = "swiglu";
     std::string mode = "samedata"; /* samedata | sametime */
@@ -89,6 +90,7 @@ int main(int argc, char **argv) {
         else if (arg == "--eval-windows" && i + 1 < argc) { n_eval_w = std::atoi(argv[++i]); }
         else if (arg == "--trop-tau" && i + 1 < argc) { trop_tau = std::atof(argv[++i]); }
         else if (arg == "--test-tokens" && i + 1 < argc) { test_path = argv[++i]; }
+        else if (arg == "--val-tokens" && i + 1 < argc) { val_path = argv[++i]; }
         else if (arg == "--test-tag" && i + 1 < argc) { test_tag = argv[++i]; }
         else if (arg == "--no-header") { no_header = true; }
         else if (arg == "--smoke") { n_steps = 2; time_budget = 0.25; n_eval_w = 2; }
@@ -96,9 +98,11 @@ int main(int argc, char **argv) {
 
     auto train_toks = load_tokens_bin(train_path.c_str());
     auto test_toks  = load_tokens_bin(test_path.c_str());
-    if (train_toks.empty() || test_toks.empty()) {
-        std::fprintf(stderr, "ERROR: Missing tokenized book files (%s / %s)\n",
-                     train_path.c_str(), test_path.c_str());
+    std::vector<uint16_t> val_toks;
+    if (!val_path.empty()) val_toks = load_tokens_bin(val_path.c_str());
+    if (train_toks.empty() || test_toks.empty() || (!val_path.empty() && val_toks.empty())) {
+        std::fprintf(stderr, "ERROR: Missing tokenized book files (%s / %s / %s)\n",
+                     train_path.c_str(), test_path.c_str(), val_path.c_str());
         return 1;
     }
 
@@ -183,6 +187,13 @@ int main(int argc, char **argv) {
                     p7d_ffn_cli_name(ft), p7d_ffn_group(ft), seed, mode_out.c_str(),
                     m.n_params, pdelta, steps, toks, secs, tps,
                     ev.ppl_1x, ev.ppl_4x, ev.delta_ppl, ffn_ms_step, ffn_pct);
+        if (!val_toks.empty()) {
+            EvalMetrics evv = evaluate_matched(&m, val_toks, n_eval_w);
+            std::printf("%s,%s,%d,%s_val13,%zu,%+.2f,%d,%zu,%.3f,%.1f,%.3f,%.3f,%+.3f,%.3f,%.2f\n",
+                        p7d_ffn_cli_name(ft), p7d_ffn_group(ft), seed, mode.c_str(),
+                        m.n_params, pdelta, steps, toks, secs, tps,
+                        evv.ppl_1x, evv.ppl_4x, evv.delta_ppl, ffn_ms_step, ffn_pct);
+        }
         std::fflush(stdout);
         p7d_model_free(&m);
     }

@@ -1,0 +1,31 @@
+{
+  "vocab": "../phase3_scale/data/bpe_vocab.bin (V=2048)",
+  "split": "85% train / 15% held-out test per book",
+  "excluded_vault": [164, 1232, 1260, 2554, 2680],
+  "domains": {
+    "domA": {
+      "desc": "Philosophy, Economics & Natural Science (Republic, Wealth of Nations, Origin)",
+      "pg_ids": [1497, 3300, 1228],
+      "train_tokens": 1280150,
+      "test_tokens": 225911,
+      "train_fnv64": "5d5dbe0e506be29c",
+      "test_fnv64": "2331d5c0f1f95089"
+    },
+    "domB": {
+      "desc": "Gothic, Sci-Fi & Adventure (Dracula, Frankenstein, War of Worlds, Moby-Dick, Holmes)",
+      "pg_ids": [345, 84, 36, 2701, 1661],
+      "train_tokens": 972785,
+      "test_tokens": 171670,
+      "train_fnv64": "2430960db4d2d142",
+      "test_fnv64": "9e8ffa7d0d4ff43a"
+    },
+    "domC": {
+      "desc": "Social & Historical Realism (War & Peace, Pride & Prejudice, Two Cities, Monte Cristo)",
+      "pg_ids": [2600, 1342, 98, 1184],
+      "train_tokens": 2044983,
+      "test_tokens": 360881,
+      "train_fnv64": "d7f1c77e28fd682a",
+      "test_fnv64": "4fae0626b3571c0a"
+    }
+  }
+}
