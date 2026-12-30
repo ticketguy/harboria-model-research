@@ -1,90 +1,114 @@
-# Claire — Register-Fabric Continual Learning & Knowledge Preservation
+# Claire — Full-Stack Register-Fabric / RF-LM Architecture Research
 
-**Workstream:** Register-Fabric / RF-LM continual-learning research  
-**Status:** Research directive  
-**Relationship to existing work:** Extends Claire's mathematical, Memory Fabric, epistemic-fabric and RF-LM research. It does not assume RF-LM is KHL or Sloane.
+**Status:** Active research directive  
+**Scope:** Claire's independent Register-Fabric and RF-LM architecture line  
+**Priority:** High  
+**Important:** Build on Claire's own research. Do not merge the design with KHL or Sloane.
 
-## Harboria-wide research objective
+## Harboria-wide objective
 
-Investigate how neural architectures can continuously acquire new knowledge, representations and capabilities while preserving previously acquired knowledge and capabilities.
+Harboria is developing architectures that can replace the conventional Transformer stack as a complete system. Removing attention while retaining most conventional infrastructure is useful progress, but it is not the final objective.
 
-This is a shared Harboria research objective. Claire should investigate it through the Register-Fabric and RF-LM line, using its own mathematical and architectural foundations.
+Claire must investigate the full set of addressable architectural functions and determine which should be replaced, redesigned, retained or integrated differently. Components interact; do not force the work into a strictly one-component-at-a-time sequence. Explore coherent groups and complete block designs where appropriate.
 
-## Starting point: review existing Claire work
+## 1. Audit existing Register-Fabric and RF-LM work
 
-Build directly on the existing research, especially:
+Start from the actual source, experiment reports and results. Review at least:
 
-- `09_memory_fabric_as_neural_substrate.md`
-- `13_experiments_round3_epistemic_fabric.md`
-- `14_register_fabric_lm.md`
-- `15_rf_lm_scaling.md`
-- `16_rf_lm_v3_ablation.md`
-- The mathematical hypotheses, failure-mode inventory and experimental protocols.
+- Existing Memory Fabric / Register-Fabric mathematical foundations.
+- Epistemic Fabric experiments and their semantics.
+- RF-LM initial implementation.
+- RF-LM 1M and 10M scaling experiments.
+- v3 ablations, read operators and register saturation.
+- Write mechanisms, register allocation, retrieval, working-register updates and output computation.
+- Embeddings, positional/temporal representation, normalization, residual or recurrent pathways, output projection and training infrastructure.
 
-Review the actual implementation and results before proposing new mechanisms. Preserve the distinction between the epistemic Memory Fabric semantics layer (versioning, provenance, supersession, conflicts and retraction) and the RF-LM's trainable register-file language-model mechanism. Establish precisely which properties are implemented in the LM and which exist only in the surrounding semantics/probe work.
+Keep the distinction clear between epistemic Memory Fabric concepts and the trainable register mechanisms actually implemented in RF-LM. Do not treat a semantic design proposal as demonstrated LM behaviour.
 
-## Research questions
+Produce a source-grounded component map with current implementation, purpose, evidence, limitations, dependencies and replacement status.
 
-1. Can the RF-LM acquire new task or language capabilities over successive training stages without losing earlier capabilities?
-2. Does explicit register storage protect previously learned facts, or can later writes overwrite or interfere with them?
-3. How do soft-overwrite/supersession writes behave when new information contradicts, refines or is unrelated to earlier information?
-4. Can provenance, versioning and conflict preservation be represented or used by the trainable model, rather than only by an external semantics layer?
-5. Does the working register retain useful context across learning stages, and how is this distinct from persistent learned knowledge?
-6. Does shared-weight drift cause forgetting even when register memory remains intact?
-7. Can recursive or iterative learning build on earlier knowledge without reinforcing errors or collapsing distinct versions of a fact?
-8. What are the capacity, retrieval, compute and scaling limits under sequential learning?
+## 2. Investigate the complete architecture as an interacting system
 
-## Sequential-learning experiment design
+Explore how Register-Fabric can provide a coherent alternative to conventional Transformer computation.
 
-Design a staged protocol suitable for the RF-LM:
+Study interactions among:
 
-- Stage A: train on an initial set of facts, patterns or capabilities and establish per-capability baselines.
-- Stage B: introduce new information without resetting the model. Include unrelated additions, refinements and explicit contradictions.
-- After Stage B, measure new acquisition and re-test every Stage A capability.
-- Continue through Stages C and later, measuring all earlier capabilities after each update.
-- Include controlled queries for current, previous/as-of, superseded and conflicting information where the architecture supports those semantics.
+- Input representation, embeddings and temporal/positional information.
+- Register allocation, writes, reads, routing and working state.
+- Feature transformation, nonlinear computation and feature mixing.
+- Residual/recurrent information flow, normalization and depth.
+- Output representation, decoding and vocabulary prediction.
+- Training objective, optimizer dynamics, numerical stability and hardware execution.
 
-Measure:
-- acquisition of new information;
-- retention and correct retrieval of previous information;
-- overwrite/supersession correctness;
-- conflict preservation and provenance fidelity;
-- forgetting and interference by stage;
-- generalization to unseen combinations;
-- register occupancy and saturation;
-- parameter drift and training/inference cost.
+Identify whether current register operations, feature computation and information pathways are sufficient together. Investigate architectural changes that improve the entire computational block rather than optimizing one isolated operator.
 
-## Critical distinctions
+## 3. FFN and feature computation
 
-Do not treat successful fact storage as proof of preserved model capability. A fact can remain in a register while the model loses the ability to interpret or use it.
+Do not assume SwiGLU, GELU or conventional dense FFNs are mandatory. Treat them as comparison baselines.
 
-Distinguish:
-- catastrophic forgetting caused by shared-weight updates;
-- register overwrite or displacement;
-- retrieval interference;
-- capacity saturation;
-- distribution shift and optimisation instability.
+Investigate what feature computation RF-LM needs: nonlinear transformations, channel interactions, conditional computation, feature expansion/compression and useful representational capacity.
 
-Likewise, do not assume the external epistemic semantics layer automatically transfers its guarantees into the trainable RF-LM. Test that boundary explicitly.
+Explore Register-Fabric-native alternatives, including register-conditioned transformations, sparse or competitive computation, structured nonlinear operators, multiplicative interactions and other mechanisms supported by mathematical reasoning.
 
-## Controls and scientific discipline
+Test candidates in complete RF-LM blocks. An operator microbenchmark alone is not evidence of language-model improvement.
 
-- Include a joint/offline training reference and replay control where feasible.
-- Match data exposure, training budget, stage order, tuning budget and evaluation episodes.
-- Use multiple seeds for confirmatory claims.
-- Preserve existing RF-LM baselines and raw results.
-- Clearly label hypotheses, exploratory screens and confirmed results.
-- Compare with appropriate recurrent and Transformer baselines only under controlled protocols.
-- Do not merge RF-LM with KHL or Sloane without an explicit, separately tested integration proposal.
+## 4. Full-stack replacement map
 
-## Deliverables
+Classify every addressable component:
 
-1. Source-grounded map of continual-learning mechanisms already present in RF-LM and the epistemic-fabric work.
-2. Sequential-learning benchmark specification.
-3. Mathematical hypotheses for register retention, overwrite, supersession and interference.
-4. Minimal controlled experiments with metrics and acceptance criteria.
-5. A report separating demonstrated behaviour from proposed mechanisms and unresolved questions.
+1. Replaced with working implementation and evidence.
+2. Partially replaced / hybrid.
+3. Candidate with prototype or mathematical evidence.
+4. Not yet seriously investigated.
+5. Deliberately retained with explicit justification.
 
-## Long-term question
+Cover:
 
-Can Register-Fabric models accumulate new knowledge while preserving earlier knowledge, its provenance and its temporal/version semantics—and continue to use that knowledge reliably?
+- Token/input representation and embeddings.
+- Positional and temporal representation.
+- Attention and sequence mixing.
+- KV cache / historical-context storage.
+- FFN and nonlinear feature computation.
+- Residual pathways and normalization.
+- Cross-layer communication and routing.
+- Output projection and vocabulary prediction.
+- Training objective and optimization system.
+- Inference execution, state management and hardware mapping.
+
+Define the function, implementation and evaluation required to claim replacement. Do not equate the absence of attention with a complete Transformer replacement.
+
+## 5. Continual, recursive and epistemic learning
+
+Investigate whether RF-LM can acquire new capabilities across successive learning stages while preserving previous ones.
+
+Design experiments that establish baseline capabilities, introduce new material, measure acquisition and re-test every earlier capability after each stage.
+
+Measure retention, forgetting, interference, knowledge displacement, generalization and efficiency. Distinguish:
+- Register contents retained versus capabilities encoded in parameters.
+- Information that remains stored versus information that can be retrieved and used.
+- Intentional supersession/version updates versus destructive forgetting.
+- Continual learning versus recursive or iterative refinement.
+
+Investigate whether Register-Fabric's provenance, versioning, conflict and supersession ideas can contribute to trainable continual learning. Do not assume that semantic memory rules automatically prevent neural catastrophic forgetting; test the connection.
+
+## 6. Experimental standards
+
+- Preserve existing RF-LM baselines and reproducibility.
+- Compare with tuned Transformer baselines under equivalent tuning opportunity.
+- Match data, evaluation targets, seeds and compute/time budgets where applicable.
+- Report parameters, persistent state, peak runtime memory, throughput, latency and training cost separately.
+- Run component and interaction ablations.
+- Distinguish synthetic-memory performance from real language-model performance.
+- Do not claim full-stack superiority from isolated results.
+
+## 7. Deliverables
+
+1. Source-grounded Register-Fabric / RF-LM full-stack component map.
+2. Review of existing architecture and experimental achievements.
+3. Full-stack architectural gap and interaction analysis.
+4. FFN and feature-computation research plan.
+5. Candidate coherent block designs with mathematical rationale.
+6. Continual-learning and knowledge-preservation benchmark plan.
+7. Prioritized roadmap identifying solved, partial and open components.
+
+**Primary outcome:** Establish a credible path from RF-LM to a complete, independently designed foundation-model stack. Do not retain conventional Transformer components by default, and do not discard working components without evidence.
