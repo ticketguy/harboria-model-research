@@ -1,7 +1,7 @@
-# Doc 16 — KHL-Native Nonlinear Computation, Burden Budget & FFN Replacement Report (`v0.9 Draft`)
+# Doc 16 — KHL-Native Nonlinear Computation, Burden Budget & FFN Replacement Report (`v1.0 Final`)
 
 > **Author:** `debby` (`debby@harboria.labs`) · **Date:** 2026-12-30  
-> **Status:** Stages 0 & 1A **COMPLETE**; Stage 1B (`confirm_budget`, fresh seeds `4–6` + unused `val13` books) **running Seed 6** (Section 6 holds live Seed 4–5 preview and `[PENDING STAGE 1B SEED 6 COMPLETION]` marker).  
+> **Status:** Stages 0, 1A, and 1B (`confirm_budget`, fresh seeds `4–6` + unused `val13` books) **COMPLETE**. `NATIVE_FFN = f2_state_gated_bilinear` selected for Phase 8B & Phase 8 CL; `f1_sparse_hopfield` retained as Sparse-Memory & Storage-Slab co-winner for [Doc 21](21_lila_asi_storage_native_codesign.md) / Lila.  
 > **Attribution:** `Anchor B` (`sloane_givens_crf`) is strictly credited to **Sloane** as an external comparison anchor; all `F1–F11` kernels and `KHL-v3` experiments are **Debby's** line.
 
 ---
@@ -13,7 +13,7 @@
    - **Balanced Winner (`f2_state_gated_bilinear`):** Reading KHL's live state summary beats `SwiGLU` on **both** Books Same-Data (`134.27` vs `136.06 PPL`, `-1.79`) and every recall test (`68.2% / 32.5% / 31.3%` vs `66.8% / 31.3% / 29.8%`).
    - **Efficiency + Memory Winner (`f1_sparse_hopfield`):** Sparse `Top-k` dictionary beats `SwiGLU` by **`+11.7 / +7.0 / +6.5 pp`** on recall (`78.5% / 38.3% / 36.3%`), runs **`+9.4%` faster** (`3,927 tok/s`), cuts active decode weight bandwidth **`-12.4%`**, and beats Sloane's `Givens-CRF` on **every single metric**.
    - **Pure-prose & pure-recall specialists (honest negatives for balanced replacement):** `f11_clifford_cl3` hit **`#1` Books SD (`133.12 PPL`)** but dropped `-10.8 pp` on `N=32`; `f8_potts_attractor` (`83.3% / 40.6% / 42.4%`) and `f10_tropical_poly` (`82.7% / 43.6% / 40.2%`) dominated crowded recall but lagged badly on prose (`157.3` / `171.9 PPL`, with `f10` 8× slower).
-4. **Live Stage 1B sub-budget surprise (`f1_sparse_hopfield@50`):** At **50% FFN burden (`-19.4%` params on Passcode, `-13.6%` on Books)**, `f1@50` already hit **`81.77% N=32 / 38.15% N=64 / 39.00% C3b`** (Seed 5) and **`146.67` / `val13: 144.23`** Same-Time (`4,624 tok/s`, FFN only **`13.4%`** of CPU time!). Full 3-seed confirmation awaits Seed 6.
+4. **Stage 1B anti-luck & sub-budget confirmation (fresh seeds `4–6` + unused `val13`) confirms both finalists:** `f2_state_gated_bilinear@100` beats **both** `swiglu@100` and Sloane's `sloane_givens_crf@100` on every quality metric (`p3`: `133.01`, `val13`: `137.11`, `N32/N64/C3b`: `76.26% / 36.59% / 36.65%`, zero overlap drop!). At **50% burden**, `f2@50` cuts params `-13.3%` / `-18.5%` and FLOPs `-16.9%` (`+14.4%` faster) while tying full `swiglu@100` on Same-Time (`154.30` vs `153.75`) and still beating both full anchors on all recall tests; `f1_sparse_hopfield@50` cuts params `-13.6%` / `-19.4%`, FLOPs `-25.3%`, and active BW `-19.8%` (FFN only `13.3%` of CPU time / `3.48 ms/step`) while beating full `sloane_givens_crf@100` on **every metric** and full `swiglu@100` on recall (`+5.8 / +5.3 / +4.6 pp`).
 
 ---
 
@@ -108,13 +108,42 @@ Sources: `results/stage1_books_shootout.csv` (`26` rows), `results/stage1_passco
 
 ## 6. Stage 1B — Anti-Luck & Sub-Budget Confirmation (Fresh Seeds `4, 5, 6` + Unused `val13`)
 
-> **[PENDING STAGE 1B SEED 6 COMPLETION]** — Live daemon `pid:323191` (`confirm_budget`) is finishing Seed 6 (`66` Books rows + `14` Passcode rows already recorded). Final 3-seed `mean ± SD` tables will be populated automatically right after `STAGE1B_DONE`.
+Sources: `results/stage1_confirm_books.csv` (`96` rows, complete), `results/stage1_confirm_passcode_c3b.csv` (`21` rows, complete), and `results/burden_budget_summary.md` Section 2b. Fresh seeds `4, 5, 6` were never used in Stage 0 or Stage 1A; `val13` is an unseen validation book split. All `4×` context extrapolations stayed virtually flat relative to `1×` (within `±0.06 PPL`), confirming length stability across every tested variant.
 
-**Partial Live Preview (Seeds 4 & 5 Passcode/`C3b`, Complete):**
-- `f1_sparse_hopfield@50` (`101,740` params, **`-19.4%`**): s4 `76.17% / 38.54% / 33.92%` (`66.9s`), s5 **`81.77% / 38.15% / 39.00%`** (`89.2s`, `ffn_ms=3.95`!) — and on Seed 5 Books Same-Time: **`146.67` / `val13: 144.23`** (`4,624 tok/s`, FFN only `13.4%` of CPU time!).
-- `f1_sparse_hopfield@100` (`126,250` params): s4 `72.53% / 32.03% / 33.07%`, s5 `80.08% / 39.91% / 38.35%`.
-- `f2_state_gated_bilinear@100` (`127,486` params): s4 `72.66% / 39.06% / 37.24%`, s5 `76.69% / 33.72% / 33.72%`.
-- `f2_state_gated_bilinear@50` (`102,910` params, **`-18.5%`**): s4 `79.17% / 39.52% / 37.24%`, s5 `65.89% / 27.80% / 29.17%`.
-- `sloane_givens_crf@100` (`126,118` params): s4 `69.66% / 31.51% / 32.88%`, s5 `73.18% / 37.70% / 35.29%`.
-- `swiglu@100` (`126,254` params): s4 `70.44% / 32.23% / 30.21%`, s5 `67.45% / 29.49% / 28.71%`.
-- `swiglu@50` (`101,678` params, **`-19.5%`**): s4 `74.48% / 37.89% / 35.29%`, s5 `60.29% / 26.37% / 25.39%`.
+### 6.1 1M Real Books (`p3_test` + Unused `val13`, 3-Seed Mean ± SD)
+| FFN Operator | Scale | Params (Δ%) | SD `p3_1x` (`4x`) | SD `val13_1x` | ST `p3_1x` | ST `val13_1x` | SD `tok/s` | FFN % Time |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`f2_state_gated_bilinear`** | `100%` | `1,084,563` (`+0.34%`) | **`133.01 ± 1.50`** (`133.02 ± 1.49`) | **`137.11 ± 2.04`** | `159.89 ± 10.39` | `161.33 ± 10.05` | `3,340 ± 353` | `29.9 ± 0.1%` |
+| `swiglu` (Anchor A) | `100%` | `1,080,891` (`+0.00%`) | `133.56 ± 2.49` (`133.54 ± 2.49`) | `137.16 ± 1.33` | **`153.75 ± 8.47`** | `155.00 ± 6.70` | `3,455 ± 358` | `28.3 ± 0.1%` |
+| `f1_sparse_hopfield` | `100%` | `1,080,885` (`-0.00%`) | `140.91 ± 2.58` (`140.90 ± 2.58`) | `142.58 ± 1.21` | `162.41 ± 9.18` | `160.67 ± 6.78` | `3,739 ± 291` | `24.2 ± 0.1%` |
+| `sloane_givens_crf` (Anchor B, Sloane) | `100%` | `1,080,495` (`-0.04%`) | `147.83 ± 2.45` (`147.82 ± 2.50`) | `149.27 ± 2.51` | `193.51 ± 12.81` | `192.76 ± 10.38` | `2,848 ± 273` | `41.3 ± 0.7%` |
+| **`f2_state_gated_bilinear@50`** | `50%` | `937,107` (`-13.30%`) | `142.89 ± 1.16` (`142.88 ± 1.14`) | `145.11 ± 2.60` | `154.30 ± 8.28` | `155.57 ± 7.75` | `3,953 ± 343` | `18.3 ± 0.1%` |
+| `swiglu@50` | `50%` | `933,435` (`-13.64%`) | `143.41 ± 1.51` (`143.43 ± 1.53`) | `145.50 ± 1.60` | `153.94 ± 8.85` | **`152.95 ± 6.47`** | `3,831 ± 698` | `17.1 ± 0.3%` |
+| **`f1_sparse_hopfield@50`** | `50%` | `933,624` (`-13.62%`) | `146.60 ± 1.89` (`146.60 ± 1.88`) | `148.99 ± 3.05` | `158.57 ± 10.45` | `157.79 ± 11.79` | `4,191 ± 389` | `13.3 ± 0.2%` |
+| `f2_state_gated_bilinear@25` | `25%` | `863,379` (`-20.12%`) | `149.16 ± 3.94` (`149.16 ± 3.94`) | `151.09 ± 0.98` | `156.29 ± 7.31` | `157.50 ± 6.07` | **`4,315 ± 268`** | **`10.9 ± 0.1%`** |
+
+### 6.2 126K Passcode & `C3b` Overlap (3-Seed Mean ± SD, Fresh Seeds `4–6`)
+| FFN Operator | Scale | Params (Δ%) | `N=32` (%) | `N=64` (%) | `C3b` (%) | `C3b` Drop | Time (`s`) | FFN `ms/step` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`f2_state_gated_bilinear@100`** | `100%` | `127,486` (`+0.98%`) | `76.26 ± 3.41` | **`36.59 ± 2.69`** | **`36.65 ± 2.69`** | **`+0.07 ± 1.92`** | `94.5 ± 10.1` | `9.65 ± 1.01` |
+| **`f1_sparse_hopfield@100`** | `100%` | `126,250` (`-0.00%`) | **`76.39 ± 3.78`** | `36.31 ± 3.98` | `35.68 ± 2.64` | `-0.63 ± 1.45` | `85.0 ± 5.8` | `6.99 ± 0.48` |
+| **`f1_sparse_hopfield@50`** | `50%` | `101,740` (`-19.42%`) | `74.17 ± 8.77` | `36.22 ± 3.69` | `34.35 ± 4.45` | `-1.86 ± 2.74` | **`75.5 ± 11.9`** | **`3.48 ± 0.42`** |
+| `f2_state_gated_bilinear@50` | `50%` | `102,910` (`-18.49%`) | `72.14 ± 6.67` | `34.42 ± 6.01` | `33.68 ± 4.12` | `-0.74 ± 1.89` | `81.2 ± 7.5` | `5.55 ± 0.49` |
+| `sloane_givens_crf@100` (Anchor B, Sloane) | `100%` | `126,118` (`-0.11%`) | `69.75 ± 3.39` | `34.33 ± 3.13` | `32.94 ± 2.32` | `-1.39 ± 2.41` | `105.2 ± 9.6` | `13.13 ± 1.09` |
+| `swiglu@50` | `50%` | `101,678` (`-19.47%`) | `68.62 ± 7.41` | `31.90 ± 5.77` | `30.58 ± 4.97` | `-1.32 ± 1.14` | `78.8 ± 6.4` | `4.86 ± 0.44` |
+| `swiglu@100` (Anchor A) | `100%` | `126,254` (`+0.00%`) | `68.40 ± 1.77` | `30.90 ± 1.37` | `29.80 ± 0.95` | `-1.11 ± 0.80` | `87.3 ± 6.0` | `8.30 ± 0.59` |
+
+*(Note: `f2_state_gated_bilinear@25` was evaluated on Books only in Stage 1B as the extreme 25% sub-budget floor.)*
+
+### 6.3 Burden-Budget Scorecard & Honest Trade-Offs
+- **`f2_state_gated_bilinear@100` (Quality Winner):** Beats **both** `swiglu@100` and Sloane's `sloane_givens_crf@100` on every quality metric (`p3`: `133.01` vs `133.56` / `147.83`; `val13`: `137.11` vs `137.16` / `149.27`; `N32/N64/C3b`: `76.26% / 36.59% / 36.65%` vs `68.40% / 30.90% / 29.80%` and `69.75% / 34.33% / 32.94%`), with virtually zero overlap drop (`+0.07`). **Honest cost:** at `100%`, it matches `SwiGLU`'s parameter/FLOP/bandwidth burden (`1.717` vs `1.709 MFLOPs/tok`, `2,118` vs `2,111 KB/tok` BF16 active weights, `29.9%` vs `28.3%` CPU time), so Same-Time prose trails `swiglu@100` slightly (`159.89` vs `153.75`).
+- **`f2_state_gated_bilinear@50` (Balanced Burden-Budget Winner):** Cuts total params **`-13.3%`** on Books / **`-18.5%`** on Passcode and FLOPs **`-16.9%`** vs full `swiglu@100` (`1.421` vs `1.709 MFLOPs/tok`), speeds up training **`+14.4%`** (`3,953` vs `3,455 tok/s`), ties full `swiglu@100` on Same-Time (`154.30` vs `153.75`, `val13: 155.57` vs `155.00`), and **still beats both full anchors on all recall tests** (`+3.7 / +3.5 / +3.9 pp` over `swiglu@100`).
+- **`f1_sparse_hopfield@50` (Efficiency + Sparse Memory Co-Winner):** Cuts total params **`-13.6%`** on Books / **`-19.4%`** on Passcode, FLOPs **`-25.3%`** (`1.277` vs `1.709 MFLOPs/tok`), and active BF16 decode bandwidth **`-19.8%`** (`1,692.2` vs `2,111.1 KB/tok`), leaving FFN at only **`13.3%`** of Books CPU time (`4,191 tok/s`) and **`3.48 ms/step`** on Passcode — beating full `sloane_givens_crf@100` on **every metric** and full `swiglu@100` on recall (`+5.8 / +5.3 / +4.6 pp`). **Honest negatives:** higher seed-to-seed recall variance (`±8.77%` on `N=32`) and a Same-Data prose gap (`+3.71 PPL` behind `f2@50`, `+7.90 PPL` behind `f2@100` at `100%` width).
+- **Sub-budget floor (`f2@25`):** Cutting `f2` to `25%` (`-20.1%` params, `10.9%` FFN time, `4,315 tok/s`) costs only `+6.27 PPL` Same-Data over `f2@50` while staying competitive on Same-Time (`156.29`), confirming the smooth graceful-degradation curve of KHL + lightweight state-gated nonlinearity.
+
+---
+
+## 7. Handoff to Phase 8B, Phase 8 CL & Lila Co-Design
+1. **Selected `NATIVE_FFN` (`f2_state_gated_bilinear`):** Under the automated Pareto rule in `debby/experiments/run_full_pipeline_queue.sh` (`f1@50` ST `158.57/157.79` vs `f2@50` ST `154.30/155.57`), **`f2_state_gated_bilinear`** advances into **Phase 8B** (`b2_native` at `100%` and `b2_native_50` at `50%`) and **Phase 8 CL** (`CL-1` & `CL-2`) alongside zero-FFN consolidated single-operator blocks (`b1_consolidated_lean`, `b4_consolidated_surp`, `b1_unified_noffn`).
+2. **Co-winner for Storage-Native Scaling (`f1_sparse_hopfield` + `f4_product_key_hybrid`):** Retained explicitly as the sparse cold-slab operator templates for Lila `100B–1T` SSD-streaming architectures (`O_DIRECT` `256 KiB` `ASI_WAFER_ALIGN` tiles), documented in [Doc 21](21_lila_asi_storage_native_codesign.md).
+3. **Next reports:** Full-stack subsystem probes (`P0–P7`) → Doc 18; consolidated blocks (`B1–B4`) & latency → Doc 17; continual learning (`CL-1` & `CL-2`) → Doc 19; final frozen `10M` package & roadmap → Doc 20.

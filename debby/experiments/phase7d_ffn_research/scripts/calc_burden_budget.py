@@ -18,6 +18,7 @@ import csv
 import json
 import math
 import os
+import statistics
 from collections import defaultdict
 from pathlib import Path
 
@@ -231,6 +232,11 @@ def mean(vals):
     return sum(vals) / len(vals) if vals else None
 
 
+def stdev_or_zero(vals):
+    vals = [v for v in vals if v is not None]
+    return statistics.stdev(vals) if len(vals) > 1 else 0.0
+
+
 def scale_audit():
     specs = [
         ("1M (current bench)",   2048,  128,  8,  3, 256),
@@ -281,6 +287,25 @@ def main():
     p8b_mem   = load_csv(P8B_RES / "p8b_memory_c4b.csv")
     p8b_s5    = load_csv(P8B_RES / "p8b_s5_h4.csv")
     p8b_lat   = load_csv(P8B_RES / "p8b_latency.csv")
+
+    s1c_books_m = defaultdict(list)
+    for r in s1c_books:
+        raw_ffn = r["ffn"]
+        if "@" in raw_ffn:
+            base, pct_s = raw_ffn.split("@", 1)
+            pct = int(pct_s)
+        else:
+            base, pct = raw_ffn, 100
+        s1c_books_m[(base, pct, r["mode"])].append((
+            float(r["ppl_1x"]), float(r["ppl_4x"]), float(r["tok_s"]), float(r["ffn_pct_time"])
+        ))
+
+    s1c_pass_m = defaultdict(list)
+    for r in s1c_pass:
+        s1c_pass_m[(r["ffn"], int(r["width_pct"]))].append((
+            float(r["acc_n32"]), float(r["acc_n64"]), float(r["acc_c3b"]),
+            float(r["c3b_drop"]), float(r["secs"]), float(r["ffn_ms_per_step"])
+        ))
 
     s1_sd = defaultdict(list)
     s1_st = defaultdict(list)
@@ -353,19 +378,68 @@ def main():
             rec["sd_ppl"] = mean([x[0] for x in s1_sd[name]])
             rec["sd_tok_s"] = mean([x[1] for x in s1_sd[name]])
             rec["ffn_pct_time"] = mean([x[2] for x in s1_sd[name]])
+        elif pct in (50, 25) and (name, pct, "samedata") in s1c_books_m:
+            sd_vals = s1c_books_m[(name, pct, "samedata")]
+            rec["sd_ppl"] = mean([x[0] for x in sd_vals])
+            rec["sd_tok_s"] = mean([x[2] for x in sd_vals])
+            rec["ffn_pct_time"] = mean([x[3] for x in sd_vals])
         elif name == "swiglu" and ("khl_v3", pct) in s0_sd:
             rec["sd_ppl"] = mean([x[0] for x in s0_sd[("khl_v3", pct)]])
             rec["sd_tok_s"] = mean([x[1] for x in s0_sd[("khl_v3", pct)]])
             rec["ffn_pct_time"] = mean([x[2] for x in s0_sd[("khl_v3", pct)]])
         if pct == 100 and name in s1_st:
             rec["st_ppl"] = mean([x[0] for x in s1_st[name]])
+        elif pct in (50, 25) and (name, pct, "sametime") in s1c_books_m:
+            rec["st_ppl"] = mean([x[0] for x in s1c_books_m[(name, pct, "sametime")]])
         elif name == "swiglu" and ("khl_v3", pct) in s0_st:
             rec["st_ppl"] = mean([x[0] for x in s0_st[("khl_v3", pct)]])
         if pct == 100 and name in s1_pc:
             rec["acc_n32"] = mean([x[0] for x in s1_pc[name]])
             rec["acc_n64"] = mean([x[1] for x in s1_pc[name]])
             rec["acc_c3b"] = mean([x[2] for x in s1_pc[name]])
+        elif pct in (50, 25) and (name, pct) in s1c_pass_m:
+            pc_vals = s1c_pass_m[(name, pct)]
+            rec["acc_n32"] = mean([x[0] for x in pc_vals])
+            rec["acc_n64"] = mean([x[1] for x in pc_vals])
+            rec["acc_c3b"] = mean([x[2] for x in pc_vals])
+
+        if (name, pct, "samedata") in s1c_books_m:
+            c_sd = s1c_books_m[(name, pct, "samedata")]
+            c_sdv = s1c_books_m.get((name, pct, "samedata_val13"), [])
+            c_st = s1c_books_m.get((name, pct, "sametime"), [])
+            c_stv = s1c_books_m.get((name, pct, "sametime_val13"), [])
+            rec["confirm_sd_p3"] = mean([x[0] for x in c_sd])
+            rec["confirm_sd_p3_sd"] = stdev_or_zero([x[0] for x in c_sd])
+            if c_sdv:
+                rec["confirm_sd_val13"] = mean([x[0] for x in c_sdv])
+                rec["confirm_sd_val13_sd"] = stdev_or_zero([x[0] for x in c_sdv])
+            if c_st:
+                rec["confirm_st_p3"] = mean([x[0] for x in c_st])
+                rec["confirm_st_p3_sd"] = stdev_or_zero([x[0] for x in c_st])
+            if c_stv:
+                rec["confirm_st_val13"] = mean([x[0] for x in c_stv])
+                rec["confirm_st_val13_sd"] = stdev_or_zero([x[0] for x in c_stv])
+            rec["confirm_tok_s"] = mean([x[2] for x in c_sd])
+            rec["confirm_ffn_pct_time"] = mean([x[3] for x in c_sd])
+            if (name, pct) in s1c_pass_m:
+                c_pc = s1c_pass_m[(name, pct)]
+                rec["confirm_n32"] = mean([x[0] for x in c_pc])
+                rec["confirm_n32_sd"] = stdev_or_zero([x[0] for x in c_pc])
+                rec["confirm_n64"] = mean([x[1] for x in c_pc])
+                rec["confirm_n64_sd"] = stdev_or_zero([x[1] for x in c_pc])
+                rec["confirm_c3b"] = mean([x[2] for x in c_pc])
+                rec["confirm_c3b_sd"] = stdev_or_zero([x[2] for x in c_pc])
+                rec["confirm_ffn_ms"] = mean([x[5] for x in c_pc])
         p7d_rows.append(rec)
+
+    confirm_order = [
+        ("swiglu", 100), ("swiglu", 50),
+        ("sloane_givens_crf", 100),
+        ("f2_state_gated_bilinear", 100), ("f2_state_gated_bilinear", 50), ("f2_state_gated_bilinear", 25),
+        ("f1_sparse_hopfield", 100), ("f1_sparse_hopfield", 50),
+    ]
+    p7d_lookup = {(r["ffn"], r["scale_pct"]): r for r in p7d_rows}
+    confirm_rows = [p7d_lookup[k] for k in confirm_order if k in p7d_lookup and "confirm_sd_p3" in p7d_lookup[k]]
 
     # Phase 8B complete block architectures (1M scale)
     p8b_specs = [
@@ -375,7 +449,7 @@ def main():
         ("b4_consolidated_surp", "b4_consolidated_surp", 16, None,       0, True,  "1 Operator (All 6 functions incl. Surp)"),
         ("b1_unified_noffn",     "b1_unified_noffn",     29, None,       0, False, "1 Operator Param-Matched (d_mem=29)"),
         ("b2_swiglu",            "b2_native_v4",         16, "swiglu", 256, False, "Holistic Block + SwiGLU"),
-        ("b2_native_100",        "b2_native_v4",         16, "f2",     100, False, "Holistic Block + Native F2@100%"),
+        ("b2_native",            "b2_native_v4",         16, "f2",     100, False, "Holistic Block + Native F2@100%"),
         ("b2_native_50",         "b2_native_v4",         16, "f2",      50, False, "Holistic Block + Native F2@50%"),
         ("b3_surprise_routed",   "b3_surprise_routed",   16, "swiglu", 228, True,  "B2 + Surprise Write & Routing"),
     ]
@@ -457,6 +531,7 @@ def main():
         ),
         scale_audit=audit_rows,
         phase7d_ffns=p7d_rows,
+        phase7d_stage1b_confirm=confirm_rows,
         phase8b_blocks=p8b_rows,
     )
     P7D_RES.mkdir(parents=True, exist_ok=True)
@@ -500,6 +575,24 @@ def main():
             f"{r['total_flops_L128']/1e6:.3f} | {r['active_bw_bf16_kb_tok']:,.1f} | {r['peak_ws_train_L128_kb']:,.0f} | "
             f"{r['energy_proxy_l2_nj_tok']:.0f} / {r['energy_proxy_dram_nj_tok']:.0f} | {sd} | {st} | {tps} | {fpt} | {pc} |"
         )
+    if confirm_rows:
+        md += [
+            "",
+            "## 2b. Stage 1B Anti-Luck & Sub-Budget Confirmation (3-Seed Mean ± SD, Fresh Seeds 4–6 + Unused `val13`)",
+            "",
+            "| FFN | Scale | Total Params (Δ%) | MFLOPs/tok (`L=128`) | Active BW (KB) | Proxy E L2/DRAM (nJ/tok) | SD `p3` / `val13` | ST `p3` / `val13` | tok/s | FFN % Time | Passcode `N32 / N64 / C3b` |",
+            "|---|---|---:|---:|---:|---:|---|---|---:|---:|---|",
+        ]
+        for r in confirm_rows:
+            sd_str = f"{r['confirm_sd_p3']:.2f}±{r['confirm_sd_p3_sd']:.2f} / {r['confirm_sd_val13']:.2f}±{r['confirm_sd_val13_sd']:.2f}" if "confirm_sd_val13" in r else f"{r['confirm_sd_p3']:.2f}±{r['confirm_sd_p3_sd']:.2f}"
+            st_str = f"{r['confirm_st_p3']:.2f}±{r['confirm_st_p3_sd']:.2f} / {r['confirm_st_val13']:.2f}±{r['confirm_st_val13_sd']:.2f}" if "confirm_st_val13" in r else "-"
+            pc_str = f"{r['confirm_n32']:.2f}±{r['confirm_n32_sd']:.2f} / {r['confirm_n64']:.2f}±{r['confirm_n64_sd']:.2f} / {r['confirm_c3b']:.2f}±{r['confirm_c3b_sd']:.2f}%" if "confirm_n32" in r else "-"
+            md.append(
+                f"| `{r['ffn']}` | {r['scale_pct']}% | {r['total_params']:,} ({r['param_delta_pct']:+.1f}%) | "
+                f"{r['total_flops_L128']/1e6:.3f} | {r['active_bw_bf16_kb_tok']:,.1f} | "
+                f"{r['energy_proxy_l2_nj_tok']:.0f} / {r['energy_proxy_dram_nj_tok']:.0f} | "
+                f"{sd_str} | {st_str} | {r['confirm_tok_s']:.0f} | {r['confirm_ffn_pct_time']:.1f}% | {pc_str} |"
+            )
     md += [
         "",
         "## 3. Phase 8B Complete Block & Functional Consolidation Burden Budget (`1M`)",
