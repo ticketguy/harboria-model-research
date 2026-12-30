@@ -1,4 +1,3 @@
 build/
 checkpoints/
 *.o
-*.csv
