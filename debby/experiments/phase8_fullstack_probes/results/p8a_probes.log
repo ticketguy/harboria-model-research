@@ -1,0 +1,28 @@
+P0_base_rmsnorm_untied | s1 | params=1080891 | 41.7s | p3=167.42/167.39(shuf=171.09) val13=177.81 | BPB=2.4140
+P1_dyt_normfree | s1 | params=1081794 | 54.1s | p3=285.75/285.75(shuf=294.56) val13=294.24 | BPB=2.6660
+P2a_tied_head_L4 | s1 | params=954404 | 53.3s | p3=220.42/220.42(shuf=226.02) val13=230.29 | BPB=2.5436
+P2b_lowrank_r64 | s1 | params=1077819 | 47.6s | p3=180.93/180.96(shuf=184.83) val13=191.56 | BPB=2.4506
+P3_mhc_2stream | s1 | params=1080921 | 48.1s | p3=167.23/167.21(shuf=171.33) val13=178.03 | BPB=2.4134
+P4_geo_adamw_3x_wd0 | s1 | params=1080891 | 50.0s | p3=166.98/167.10(shuf=170.96) val13=177.33 | BPB=2.4128
+P6_L512_stag_split | s1 | params=1080891 | 44.1s | p3=268.84/268.84(shuf=269.04) val13=276.42 | BPB=2.6373
+P0_base_rmsnorm_untied | s2 | params=1080891 | 42.6s | p3=160.92/160.92(shuf=164.85) val13=170.99 | BPB=2.3953
+P1_dyt_normfree | s2 | params=1081794 | 46.6s | p3=405.78/405.87(shuf=406.22) val13=410.90 | BPB=2.8313
+P2a_tied_head_L4 | s2 | params=954404 | 51.0s | p3=213.17/213.56(shuf=223.38) val13=227.15 | BPB=2.5279
+P2b_lowrank_r64 | s2 | params=1077819 | 46.4s | p3=178.66/178.65(shuf=181.09) val13=186.61 | BPB=2.4446
+P3_mhc_2stream | s2 | params=1080921 | 45.5s | p3=160.90/160.90(shuf=164.83) val13=169.97 | BPB=2.3952
+P4_geo_adamw_3x_wd0 | s2 | params=1080891 | 43.8s | p3=160.31/160.31(shuf=164.36) val13=169.97 | BPB=2.3935
+P6_L512_stag_split | s2 | params=1080891 | 47.7s | p3=273.56/273.56(shuf=274.70) val13=275.55 | BPB=2.6455
+P0_base_rmsnorm_untied | s3 | params=1080891 | 52.6s | p3=156.14/156.14(shuf=159.09) val13=171.89 | BPB=2.3811
+P1_dyt_normfree | s3 | params=1081794 | 49.5s | p3=256.24/256.24(shuf=267.43) val13=264.14 | BPB=2.6146
+P2a_tied_head_L4 | s3 | params=954404 | 62.2s | p3=206.90/207.17(shuf=214.26) val13=219.62 | BPB=2.5138
+P2b_lowrank_r64 | s3 | params=1077819 | 48.0s | p3=171.95/171.95(shuf=175.42) val13=185.55 | BPB=2.4266
+P3_mhc_2stream | s3 | params=1080921 | 45.3s | p3=156.53/156.53(shuf=159.37) val13=171.48 | BPB=2.3823
+P4_geo_adamw_3x_wd0 | s3 | params=1080891 | 43.2s | p3=155.34/155.34(shuf=158.19) val13=170.43 | BPB=2.3787
+P6_L512_stag_split | s3 | params=1080891 | 46.3s | p3=265.38/265.38(shuf=266.93) val13=269.41 | BPB=2.6311
+P5a_byte_stride1 | s1 | params=1001764 | 158.4s | bytes=470016 | BPB=2.4022
+P5b_byte_patch2 | s1 | params=1063588 | 85.5s | bytes=470016 | BPB=2.7331
+P5a_byte_stride1 | s2 | params=1001764 | 166.7s | bytes=470016 | BPB=2.4088
+P5b_byte_patch2 | s2 | params=1063588 | 88.7s | bytes=470016 | BPB=2.7448
+P5a_byte_stride1 | s3 | params=1001764 | 161.7s | bytes=470016 | BPB=2.4031
+P5b_byte_patch2 | s3 | params=1063588 | 94.3s | bytes=470016 | BPB=2.7747
+P8A_PROBES_DONE (cpt=3.0602 B/tok, byte_budget=470050)
