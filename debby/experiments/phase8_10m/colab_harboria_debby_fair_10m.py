@@ -3,7 +3,7 @@ Harboria Labs (Debby + Sloane Anchor) — Rigorous 10M Full-Parameter GPU Benchm
 
 Built directly on Sloane's latest fair 10M protocol (`colab_harboria_v04_fair_10m`, commit db0cc07):
   - Same-Time wall-clock budget (--mode same_time --budget_sec 180) OR Same-Data (--mode same_data --steps 800)
-  - Separate fair LR for RoPE (--rope_lr 2e-3) vs recurrent/KHL/Harboria models (--lr 1e-3)
+  - Separate fair LR for RoPE (--rope_lr 5e-4; RoPE performs much better at 5e-4 or 2.5e-4 at 10M scale) vs recurrent/KHL/Harboria models (--hb_lr 1e-3), plus optional --lr_sweep pre-flight tune on independent seed=99
   - Fixed std=0.02 init on embeddings & linear projections (step-1 CE ~ ln(256) = 5.545; zero explosion)
   - Exact same-target-byte evaluation across 1x / 2x / 4x / 8x context lengths (256 / 512 / 1024 / 2048)
   - Crash-proof per-(model, seed) checkpoint & JSON saving with automatic --resume
@@ -2478,6 +2478,166 @@ def mean_std_ci(vals: List[float]) -> Tuple[float, float, float]:
     return (mu, sd, tcrit * sd / math.sqrt(n))
 
 
+ROPE_LR_SWEEP_GRID = [2.5e-4, 5.0e-4, 1.0e-3, 2.0e-3]
+KHL_LR_SWEEP_GRID = [5.0e-4, 1.0e-3, 1.5e-3]
+LR_SWEEP_SEED = 99  # Independent tuning seed (disjoint from DEFAULT_SEEDS)
+
+
+def _eval_lr_candidate(
+    model_key: str,
+    lr: float,
+    tr_data: torch.Tensor,
+    va_data: torch.Tensor,
+    steps: int,
+    warmup_frac: float,
+    batch_size: int,
+    t_train: int,
+    chunk: int,
+    device: torch.device,
+    use_amp: bool,
+    n_val_win: int,
+    seed: int = LR_SWEEP_SEED,
+) -> float:
+    """Short pre-flight training probe on independent tuning seed for LR fairness selection."""
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    data_gen = torch.Generator(device="cpu").manual_seed(seed + 1000003)
+    _, _, _, model = build_variant(model_key, chunk=chunk)
+    model = model.to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.05)
+    amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and device.type == "cuda" and amp_dtype == torch.float16))
+
+    model.train()
+    for step in range(1, steps + 1):
+        starts = torch.randint(0, len(tr_data) - t_train - 1, (batch_size,), generator=data_gen)
+        x = torch.stack([tr_data[s : s + t_train] for s in starts]).to(device)
+        y = torch.stack([tr_data[s + 1 : s + t_train + 1] for s in starts]).to(device)
+        prog = (step - 1) / max(1, steps - 1)
+        if warmup_frac > 0.0 and prog < warmup_frac:
+            cur_lr = lr * max(0.05, prog / warmup_frac)
+        else:
+            cos_p = (prog - warmup_frac) / max(1e-6, 1.0 - warmup_frac)
+            cur_lr = lr * (0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, cos_p))))
+        for pg in opt.param_groups:
+            pg["lr"] = cur_lr
+        opt.zero_grad(set_to_none=True)
+        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=(use_amp and device.type == "cuda")):
+            logits, g_mean = model(x)
+            ce = F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.reshape(-1))
+            lam = (0.010 * prog) if model.use_organ_b else 0.0
+            loss = ce + lam * g_mean
+        if not torch.isfinite(loss):
+            del model, opt
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
+            return 99.0
+        scaler.scale(loss).backward()
+        scaler.unscale_(opt)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        scaler.step(opt)
+        scaler.update()
+
+    val_bpb, _, _, _, _ = eval_same_targets_bpb(
+        model, va_data, 0, t_train, min(16, n_val_win), max(1, batch_size // 2),
+        device, max_prefix=t_train * 8, use_amp=use_amp,
+    )
+    del model, opt
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
+    return float(val_bpb)
+
+
+def run_lr_fairness_sweep(
+    chosen,
+    args,
+    tr_data: torch.Tensor,
+    va_data: torch.Tensor,
+    device: torch.device,
+) -> Tuple[float, float, dict]:
+    """Run short pre-flight LR fairness tune on independent tuning seed=99.
+    Grid: RoPE in {2.5e-4, 5.0e-4, 1.0e-3, 2.0e-3}; KHL in {5.0e-4, 1.0e-3, 1.5e-3}.
+    Returns (best_rope_lr, best_hb_lr, report_dict).
+    """
+    chosen_keys = [s[0] for s in chosen]
+    rope_keys = [s[0] for s in chosen if s[6] == "rope"]
+    hb_keys = [s[0] for s in chosen if s[6] != "rope"]
+
+    rope_rep = next((k for k in ("rope_99m", "rope", "rope_8m") if k in rope_keys), rope_keys[0] if rope_keys else None)
+    hb_rep = next((k for k in ("khl_v3_s", "khl_v3_u", "khl_v3_d32") if k in hb_keys),
+                  next((k for k in hb_keys if k.startswith("khl")), hb_keys[0] if hb_keys else None))
+
+    sweep_path = os.path.join(args.save_dir, "lr_sweep_seed99.json")
+    if args.resume and os.path.exists(sweep_path):
+        with open(sweep_path) as f:
+            cached = json.load(f)
+        if (
+            cached.get("seed") == LR_SWEEP_SEED
+            and cached.get("steps") == args.lr_sweep_steps
+            and cached.get("rope_rep") == rope_rep
+            and cached.get("hb_rep") == hb_rep
+        ):
+            print(
+                f"[LR-Sweep RESUME] seed={LR_SWEEP_SEED} | "
+                f"RoPE({rope_rep}) best_lr={cached['best_rope_lr']:.2e} | "
+                f"KHL({hb_rep}) best_lr={cached['best_hb_lr']:.2e}"
+            )
+            return float(cached["best_rope_lr"]), float(cached["best_hb_lr"]), cached
+
+    print(
+        f"\n==================== PRE-FLIGHT LR FAIRNESS SWEEP (seed={LR_SWEEP_SEED}, steps={args.lr_sweep_steps}) ===================="
+    )
+    report = {
+        "seed": LR_SWEEP_SEED,
+        "steps": int(args.lr_sweep_steps),
+        "chosen_models": chosen_keys,
+        "rope_rep": rope_rep,
+        "hb_rep": hb_rep,
+        "rope_grid": {},
+        "khl_grid": {},
+        "best_rope_lr": float(args.rope_lr),
+        "best_hb_lr": float(args.hb_lr),
+    }
+
+    best_rope_lr = float(args.rope_lr)
+    if rope_rep is not None:
+        best_val = 999.0
+        for lr in ROPE_LR_SWEEP_GRID:
+            v = _eval_lr_candidate(
+                rope_rep, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
+                args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
+            )
+            report["rope_grid"][f"{lr:.2e}"] = round(v, 4)
+            print(f"  [LR-Sweep RoPE | {rope_rep:<12}] lr={lr:.2e} -> val_bpb={v:.4f}", flush=True)
+            if v < best_val:
+                best_val = v
+                best_rope_lr = lr
+        report["best_rope_lr"] = best_rope_lr
+        print(f"  ==> Selected RoPE LR = {best_rope_lr:.2e} (val_bpb={best_val:.4f})")
+
+    best_hb_lr = float(args.hb_lr)
+    if hb_rep is not None:
+        best_val = 999.0
+        for lr in KHL_LR_SWEEP_GRID:
+            v = _eval_lr_candidate(
+                hb_rep, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
+                args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
+            )
+            report["khl_grid"][f"{lr:.2e}"] = round(v, 4)
+            print(f"  [LR-Sweep KHL  | {hb_rep:<12}] lr={lr:.2e} -> val_bpb={v:.4f}", flush=True)
+            if v < best_val:
+                best_val = v
+                best_hb_lr = lr
+        report["best_hb_lr"] = best_hb_lr
+        print(f"  ==> Selected KHL/HB LR = {best_hb_lr:.2e} (val_bpb={best_val:.4f})")
+
+    with open(sweep_path, "w") as f:
+        json.dump(report, f, indent=2)
+    print(f"  [Saved] Pre-flight LR fairness sweep report -> {sweep_path}\n")
+    return best_rope_lr, best_hb_lr, report
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", type=str, default="all",
@@ -2491,8 +2651,14 @@ def main():
     ap.add_argument("--n_val_win", type=int, default=32, help="Independent non-overlapping long-context windows")
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--t_train", type=int, default=256)
-    ap.add_argument("--rope_lr", type=float, default=2.0e-3)
-    ap.add_argument("--hb_lr", type=float, default=1.0e-3)
+    ap.add_argument("--rope_lr", type=float, default=5.0e-4,
+                    help="RoPE Transformer LR (default 5e-4; RoPE performs much better at 5e-4 or 2.5e-4 at 10M scale)")
+    ap.add_argument("--hb_lr", type=float, default=1.0e-3,
+                    help="KHL/Harboria/recurrent model family LR (default 1e-3)")
+    ap.add_argument("--lr_sweep", action="store_true",
+                    help="Run short pre-flight LR fairness tune on independent seed=99 over RoPE {2.5e-4,5e-4,1e-3,2e-3} and KHL {5e-4,1e-3,1.5e-3} and auto-select each family's best LR")
+    ap.add_argument("--lr_sweep_steps", type=int, default=200,
+                    help="Steps per LR candidate during --lr_sweep pre-flight tuning (default 200)")
     ap.add_argument("--chunk", type=int, default=32)
     ap.add_argument("--no_amp", action="store_true")
     ap.add_argument("--compile", action="store_true", help="Enable torch.compile on CUDA")
@@ -2528,6 +2694,9 @@ def main():
     print(f"[Audit] English vocab={len(vocab_set):,} words | Held-out + open gen prompts={len(gen_prompts)} | Seeds={args.seeds}")
 
     chosen = select_models(args.models)
+    if args.lr_sweep:
+        args.rope_lr, args.hb_lr, _ = run_lr_fairness_sweep(chosen, args, tr_data, va_data, device)
+    print(f"[LR Config] RoPE family lr={args.rope_lr:.2e} | KHL/Harboria family lr={args.hb_lr:.2e}")
     seeds = DEFAULT_SEEDS[: args.seeds] if args.seeds <= len(DEFAULT_SEEDS) else [42 + 100 * i for i in range(args.seeds)]
     all_records: Dict[str, List[dict]] = {s[0]: [] for s in chosen}
 
