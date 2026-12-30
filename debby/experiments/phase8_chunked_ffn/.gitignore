@@ -1,0 +1,4 @@
+build/
+results/logs/
+results/*.lock
+results/sieve_tmp_*.csv

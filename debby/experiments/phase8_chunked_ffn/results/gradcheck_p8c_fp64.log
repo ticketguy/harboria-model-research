@@ -1,0 +1,7 @@
+=== Phase 8 Chunked FFN + Cross-Coordinator + Sieve: Exhaustive FP64 Gradcheck ===
+[combo_a_swiglu         ] checked=4828 norm_p=10 max_abs=6.887e-10 worst=402 failed=0 -> PASS
+[combo_a_swiglu50       ] checked=4060 norm_p=10 max_abs=6.032e-10 worst=2069 failed=0 -> PASS
+[d1_chunk_coord         ] checked=5460 norm_p=10 max_abs=5.452e-10 worst=4021 failed=0 -> PASS
+[d1_chunk_coord_sieve   ] checked=5460 norm_p=10 max_abs=8.263e-10 worst=1811 failed=0 -> PASS
+[d2_compact_coord       ] checked=4860 norm_p=10 max_abs=6.562e-10 worst=2322 failed=0 -> PASS
+TOTAL FAILED: 0
