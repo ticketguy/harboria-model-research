@@ -13,7 +13,7 @@ BUILD := build
 
 .PHONY: all clean gradcheck
 
-all: $(BUILD)/gradcheck_p8b_fp64 $(BUILD)/bench_p8b_books $(BUILD)/bench_p8b_memory_c4b $(BUILD)/bench_p8b_s5_h4
+all: $(BUILD)/gradcheck_p8b_fp64 $(BUILD)/bench_p8b_books $(BUILD)/bench_p8b_memory_c4b $(BUILD)/bench_p8b_s5_h4 $(BUILD)/bench_p8b_latency
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -40,6 +40,9 @@ $(BUILD)/bench_p8b_memory_c4b: src/bench_p8b_memory_c4b.cpp $(BUILD)/p8b_engine.
 	$(CXX) $(CXXFLAGS_FP32) $< $(BUILD)/p8b_engine.o $(BUILD)/p7d_ffn.o -o $@ $(LDFLAGS)
 
 $(BUILD)/bench_p8b_s5_h4: src/bench_p8b_s5_h4.cpp $(BUILD)/p8b_engine.o $(BUILD)/p7d_ffn.o | $(BUILD)
+	$(CXX) $(CXXFLAGS_FP32) $< $(BUILD)/p8b_engine.o $(BUILD)/p7d_ffn.o -o $@ $(LDFLAGS)
+
+$(BUILD)/bench_p8b_latency: src/bench_p8b_latency.cpp $(BUILD)/p8b_engine.o $(BUILD)/p7d_ffn.o | $(BUILD)
 	$(CXX) $(CXXFLAGS_FP32) $< $(BUILD)/p8b_engine.o $(BUILD)/p7d_ffn.o -o $@ $(LDFLAGS)
 
 gradcheck: $(BUILD)/gradcheck_p8b_fp64

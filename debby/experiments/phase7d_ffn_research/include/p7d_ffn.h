@@ -105,6 +105,7 @@ int p7d_ffn_from_name(const char *name, P7dFfnType *out);
 P7dFfnConfig p7d_ffn_config_1m(P7dFfnType type, int D, int H);
 P7dFfnConfig p7d_ffn_config_passcode(P7dFfnType type, int D, int H);
 P7dFfnConfig p7d_ffn_config_mini(P7dFfnType type, int D, int H);
+P7dFfnConfig p7d_ffn_scale_config(P7dFfnConfig base, int scale_pct);
 
 /* Standalone FFN kernel interface */
 size_t p7d_ffn_param_count(P7dFfnConfig cfg);

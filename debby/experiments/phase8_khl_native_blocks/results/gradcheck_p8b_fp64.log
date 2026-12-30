@@ -6,10 +6,13 @@ khl_v3_base              | L=8 | params=  9103 | max_rel=0.000e+00 | max_abs=8.0
 b1_unified_noffn         | L=8 | params= 12319 | max_rel=0.000e+00 | max_abs=7.720e-10 | worst=0 | PASS
 b2_native_v4 (SwiGLU)    | L=8 | params=  9583 | max_rel=0.000e+00 | max_abs=4.928e-09 | worst=0 | PASS
 b3_surprise_routed       | L=8 | params= 10107 | max_rel=2.108e-07 | max_abs=1.170e-06 | worst=339 | PASS
+b4_consolidated_surp     | L=8 | params=  7563 | max_rel=0.000e+00 | max_abs=3.220e-08 | worst=0 | PASS
 
 === 1M Books Parameter Calibration (V=2048, D=128, H=8, target ~1,080,891) ===
   rope_base                  | L=3 d_mem=16 D_ff=312 | params=1083264 (+0.22%)
   khl_v3_base                | L=3 d_mem=16 D_ff=256 | params=1080891 (+0.00%)
+  b1_consolidated_lean       | L=3 d_mem=16 D_ff=  0 | params= 840123 (-22.27%)
+  b4_consolidated_surp       | L=3 d_mem=16 D_ff=  0 | params= 872915 (-19.24%)
   b1_unified_noffn           | L=3 d_mem=29 D_ff=  0 | params=1084107 (+0.30%)
   b2_native_v4 (D_ff=256)    | L=3 d_mem=16 D_ff=256 | params=1084731 (+0.36%)
   b3_surprise_routed (228)   | L=3 d_mem=16 D_ff=228 | params=1085267 (+0.40%)
@@ -17,6 +20,8 @@ b3_surprise_routed       | L=8 | params= 10107 | max_rel=2.108e-07 | max_abs=1.1
 === 126K Passcode Parameter Calibration (V=260, D=64, H=4, target ~126,254) ===
   rope_base                  | L=2 d_mem=16 D_ff=156 | params= 126532 (+0.22%)
   khl_v3_base                | L=2 d_mem=16 D_ff=128 | params= 126254 (+0.00%)
+  b1_consolidated_lean       | L=2 d_mem=16 D_ff=  0 | params=  86958 (-31.12%)
+  b4_consolidated_surp       | L=2 d_mem=16 D_ff=  0 | params=  91062 (-27.87%)
   b1_unified_noffn           | L=2 d_mem=29 D_ff=  0 | params= 128350 (+1.66%)
   b2_native_v4 (D_ff=128)    | L=2 d_mem=16 D_ff=128 | params= 127534 (+1.01%)
   b3_surprise_routed (117)   | L=2 d_mem=16 D_ff=117 | params= 127414 (+0.92%)

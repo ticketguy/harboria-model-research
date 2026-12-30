@@ -67,6 +67,9 @@ int main() {
     /* B3 Surprise-Routed (3 layers so cross-layer W_surp is exercised across l=0->1->2!) */
     bad += check_arch({ P8B_B3_SURPRISE_ROUTED, sw, V, D, H, D/H, nl, maxL, 1, 1 }, "b3_surprise_routed");
 
+    /* B4 Consolidated Zero-FFN + Surprise (all 6 functions in 1 operator across 3 layers!) */
+    bad += check_arch({ P8B_B4_CONSOLIDATED_SURP, none, V, D, H, D/H, nl, maxL, 1, 1 }, "b4_consolidated_surp");
+
     /* Print exact 1M & 126K parameter calibration table */
     std::printf("\n=== 1M Books Parameter Calibration (V=2048, D=128, H=8, target ~1,080,891) ===\n");
     auto show = [](P8bModelConfig c, const char *n, size_t ref) {
@@ -78,6 +81,8 @@ int main() {
     size_t ref1m = p8b_count_params({ P8B_KHL_V3_BASE, sw_1m_khl, 2048, 128, 8, 16, 3, 528, 0, 0 });
     show({ P8B_ROPE_BASE, { P7D_FFN_SWIGLU, 128, 8, 0, 312, 0,0,0,0,0.0 }, 2048, 128, 8, 16, 3, 528, 0, 0 }, "rope_base", ref1m);
     show({ P8B_KHL_V3_BASE, sw_1m_khl, 2048, 128, 8, 16, 3, 528, 0, 0 }, "khl_v3_base", ref1m);
+    show({ P8B_B1_UNIFIED_NOFFN, none, 2048, 128, 8, 16, 3, 528, 1, 1 }, "b1_consolidated_lean", ref1m);
+    show({ P8B_B4_CONSOLIDATED_SURP, none, 2048, 128, 8, 16, 3, 528, 1, 1 }, "b4_consolidated_surp", ref1m);
     show({ P8B_B1_UNIFIED_NOFFN, none, 2048, 128, 8, 29, 3, 528, 1, 1 }, "b1_unified_noffn", ref1m);
     show({ P8B_B2_NATIVE_V4, { P7D_FFN_SWIGLU, 128, 8, 24, 256, 0,0,0,0,0.0 }, 2048, 128, 8, 16, 3, 528, 1, 1 }, "b2_native_v4 (D_ff=256)", ref1m);
     show({ P8B_B3_SURPRISE_ROUTED, { P7D_FFN_SWIGLU, 128, 8, 24, 228, 0,0,0,0,0.0 }, 2048, 128, 8, 16, 3, 528, 1, 1 }, "b3_surprise_routed (228)", ref1m);
@@ -87,6 +92,8 @@ int main() {
     size_t refpc = p8b_count_params({ P8B_KHL_V3_BASE, sw_pc_khl, 260, 64, 4, 16, 2, 544, 0, 0 });
     show({ P8B_ROPE_BASE, { P7D_FFN_SWIGLU, 64, 4, 0, 156, 0,0,0,0,0.0 }, 260, 64, 4, 16, 2, 544, 0, 0 }, "rope_base", refpc);
     show({ P8B_KHL_V3_BASE, sw_pc_khl, 260, 64, 4, 16, 2, 544, 0, 0 }, "khl_v3_base", refpc);
+    show({ P8B_B1_UNIFIED_NOFFN, none, 260, 64, 4, 16, 2, 544, 1, 1 }, "b1_consolidated_lean", refpc);
+    show({ P8B_B4_CONSOLIDATED_SURP, none, 260, 64, 4, 16, 2, 544, 1, 1 }, "b4_consolidated_surp", refpc);
     show({ P8B_B1_UNIFIED_NOFFN, none, 260, 64, 4, 29, 2, 544, 1, 1 }, "b1_unified_noffn", refpc);
     show({ P8B_B2_NATIVE_V4, { P7D_FFN_SWIGLU, 64, 4, 12, 128, 0,0,0,0,0.0 }, 260, 64, 4, 16, 2, 544, 1, 1 }, "b2_native_v4 (D_ff=128)", refpc);
     show({ P8B_B3_SURPRISE_ROUTED, { P7D_FFN_SWIGLU, 64, 4, 12, 117, 0,0,0,0,0.0 }, 260, 64, 4, 16, 2, 544, 1, 1 }, "b3_surprise_routed (117)", refpc);

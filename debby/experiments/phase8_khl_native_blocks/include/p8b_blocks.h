@@ -34,7 +34,8 @@ typedef enum {
     P8B_B1_UNIFIED_NOFFN   = 2,
     P8B_B2_NATIVE_V4       = 3,
     P8B_B3_SURPRISE_ROUTED = 4,
-    P8B_ARCH_COUNT         = 5
+    P8B_B4_CONSOLIDATED_SURP = 5, /* Zero-FFN single operator: Mem+DualQ-NL+SurpWrite/Route+Norm+Conv/SplitTau/Laplace */
+    P8B_ARCH_COUNT         = 6
 } P8bArch;
 
 typedef struct {

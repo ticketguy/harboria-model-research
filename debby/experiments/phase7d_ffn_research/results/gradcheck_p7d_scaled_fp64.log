@@ -1,0 +1,87 @@
+============================================================================================================
+  PHASE 7D PARAMETER-MATCHING CALIBRATION TABLE (1M KHL-v3: V=2048, D=128, H=8 [d=16], L=3)
+  Anchor A (SwiGLU D_ff=256): FFN/layer = 98304 | Total Model = 1080891 | Criterion: +/-1.50%
+============================================================================================================
+FFN Variant                  | Group             |  FFN/Layer |  TotalModel |   Delta% | Status
+-----------------------------+-------------------+------------+-------------+----------+-------
+Anchor A: SwiGLU             | Anchor-A          |      98304 |     1080891 |   +0.00% | PASS
+Anchor B: Sloane Givens-CRF  | Anchor-B (Sloane) |      98172 |     1080495 |   -0.04% | PASS
+F1: Sparse-Hopfield          | Wave-1A           |      98302 |     1080885 |   -0.00% | PASS
+F2: State-Gated Bilinear     | Wave-1A           |      99528 |     1084563 |   +0.34% | PASS
+F3: LISTA-Cleanup            | Wave-1A           |      98408 |     1081203 |   +0.03% | PASS
+F4: Product-Key Hybrid       | Wave-1A           |      98240 |     1080699 |   -0.02% | PASS
+F5: Polar-Householder        | Wave-1A           |      98944 |     1082811 |   +0.18% | PASS
+F6: Wavelet-Shrink           | Wave-1B           |      99090 |     1083249 |   +0.22% | PASS
+F7: Pade-Spectral            | Wave-1B           |     100224 |     1086651 |   +0.53% | PASS
+F8: Potts-Attractor          | Wave-1B           |      97900 |     1079679 |   -0.11% | PASS
+F9: Ginzburg-Landau          | Wave-1B           |      98136 |     1080387 |   -0.05% | PASS
+F10: Tropical-Poly           | Wave-1B           |      98304 |     1080891 |   +0.00% | PASS
+F11: Clifford-Cl(3,0)        | Wave-1B           |      98560 |     1081659 |   +0.07% | PASS
+
+  Stage 0 SwiGLU Width Ablation Param Counts (KHL-v3 vs RoPE, L=3):
+    Width=100% | KHL-v3 (D_ff=256): 1080891 params | RoPE (D_ff=312): 1083264 params
+    Width= 50% | KHL-v3 (D_ff=128):  933435 params | RoPE (D_ff=156):  903552 params
+    Width= 25% | KHL-v3 (D_ff= 64):  859707 params | RoPE (D_ff= 78):  813696 params
+    Width=  0% | KHL-v3 (D_ff=  0):  785979 params | RoPE (D_ff=  0):  723840 params
+
+============================================================================================================
+  PART 2A: STANDALONE FFN FP64 CENTRAL-DIFFERENCE GRADCHECK (100% of X, state_feat, params; eps=1e-6)
+============================================================================================================
+FFN Variant                    |  Checked |  MaxRelErr |  MaxAbsErr |  Fails | Status
+-------------------------------+----------+------------+------------+--------+-------
+Anchor A: SwiGLU               |     1056 |   2.58e-07 |   2.45e-10 |      0 | PASS
+Anchor B: Sloane Givens-CRF    |      820 |   7.00e-08 |   4.92e-11 |      0 | PASS
+F1: Sparse-Hopfield            |      772 |   1.36e-06 |   3.48e-10 |      0 | PASS
+F2: State-Gated Bilinear       |      992 |   2.26e-07 |   2.34e-10 |      0 | PASS
+F3: LISTA-Cleanup              |      832 |   1.56e-07 |   8.05e-10 |      0 | PASS
+F4: Product-Key Hybrid         |      952 |   7.83e-07 |   4.64e-10 |      0 | PASS
+F5: Polar-Householder          |     1440 |   3.61e-07 |   9.70e-10 |      0 | PASS
+F6: Wavelet-Shrink             |      930 |   4.80e-07 |   9.36e-10 |      0 | PASS
+F7: Pade-Spectral              |     1280 |   5.81e-06 |   1.26e-09 |      0 | PASS
+F8: Potts-Attractor            |      708 |   3.96e-07 |   8.40e-10 |      0 | PASS
+F9: Ginzburg-Landau            |      836 |   3.65e-07 |   1.70e-09 |      0 | PASS
+F10: Tropical-Poly             |      864 |   5.10e-06 |   7.45e-10 |      0 | PASS
+F11: Clifford-Cl(3,0)          |      880 |   1.34e-07 |   6.92e-10 |      0 | PASS
+F10: Tropical-Poly (tau=0.0)   |      864 |   1.77e-07 |   2.38e-10 |      0 | PASS
+Anchor A: SwiGLU (0% width)    |       96 |   0.00e+00 |   0.00e+00 |      0 | PASS
+F7: Pade-Spectral (wblk=8)     |      984 |   1.21e-06 |   9.53e-10 |      0 | PASS
+SwiGLU@50%                     |      576 |   2.54e-07 |   5.54e-10 |      0 | PASS
+F1: Sparse-Hopfield@50%        |      640 |   6.65e-07 |   9.49e-10 |      0 | PASS
+F2: State-Gated Bilinear@50%   |      992 |   5.77e-07 |   1.46e-10 |      0 | PASS
+F2: State-Gated Bilinear@25%   |      992 |   3.68e-07 |   1.48e-10 |      0 | PASS
+
+  Stage 1B Sub-Budget 1M Param Counts (swiglu, f1, f2 @ 100/50/25%):
+    swiglu                   @100% | FFN/layer= 98304 | Total=1080891
+    swiglu                   @ 50% | FFN/layer= 49152 | Total= 933435
+    swiglu                   @ 25% | FFN/layer= 24576 | Total= 859707
+    f1_sparse_hopfield       @100% | FFN/layer= 98302 | Total=1080885
+    f1_sparse_hopfield       @ 50% | FFN/layer= 49215 | Total= 933624
+    f1_sparse_hopfield       @ 25% | FFN/layer= 24800 | Total= 860379
+    f2_state_gated_bilinear  @100% | FFN/layer= 99528 | Total=1084563
+    f2_state_gated_bilinear  @ 50% | FFN/layer= 50376 | Total= 937107
+    f2_state_gated_bilinear  @ 25% | FFN/layer= 25800 | Total= 863379
+
+============================================================================================================
+  PART 2B: INTEGRATED FULL KHL-v3 BLOCK FP64 GRADCHECK (100% of Model Params, D=16, H=2; eps=1e-6)
+============================================================================================================
+Block (KHL-v3 + FFN)           |  Checked |  MaxRelErr |  MaxAbsErr |  Fails | Status
+-------------------------------+----------+------------+------------+--------+-------
+Anchor A: SwiGLU               |     2715 |   1.81e-06 |   6.29e-10 |      0 | PASS
+Anchor B: Sloane Givens-CRF    |     2479 |   3.48e-06 |   5.70e-10 |      0 | PASS
+F1: Sparse-Hopfield            |     2431 |   2.19e-06 |   5.99e-10 |      0 | PASS
+F2: State-Gated Bilinear       |     2615 |   2.76e-06 |   5.36e-10 |      0 | PASS
+F3: LISTA-Cleanup              |     2491 |   1.50e-06 |   5.80e-10 |      0 | PASS
+F4: Product-Key Hybrid         |     2611 |   1.95e-06 |   5.42e-10 |      0 | PASS
+F5: Polar-Householder          |     3099 |   4.37e-06 |   6.01e-10 |      0 | PASS
+F6: Wavelet-Shrink             |     2589 |   1.88e-06 |   5.40e-10 |      0 | PASS
+F7: Pade-Spectral              |     2939 |   1.35e-06 |   5.23e-10 |      0 | PASS
+F8: Potts-Attractor            |     2367 |   2.61e-06 |   5.14e-10 |      0 | PASS
+F9: Ginzburg-Landau            |     2495 |   2.67e-06 |   6.00e-10 |      0 | PASS
+F10: Tropical-Poly             |     2523 |   2.86e-06 |   4.86e-10 |      0 | PASS
+F11: Clifford-Cl(3,0)          |     2539 |   2.47e-06 |   7.16e-10 |      0 | PASS
+KHL-v3 + SwiGLU (0% width)     |     1755 |   2.57e-06 |   5.67e-10 |      0 | PASS
+RoPE + SwiGLU (100% width)     |     2296 |   1.06e-06 |   4.63e-10 |      0 | PASS
+RoPE + SwiGLU (0% width)       |     1336 |   8.80e-07 |   4.84e-10 |      0 | PASS
+============================================================================================================
+  OVERALL VERDICT: ALL 13/13 VARIANTS PASSED PARAM-MATCH & FP64 GRADCHECK!
+============================================================================================================

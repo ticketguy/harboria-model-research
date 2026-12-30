@@ -27,9 +27,18 @@ const char *p8b_arch_name(P8bArch a) {
         case P8B_KHL_V3_BASE:        return "khl_v3_base";
         case P8B_B1_UNIFIED_NOFFN:   return "b1_unified_noffn";
         case P8B_B2_NATIVE_V4:       return "b2_native_v4";
-        case P8B_B3_SURPRISE_ROUTED: return "b3_surprise_routed";
-        default:                     return "unknown";
+        case P8B_B3_SURPRISE_ROUTED:   return "b3_surprise_routed";
+        case P8B_B4_CONSOLIDATED_SURP: return "b4_consolidated_surp";
+        default:                       return "unknown";
     }
+}
+
+static inline int p8b_is_noffn(P8bArch a) {
+    return (a == P8B_B1_UNIFIED_NOFFN || a == P8B_B4_CONSOLIDATED_SURP);
+}
+
+static inline int p8b_is_surp(P8bArch a) {
+    return (a == P8B_B3_SURPRISE_ROUTED || a == P8B_B4_CONSOLIDATED_SURP);
 }
 
 static void rmsnorm_fwd_b(const f32 *X, const f32 *g, f32 *Y, f32 *inv_r, int L, int D) {
@@ -157,13 +166,18 @@ static size_t layer_params(P8bModelConfig cfg, int l) {
     if (cfg.arch == P8B_KHL_V3_BASE) {
         return 2 * D + 4 * D * D + D * D + 4 * H * D + 4 * H + (1 + H + 3 * C) + p7d_ffn_param_count(cfg.ffn);
     }
-    if (cfg.arch == P8B_B1_UNIFIED_NOFFN) {
+    if (p8b_is_noffn(cfg.arch)) {
         /* gamma1 + Wq,Wq2,Wk,Wv,W_og[Dm x D] + b_og[Dm] + Wo[D x Dm] + Kc_q,Kc_q2,Kc_k[4*Dm] + o_norm_g[Dm] + gates + scalars */
-        return D + 5 * Dm * D + Dm + D * Dm + 12 * Dm + Dm + 4 * H * D + 4 * H + (1 + H + 3 * C);
+        size_t p = D + 5 * Dm * D + Dm + D * Dm + 12 * Dm + Dm + 4 * H * D + 4 * H + (1 + H + 3 * C);
+        if (p8b_is_surp(cfg.arch)) {
+            p += H; /* alpha_surp */
+            if (l + 1 < cfg.n_layers) p += D * Dm; /* W_surp */
+        }
+        return p;
     }
     /* B2_NATIVE_V4 and B3_SURPRISE_ROUTED */
     size_t p = 2 * D + 4 * Dm * D + Dm + D * Dm + 8 * Dm + Dm + 4 * H * D + 4 * H + (1 + H + 3 * C) + p7d_ffn_param_count(cfg.ffn);
-    if (cfg.arch == P8B_B3_SURPRISE_ROUTED) {
+    if (p8b_is_surp(cfg.arch)) {
         p += H; /* alpha_surp */
         if (l + 1 < cfg.n_layers) p += D * Dm; /* W_surp */
     }
@@ -181,7 +195,7 @@ static size_t seq_ws_floats(P8bModelConfig cfg, int L) {
     size_t D = (size_t)cfg.D, H = (size_t)cfg.H, d = (size_t)cfg.d_mem, Dm = H * d, dd = d * d, C = D / 2, tL = (size_t)L;
     if (cfg.arch == P8B_ROPE_BASE) return 5 * tL * D + H * tL * tL + 64;
     if (cfg.arch == P8B_KHL_V3_BASE) return (15 * tL + 1) * D + 9 * tL * H + (5 * tL + 2) * H * dd + 2 * (tL + 1) * C + 64;
-    /* Native B1/B2/B3 (generous upper bound covering B1 dual-query + B3 surprise) */
+    /* Native B1/B2/B3/B4 (generous upper bound covering dual-query + surprise) */
     return 24 * tL * Dm + 4 * tL * D + 14 * tL * H + (5 * tL + 2) * H * dd + 2 * (tL + 1) * C + 128;
 }
 
@@ -194,7 +208,7 @@ static void mark_no_wd(P8bModel *m, const f32 *ptr, size_t n) {
 void p8b_model_init(P8bModel *m, P8bModelConfig cfg, uint64_t seed, int alloc_train) {
     memset(m, 0, sizeof(*m));
     if (cfg.d_mem <= 0) cfg.d_mem = cfg.D / cfg.H;
-    if (cfg.arch == P8B_B1_UNIFIED_NOFFN) {
+    if (p8b_is_noffn(cfg.arch)) {
         cfg.ffn.type = P7D_FFN_SWIGLU; cfg.ffn.M = 0; cfg.ffn.state_dim = 0;
     } else if (cfg.arch == P8B_ROPE_BASE) {
         cfg.ffn.state_dim = 0;
@@ -202,7 +216,7 @@ void p8b_model_init(P8bModel *m, P8bModelConfig cfg, uint64_t seed, int alloc_tr
         cfg.ffn.state_dim = 3 * cfg.H;
     }
     m->cfg = cfg;
-    m->ffn_params_per_layer = (cfg.arch == P8B_B1_UNIFIED_NOFFN) ? 0 : p7d_ffn_param_count(cfg.ffn);
+    m->ffn_params_per_layer = p8b_is_noffn(cfg.arch) ? 0 : p7d_ffn_param_count(cfg.ffn);
     m->n_params = p8b_count_params(cfg);
     m->has_train = alloc_train;
 
@@ -234,9 +248,9 @@ void p8b_model_init(P8bModel *m, P8bModelConfig cfg, uint64_t seed, int alloc_tr
     for (int l = 0; l < cfg.n_layers; ++l) {
         P8bLayer *ly = &m->layers[l];
         ly->gamma1 = ptr; ptr += D;
-        if (cfg.arch != P8B_B1_UNIFIED_NOFFN) { ly->gamma2 = ptr; ptr += D; }
+        if (!p8b_is_noffn(cfg.arch)) { ly->gamma2 = ptr; ptr += D; }
         ly->Wq = ptr; ptr += Dm * D;
-        if (cfg.arch == P8B_B1_UNIFIED_NOFFN) { ly->Wq2 = ptr; ptr += Dm * D; }
+        if (p8b_is_noffn(cfg.arch)) { ly->Wq2 = ptr; ptr += Dm * D; }
         ly->Wk = ptr; ptr += Dm * D;
         ly->Wv = ptr; ptr += Dm * D;
         ly->Wo = ptr; ptr += D * Dm;
@@ -246,7 +260,7 @@ void p8b_model_init(P8bModel *m, P8bModelConfig cfg, uint64_t seed, int alloc_tr
         }
         if (cfg.arch >= P8B_B1_UNIFIED_NOFFN) {
             ly->Kc_q = ptr; ptr += 4 * Dm;
-            if (cfg.arch == P8B_B1_UNIFIED_NOFFN) { ly->Kc_q2 = ptr; ptr += 4 * Dm; }
+            if (p8b_is_noffn(cfg.arch)) { ly->Kc_q2 = ptr; ptr += 4 * Dm; }
             ly->Kc_k = ptr; ptr += 4 * Dm;
             ly->o_norm_g = ptr; ptr += Dm;
             ly->W_og = ptr; ptr += Dm * D;
@@ -257,7 +271,7 @@ void p8b_model_init(P8bModel *m, P8bModelConfig cfg, uint64_t seed, int alloc_tr
             ly->W_g2 = ptr; ptr += H * D; ly->b_g2 = ptr; ptr += H;
             ly->W_g3 = ptr; ptr += H * D; ly->b_g3 = ptr; ptr += H;
             ly->W_g4 = ptr; ptr += H * D; ly->b_g4 = ptr; ptr += H;
-            if (cfg.arch == P8B_B3_SURPRISE_ROUTED) {
+            if (p8b_is_surp(cfg.arch)) {
                 ly->alpha_surp = ptr; ptr += H;
                 if (l + 1 < cfg.n_layers) { ly->W_surp = ptr; ptr += D * Dm; }
             }
@@ -748,8 +762,8 @@ static NativeWs map_native_ws(f32 *ws, int L, int D, int H, int d) {
 static void khl_native_fwd(P8bArch arch, const P8bLayer *ly, const f32 *X, f32 *Y, f32 *r_out,
                            int L, int D, int H, int d, f32 *ws, f32 *state_out) {
     int Dm = H * d, dd = d * d, C = D / 2;
-    int is_b1 = (arch == P8B_B1_UNIFIED_NOFFN);
-    int is_b3 = (arch == P8B_B3_SURPRISE_ROUTED);
+    int is_b1 = p8b_is_noffn(arch);
+    int is_b3 = p8b_is_surp(arch);
     NativeWs w = map_native_ws(ws, L, D, H, d);
     const f32 *lap_a = ly->scalars + 1 + H, *lap_w = lap_a + C, *lap_m = lap_w + C;
 
@@ -891,8 +905,8 @@ static void khl_native_bwd(const P8bModel *mod, P8bArch arch, const P8bLayer *ly
                            int L, int D, int H, int d, const f32 *ws, f32 *gb,
                            const f32 *st_in, const f32 *d_st) {
     int Dm = H * d, dd = d * d, C = D / 2;
-    int is_b1 = (arch == P8B_B1_UNIFIED_NOFFN);
-    int is_b3 = (arch == P8B_B3_SURPRISE_ROUTED);
+    int is_b1 = p8b_is_noffn(arch);
+    int is_b3 = p8b_is_surp(arch);
     NativeWs w = map_native_ws((f32 *)ws, L, D, H, d);
 
     f32 *do_t = gb, *do1n = do_t + (size_t)L*Dm, *dog_p = do1n + (size_t)L*Dm;
@@ -1128,7 +1142,7 @@ double p8b_forward(P8bModel *m, const int *tokens, const int *targets, int L, f3
         } else if (m->cfg.arch == P8B_KHL_V3_BASE) {
             khl_v3_fwd(ly, a.x_n1, a.seq_out, L, D, H, sws, st);
         } else {
-            f32 *rout = (m->cfg.arch == P8B_B3_SURPRISE_ROUTED && ly->W_surp) ? x_next : NULL;
+            f32 *rout = (p8b_is_surp(m->cfg.arch) && ly->W_surp) ? x_next : NULL;
             khl_native_fwd(m->cfg.arch, ly, a.x_n1, a.seq_out, rout, L, D, H, d, sws, st);
         }
         for (size_t i = 0; i < (size_t)L * D; ++i) a.x_mid[i] = a.x_in[i] + a.seq_out[i];
@@ -1140,7 +1154,7 @@ double p8b_forward(P8bModel *m, const int *tokens, const int *targets, int L, f3
              * Cleanest: stack/VLA or static helper buffer inside act_buf! Since we have r_tmp allocated in caller,
              * wait: for B3, add rout to x_next AFTER writing x_next! */
             rmsnorm_fwd_b(a.x_mid, ly->gamma2, a.x_n2, a.inv2, L, D);
-            if (m->cfg.arch == P8B_B3_SURPRISE_ROUTED && ly->W_surp) {
+            if (p8b_is_surp(m->cfg.arch) && ly->W_surp) {
                 /* x_next currently holds rout! Save it in r_save[L*D] */
                 f32 *r_save = (f32 *)malloc((size_t)L * D * sizeof(f32));
                 memcpy(r_save, x_next, (size_t)L * D * sizeof(f32));
@@ -1152,7 +1166,11 @@ double p8b_forward(P8bModel *m, const int *tokens, const int *targets, int L, f3
                 for (size_t i = 0; i < (size_t)L * D; ++i) x_next[i] += a.x_mid[i];
             }
         } else {
-            memcpy(x_next, a.x_mid, (size_t)L * D * sizeof(f32));
+            if (p8b_is_surp(m->cfg.arch) && ly->W_surp) {
+                for (size_t i = 0; i < (size_t)L * D; ++i) x_next[i] += a.x_mid[i];
+            } else {
+                memcpy(x_next, a.x_mid, (size_t)L * D * sizeof(f32));
+            }
         }
     }
 
@@ -1238,12 +1256,12 @@ double p8b_forward_backward(P8bModel *m, const int *tokens, const int *targets, 
         } else if (m->cfg.arch == P8B_KHL_V3_BASE) {
             khl_v3_bwd(m, ly, a.x_n1, dTmp1, dTmp2, L, D, H, sws, sub_gb, st, dst);
         } else {
-            const f32 *dr_in = (m->cfg.arch == P8B_B3_SURPRISE_ROUTED && ly->W_surp) ? dRnext : NULL;
+            const f32 *dr_in = (p8b_is_surp(m->cfg.arch) && ly->W_surp) ? dRnext : NULL;
             khl_native_bwd(m, m->cfg.arch, ly, a.x_n1, dTmp1, dr_in, dTmp2, L, D, H, d, sws, sub_gb, st, dst);
         }
         memcpy(dX, dTmp1, (size_t)L*D*sizeof(f32));
         rmsnorm_bwd_b(a.x_in, ly->gamma1, a.inv1, dTmp2, dX, gptr(m, ly->gamma1), L, D);
-        if (m->cfg.arch == P8B_B3_SURPRISE_ROUTED) memcpy(dRnext, dX, (size_t)L*D*sizeof(f32));
+        if (p8b_is_surp(m->cfg.arch)) memcpy(dRnext, dX, (size_t)L*D*sizeof(f32));
     }
 
     f32 *demb = gptr(m, m->emb);

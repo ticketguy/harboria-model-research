@@ -137,6 +137,50 @@ elif [[ "${MODE}" == "confirm" ]]; then
     done
   done
   echo "CONFIRM_DONE"
+
+elif [[ "${MODE}" == "confirm_budget" ]]; then
+  ensure_hdr "${RES}/stage1_confirm_books.csv" "${BOOKS_HDR}"
+  ensure_hdr "${RES}/stage1_confirm_passcode_c3b.csv" "${PASS_HDR}"
+
+  BOOKS_SPECS=(
+    "swiglu:100" "swiglu:50" "sloane_givens_crf:100"
+    "f2_state_gated_bilinear:100" "f2_state_gated_bilinear:50" "f2_state_gated_bilinear:25"
+    "f1_sparse_hopfield:100" "f1_sparse_hopfield:50"
+  )
+  PASS_SPECS=(
+    "swiglu:100" "swiglu:50" "sloane_givens_crf:100"
+    "f2_state_gated_bilinear:100" "f2_state_gated_bilinear:50"
+    "f1_sparse_hopfield:100" "f1_sparse_hopfield:50"
+  )
+
+  echo "=== [Stage 1B] Anti-Luck + Sub-Budget Confirmation on Fresh Seeds 4,5,6 ==="
+  for seed in 4 5 6; do
+    for md in samedata sametime; do
+      for spec in "${BOOKS_SPECS[@]}"; do
+        ffn="${spec%%:*}"; pct="${spec##*:}"
+        lbl="${ffn}"; [[ "${pct}" != "100" ]] && lbl="${ffn}@${pct}"
+        if has_row "${RES}/stage1_confirm_books.csv" "${lbl},[^,]+,${seed},${md}"; then
+          echo "[SKIP] S1B-Books ${lbl} ${md} s=${seed}"
+        else
+          echo "[RUN ] S1B-Books ${lbl} ${md} s=${seed} (+val13)"
+          ./build/bench_stage1_ffn_shootout --ffn "${ffn}" --scale-pct "${pct}" --seed "${seed}" --mode "${md}" \
+            --val-tokens ../phase8_10m/data/val_tokens.bin --no-header \
+            | tee -a "${RES}/stage1_confirm_books.csv"
+        fi
+      done
+    done
+    for spec in "${PASS_SPECS[@]}"; do
+      ffn="${spec%%:*}"; pct="${spec##*:}"
+      if has_row "${RES}/stage1_confirm_passcode_c3b.csv" "khl_v3,${ffn},[^,]+,${pct},${seed}"; then
+        echo "[SKIP] S1B-Pass ${ffn}@${pct} s=${seed}"
+      else
+        echo "[RUN ] S1B-Pass ${ffn}@${pct} s=${seed}"
+        ./build/bench_stage1_passcode_c3b --arch khl --ffn "${ffn}" --scale-pct "${pct}" --seed "${seed}" \
+          --steps "${STEPS_PASS}" --no-header --out "${RES}/stage1_confirm_passcode_c3b.csv"
+      fi
+    done
+  done
+  echo "CONFIRM_BUDGET_DONE"
 else
   echo "Unknown mode: ${MODE}" >&2
   exit 1

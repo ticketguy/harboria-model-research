@@ -217,6 +217,34 @@ int main() {
         std::printf("%-30s | %8zu | %10.2e | %10.2e | %6d | %s\n",
                     "F7: Pade-Spectral (wblk=8)", r.n_checked, r.max_rel, r.max_abs, r.n_fail, ok ? "PASS" : "FAIL");
     }
+    /* Scaled sub-budget FP64 gradchecks (50% and 25%) for Stage 1B finalists */
+    const P7dFfnType sc_types[3] = { P7D_FFN_SWIGLU, P7D_FFN_F1_SPARSE_HOPFIELD, P7D_FFN_F2_STATE_GATED_BILINEAR };
+    const char *sc_names[3] = { "SwiGLU@50%", "F1: Sparse-Hopfield@50%", "F2: State-Gated Bilinear@50%" };
+    for (int k = 0; k < 3; ++k) {
+        P7dFfnConfig fcfg = p7d_ffn_scale_config(p7d_ffn_config_mini(sc_types[k], D_MINI, H_MINI), 50);
+        GradCheckResult r = check_standalone_ffn(fcfg, 9907ULL + (uint64_t)k * 17ULL);
+        bool ok = (r.n_fail == 0);
+        if (!ok) all_ok = 0;
+        std::printf("%-30s | %8zu | %10.2e | %10.2e | %6d | %s\n",
+                    sc_names[k], r.n_checked, r.max_rel, r.max_abs, r.n_fail, ok ? "PASS" : "FAIL");
+    }
+    {
+        P7dFfnConfig fcfg = p7d_ffn_scale_config(p7d_ffn_config_mini(P7D_FFN_F2_STATE_GATED_BILINEAR, D_MINI, H_MINI), 25);
+        GradCheckResult r = check_standalone_ffn(fcfg, 9967ULL);
+        bool ok = (r.n_fail == 0);
+        if (!ok) all_ok = 0;
+        std::printf("%-30s | %8zu | %10.2e | %10.2e | %6d | %s\n",
+                    "F2: State-Gated Bilinear@25%", r.n_checked, r.max_rel, r.max_abs, r.n_fail, ok ? "PASS" : "FAIL");
+    }
+    std::printf("\n  Stage 1B Sub-Budget 1M Param Counts (swiglu, f1, f2 @ 100/50/25%%):\n");
+    for (int k = 0; k < 3; ++k) {
+        for (int sp : { 100, 50, 25 }) {
+            P7dFfnConfig fc = p7d_ffn_scale_config(p7d_ffn_config_1m(sc_types[k], D1M, H1M), sp);
+            P7dModelConfig mc = { P7D_SEQ_KHL_V3, fc, V1M, D1M, H1M, NL1M, MAXL };
+            std::printf("    %-24s @%3d%% | FFN/layer=%6zu | Total=%7zu\n",
+                        p7d_ffn_cli_name(sc_types[k]), sp, p7d_ffn_param_count(fc), p7d_count_params(mc));
+        }
+    }
 
     /* =====================================================================
      *  PART 3: INTEGRATED FULL KHL-v3 BLOCK FP64 GRADCHECK (ALL 13 + RoPE)

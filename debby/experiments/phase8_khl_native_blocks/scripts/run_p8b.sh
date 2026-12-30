@@ -14,9 +14,9 @@ ensure_hdr "${RES}/p8b_books.csv" "variant,ffn,seed,mode,params,state_kb,steps,t
 ensure_hdr "${RES}/p8b_memory_c4b.csv" "variant,ffn,seed,params,steps,secs,acc_n32,acc_n64,acc_c3b,acc_c4b,stale_c4b"
 ensure_hdr "${RES}/p8b_s5_h4.csv" "variant,seed,params,secs,final_loss,acc_L12,acc_L32,acc_L64"
 
-VARS=(rope_base khl_v3_base b1_unified_noffn b2_swiglu b3_surprise_routed)
+VARS=(rope_base khl_v3_base b1_consolidated_lean b4_consolidated_surp b1_unified_noffn b2_swiglu b3_surprise_routed)
 if [[ "${NATIVE_FFN}" != "swiglu" ]]; then
-  VARS+=(b2_native)
+  VARS+=(b2_native b2_native_50)
 fi
 
 echo "=== [1/3] Phase 8B 1M Books (SD + ST interleaved, p3_test + val13, 3 seeds) ==="
@@ -49,7 +49,7 @@ done
 
 echo "=== [3/3] Phase 8B S5 Shell Game H=4 (3 seeds) ==="
 for seed in 101 202 303; do
-  for v in rope_base khl_v3_base b1_unified_noffn b2_swiglu b3_surprise_routed; do
+  for v in rope_base khl_v3_base b1_consolidated_lean b4_consolidated_surp b1_unified_noffn b2_swiglu b3_surprise_routed; do
     if has_row "${RES}/p8b_s5_h4.csv" "${v},${seed}"; then
       echo "[SKIP] s5 ${v} s=${seed}"
     else

@@ -62,6 +62,14 @@ static P8bModelConfig make_cfg(const std::string &var, P7dFfnType ffn_t) {
         f = { P7D_FFN_SWIGLU, D_MODEL, H_HEADS, 24, 256, 0,0,0,0,0.0 };
         return { P8B_KHL_V3_BASE, f, V_VOCAB, D_MODEL, H_HEADS, 16, N_LAYERS, L_LONG + 16, 0, 0 };
     }
+    if (var == "b1_consolidated_lean") {
+        P7dFfnConfig none = { P7D_FFN_SWIGLU, D_MODEL, H_HEADS, 0, 0, 0,0,0,0,0.0 };
+        return { P8B_B1_UNIFIED_NOFFN, none, V_VOCAB, D_MODEL, H_HEADS, 16, N_LAYERS, L_LONG + 16, 1, 1 };
+    }
+    if (var == "b4_consolidated_surp") {
+        P7dFfnConfig none = { P7D_FFN_SWIGLU, D_MODEL, H_HEADS, 0, 0, 0,0,0,0,0.0 };
+        return { P8B_B4_CONSOLIDATED_SURP, none, V_VOCAB, D_MODEL, H_HEADS, 16, N_LAYERS, L_LONG + 16, 1, 1 };
+    }
     if (var == "b1_unified_noffn") {
         P7dFfnConfig none = { P7D_FFN_SWIGLU, D_MODEL, H_HEADS, 0, 0, 0,0,0,0,0.0 };
         return { P8B_B1_UNIFIED_NOFFN, none, V_VOCAB, D_MODEL, H_HEADS, 29, N_LAYERS, L_LONG + 16, 1, 1 };
@@ -71,8 +79,13 @@ static P8bModelConfig make_cfg(const std::string &var, P7dFfnType ffn_t) {
         return { P8B_B2_NATIVE_V4, f, V_VOCAB, D_MODEL, H_HEADS, 16, N_LAYERS, L_LONG + 16, 1, 1 };
     }
     if (var == "b2_native") {
-        /* Uses Phase 7D --native-ffn, matched to ~1,081K (w/ dwconv4 saving ~16K/layer -> slightly wider!) */
+        /* Uses Phase 7D --native-ffn, matched to ~1,081K */
         if (ffn_t == P7D_FFN_SWIGLU) f.M = 256;
+        return { P8B_B2_NATIVE_V4, f, V_VOCAB, D_MODEL, H_HEADS, 16, N_LAYERS, L_LONG + 16, 1, 1 };
+    }
+    if (var == "b2_native_50") {
+        if (ffn_t == P7D_FFN_SWIGLU) f.M = 256;
+        f = p7d_ffn_scale_config(f, 50);
         return { P8B_B2_NATIVE_V4, f, V_VOCAB, D_MODEL, H_HEADS, 16, N_LAYERS, L_LONG + 16, 1, 1 };
     }
     /* b3_surprise_routed */
@@ -140,8 +153,10 @@ int main(int argc, char **argv) {
     double p3_1 = 0, p3_4 = 0, v_1 = 0, v_4 = 0;
     eval_1x_4x(&m, test_toks, n_eval_w, p3_1, p3_4);
     eval_1x_4x(&m, val_toks, n_eval_w, v_1, v_4);
+    std::string ffn_lbl = (var == "b1_unified_noffn" || var == "b1_consolidated_lean" || var == "b4_consolidated_surp")
+        ? "none" : ((var == "b2_native") ? native_ffn : ((var == "b2_native_50") ? (native_ffn + "@50") : "swiglu"));
     std::printf("%s,%s,%d,%s,%zu,%.1f,%d,%zu,%.3f,%.1f,%.3f,%.3f,%.3f,%.3f\n",
-                var.c_str(), (var == "b1_unified_noffn") ? "none" : ((var == "b2_native") ? native_ffn.c_str() : "swiglu"),
+                var.c_str(), ffn_lbl.c_str(),
                 seed, mode.c_str(), m.n_params, st_kb, steps, toks, secs, (double)toks / std::max(1e-6, secs),
                 p3_1, p3_4, v_1, v_4);
     p8b_model_free(&m);

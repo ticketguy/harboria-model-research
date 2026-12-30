@@ -1,0 +1,10 @@
+variant,ffn,threads,params,state_kb_512,us_per_tok_L128,us_per_tok_L512
+rope_base,swiglu,1,1083264,1536.0,403.951,515.133
+khl_v3_base,swiglu,1,1080891,49.5,437.672,452.011
+b1_consolidated_lean,none,1,840123,49.5,308.080,336.542
+b4_consolidated_surp,none,1,872915,49.5,344.942,347.791
+b1_unified_noffn,none,1,1084107,159.2,520.189,549.192
+b2_swiglu,swiglu,1,1084731,49.5,439.769,449.767
+b2_native,f2_state_gated_bilinear,1,1088403,49.5,446.155,448.382
+b2_native_50,f2_state_gated_bilinear@50,1,940947,49.5,377.006,392.498
+b3_surprise_routed,swiglu,1,1085267,49.5,446.086,470.099

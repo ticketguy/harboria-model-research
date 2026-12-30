@@ -29,6 +29,10 @@ static P8bModelConfig make_s5_cfg(const std::string &var) {
         return { P8B_ROPE_BASE, { P7D_FFN_SWIGLU, D, H, 0, 118, 0,0,0,0,0.0 }, V, D, H, 16, L, maxL, 0, 0 };
     if (var == "khl_v3_base")
         return { P8B_KHL_V3_BASE, { P7D_FFN_SWIGLU, D, H, 12, 96, 0,0,0,0,0.0 }, V, D, H, 16, L, maxL, 0, 0 };
+    if (var == "b1_consolidated_lean")
+        return { P8B_B1_UNIFIED_NOFFN, { P7D_FFN_SWIGLU, D, H, 0, 0, 0,0,0,0,0.0 }, V, D, H, 16, L, maxL, 1, 1 };
+    if (var == "b4_consolidated_surp")
+        return { P8B_B4_CONSOLIDATED_SURP, { P7D_FFN_SWIGLU, D, H, 0, 0, 0,0,0,0,0.0 }, V, D, H, 16, L, maxL, 1, 1 };
     if (var == "b1_unified_noffn")
         return { P8B_B1_UNIFIED_NOFFN, { P7D_FFN_SWIGLU, D, H, 0, 0, 0,0,0,0,0.0 }, V, D, H, 26, L, maxL, 1, 1 };
     if (var == "b2_swiglu")

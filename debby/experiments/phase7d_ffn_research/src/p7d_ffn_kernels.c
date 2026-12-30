@@ -457,6 +457,55 @@ P7dFfnConfig p7d_ffn_config_mini(P7dFfnType type, int D, int H) {
     return c;
 }
 
+static inline int p7d_max_i(int a, int b) { return a > b ? a : b; }
+static inline int p7d_min_i(int a, int b) { return a < b ? a : b; }
+static inline int p7d_round_i(double x)   { return (int)(x >= 0.0 ? (x + 0.5) : (x - 0.5)); }
+
+P7dFfnConfig p7d_ffn_scale_config(P7dFfnConfig base, int scale_pct) {
+    if (scale_pct >= 100) return base;
+    P7dFfnConfig c = base;
+    if (scale_pct <= 0) { c.M = 0; c.K = 0; return c; }
+    double s = (double)scale_pct / 100.0;
+    switch (base.type) {
+        case P7D_FFN_SWIGLU:
+            c.M = p7d_max_i(8, p7d_round_i((double)base.M * s));
+            break;
+        case P7D_FFN_SLOANE_GIVENS_CRF:
+        case P7D_FFN_F1_SPARSE_HOPFIELD:
+            c.M = p7d_max_i(16, p7d_round_i((double)base.M * s));
+            c.K = p7d_max_i(4, p7d_min_i(c.M, p7d_round_i((double)base.K * s)));
+            break;
+        case P7D_FFN_F2_STATE_GATED_BILINEAR:
+            /* Keep B experts so state routing stays intact; scale per-expert rank r */
+            c.K = p7d_max_i(4, p7d_round_i((double)base.K * s));
+            break;
+        case P7D_FFN_F4_PRODUCT_KEY_HYBRID:
+            c.M    = p7d_max_i(8, p7d_round_i((double)base.M * s));
+            c.K    = p7d_max_i(4, p7d_round_i((double)base.K * sqrt(s)));
+            c.aux2 = p7d_min_i(c.K, base.aux2);
+            c.aux3 = p7d_min_i(c.aux2 * c.aux2, p7d_max_i(4, p7d_round_i((double)base.aux3 * sqrt(s))));
+            break;
+        case P7D_FFN_F5_POLAR_HOUSEHOLDER:
+        case P7D_FFN_F7_PADE_SPECTRAL:
+            c.M = p7d_max_i(1, p7d_round_i((double)base.M * s));
+            break;
+        case P7D_FFN_F6_WAVELET_SHRINK:
+            c.M = p7d_max_i(16, (p7d_round_i((double)base.M * s) / 8) * 8);
+            break;
+        case P7D_FFN_F8_POTTS_ATTRACTOR:
+            c.M    = p7d_max_i(4, p7d_round_i((double)base.M * s));
+            c.aux1 = p7d_max_i(4, p7d_round_i((double)base.aux1 * s));
+            break;
+        case P7D_FFN_F11_CLIFFORD_CL3:
+            c.M = p7d_max_i(2, p7d_round_i((double)base.M * s));
+            break;
+        default: /* f3, f9, f10 */
+            c.M = p7d_max_i(16, p7d_round_i((double)base.M * s));
+            break;
+    }
+    return c;
+}
+
 /* ---------- Parameter Counting ---------- */
 
 size_t p7d_ffn_param_count(P7dFfnConfig cfg) {

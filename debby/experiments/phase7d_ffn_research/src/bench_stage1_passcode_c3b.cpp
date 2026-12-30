@@ -370,7 +370,7 @@ int main(int argc, char **argv) {
         std::string a = argv[i];
         if (a == "--ffn" && i + 1 < argc) ffn_arg = argv[++i];
         else if (a == "--arch" && i + 1 < argc) arch_arg = argv[++i];
-        else if (a == "--width" && i + 1 < argc) width_pct = std::atoi(argv[++i]);
+        else if ((a == "--width" || a == "--scale-pct") && i + 1 < argc) width_pct = std::atoi(argv[++i]);
         else if (a == "--seed" && i + 1 < argc) seed = std::atoi(argv[++i]);
         else if (a == "--steps" && i + 1 < argc) n_steps = std::atoi(argv[++i]);
         else if (a == "--eval-eps" && i + 1 < argc) n_eval_eps = std::atoi(argv[++i]);
@@ -436,6 +436,8 @@ int main(int argc, char **argv) {
         if (ft == P7D_FFN_SWIGLU) {
             int base_dff = (seq_arch == P7D_SEQ_ROPE) ? 156 : 128;
             fcfg.M = (base_dff * width_pct) / 100;
+        } else if (width_pct != 100) {
+            fcfg = p7d_ffn_scale_config(fcfg, width_pct);
         }
         if (ft == P7D_FFN_F10_TROPICAL_POLY && trop_tau >= 0.0) fcfg.tau = trop_tau;
         P7dModelConfig cfg = { seq_arch, fcfg, NV_VOCAB, D_MOD, H_MOD, N_LAYERS, MAX_EP_LEN };
@@ -508,7 +510,7 @@ int main(int argc, char **argv) {
             "%s,%s,%s,%d,%d,%zu,%+.2f,%d,%.3f,%.4f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%+.2f,%.3f",
             (seq_arch == P7D_SEQ_ROPE) ? "rope" : "khl_v3",
             p7d_ffn_cli_name(ft), p7d_ffn_group(ft),
-            (ft == P7D_FFN_SWIGLU) ? width_pct : 100,
+            width_pct,
             seed, m.n_params, pdelta, n_steps, secs, last_loss,
             r32.acc_pct, r32.cf_pct, r64.acc_pct, r64.cf_pct,
             rc3b.acc_pct, rc3b.cf_pct, c3b_drop, ffn_ms_step);

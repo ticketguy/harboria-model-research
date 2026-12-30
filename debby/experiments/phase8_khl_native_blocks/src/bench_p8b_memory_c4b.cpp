@@ -149,6 +149,14 @@ static P8bModelConfig make_pc_cfg(const std::string &var, P7dFfnType nft) {
         f = { P7D_FFN_SWIGLU, D_MOD, H_MOD, 12, 128, 0,0,0,0,0.0 };
         return { P8B_KHL_V3_BASE, f, NV_VOCAB, D_MOD, H_MOD, 16, N_LAYERS, MAX_EP_LEN, 0, 0 };
     }
+    if (var == "b1_consolidated_lean") {
+        P7dFfnConfig none = { P7D_FFN_SWIGLU, D_MOD, H_MOD, 0, 0, 0,0,0,0,0.0 };
+        return { P8B_B1_UNIFIED_NOFFN, none, NV_VOCAB, D_MOD, H_MOD, 16, N_LAYERS, MAX_EP_LEN, 1, 1 };
+    }
+    if (var == "b4_consolidated_surp") {
+        P7dFfnConfig none = { P7D_FFN_SWIGLU, D_MOD, H_MOD, 0, 0, 0,0,0,0,0.0 };
+        return { P8B_B4_CONSOLIDATED_SURP, none, NV_VOCAB, D_MOD, H_MOD, 16, N_LAYERS, MAX_EP_LEN, 1, 1 };
+    }
     if (var == "b1_unified_noffn") {
         P7dFfnConfig none = { P7D_FFN_SWIGLU, D_MOD, H_MOD, 0, 0, 0,0,0,0,0.0 };
         return { P8B_B1_UNIFIED_NOFFN, none, NV_VOCAB, D_MOD, H_MOD, 29, N_LAYERS, MAX_EP_LEN, 1, 1 };
@@ -159,6 +167,11 @@ static P8bModelConfig make_pc_cfg(const std::string &var, P7dFfnType nft) {
     }
     if (var == "b2_native") {
         if (nft == P7D_FFN_SWIGLU) f.M = 128;
+        return { P8B_B2_NATIVE_V4, f, NV_VOCAB, D_MOD, H_MOD, 16, N_LAYERS, MAX_EP_LEN, 1, 1 };
+    }
+    if (var == "b2_native_50") {
+        if (nft == P7D_FFN_SWIGLU) f.M = 128;
+        f = p7d_ffn_scale_config(f, 50);
         return { P8B_B2_NATIVE_V4, f, NV_VOCAB, D_MOD, H_MOD, 16, N_LAYERS, MAX_EP_LEN, 1, 1 };
     }
     f = { P7D_FFN_SWIGLU, D_MOD, H_MOD, 12, 117, 0,0,0,0,0.0 };
@@ -211,8 +224,10 @@ int main(int argc, char **argv) {
     Res r64  = eval_cond(&m, te, 64, 0, 64, false, false, n_eval_ep, 900203ULL + seed * 31ULL);
     Res rc3b = eval_cond(&m, te, 64, 0, 64, true,  false, n_eval_ep, 900307ULL + seed * 31ULL);
     Res rc4b = eval_cond(&m, te, 24, 12, 64, false, true, n_eval_ep, 900409ULL + seed * 31ULL);
+    std::string ffn_lbl = (var == "b1_unified_noffn" || var == "b1_consolidated_lean" || var == "b4_consolidated_surp")
+        ? "none" : ((var == "b2_native") ? native_ffn : ((var == "b2_native_50") ? (native_ffn + "@50") : "swiglu"));
     std::printf("%s,%s,%d,%zu,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n",
-                var.c_str(), (var == "b1_unified_noffn") ? "none" : ((var == "b2_native") ? native_ffn.c_str() : "swiglu"),
+                var.c_str(), ffn_lbl.c_str(),
                 seed, m.n_params, n_steps, secs, r32.acc, r64.acc, rc3b.acc, rc4b.acc, rc4b.stale);
     p8b_model_free(&m);
     return 0;

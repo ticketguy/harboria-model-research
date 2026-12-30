@@ -72,6 +72,7 @@ int main(int argc, char **argv) {
     std::string ffn_arg = "swiglu";
     std::string mode = "samedata"; /* samedata | sametime */
     int seed = 1;
+    int scale_pct = 100;
     int n_layers = 3;
     int n_steps = 400;     /* 204,800 tokens */
     int n_eval_w = 80;     /* 5,120 identical held-out target words */
@@ -83,6 +84,7 @@ int main(int argc, char **argv) {
         std::string arg = argv[i];
         if (arg == "--ffn" && i + 1 < argc) { ffn_arg = argv[++i]; }
         else if (arg == "--seed" && i + 1 < argc) { seed = std::atoi(argv[++i]); }
+        else if ((arg == "--scale-pct" || arg == "--width") && i + 1 < argc) { scale_pct = std::atoi(argv[++i]); }
         else if (arg == "--mode" && i + 1 < argc) { mode = argv[++i]; }
         else if (arg == "--layers" && i + 1 < argc) { n_layers = std::atoi(argv[++i]); }
         else if (arg == "--steps" && i + 1 < argc) { n_steps = std::atoi(argv[++i]); }
@@ -141,6 +143,7 @@ int main(int argc, char **argv) {
 
     for (P7dFfnType ft : targets) {
         P7dFfnConfig fcfg = p7d_ffn_config_1m(ft, D_MODEL, H_HEADS);
+        if (scale_pct != 100) fcfg = p7d_ffn_scale_config(fcfg, scale_pct);
         if (ft == P7D_FFN_F10_TROPICAL_POLY && trop_tau >= 0.0) fcfg.tau = trop_tau;
         P7dModelConfig cfg = { P7D_SEQ_KHL_V3, fcfg, V_VOCAB, D_MODEL, H_HEADS, n_layers, L_LONG + 16 };
 
@@ -181,16 +184,18 @@ int main(int argc, char **argv) {
         double tps  = (double)toks / std::max(1e-6, secs);
         double pdelta = 100.0 * ((double)m.n_params - (double)anchor_params) / (double)anchor_params;
 
+        std::string ffn_lbl = (scale_pct == 100) ? std::string(p7d_ffn_cli_name(ft))
+                                                 : (std::string(p7d_ffn_cli_name(ft)) + "@" + std::to_string(scale_pct));
         std::string mode_out = (test_tag == "p3_test") ? mode : (mode + "_" + test_tag);
         EvalMetrics ev = evaluate_matched(&m, test_toks, n_eval_w);
         std::printf("%s,%s,%d,%s,%zu,%+.2f,%d,%zu,%.3f,%.1f,%.3f,%.3f,%+.3f,%.3f,%.2f\n",
-                    p7d_ffn_cli_name(ft), p7d_ffn_group(ft), seed, mode_out.c_str(),
+                    ffn_lbl.c_str(), p7d_ffn_group(ft), seed, mode_out.c_str(),
                     m.n_params, pdelta, steps, toks, secs, tps,
                     ev.ppl_1x, ev.ppl_4x, ev.delta_ppl, ffn_ms_step, ffn_pct);
         if (!val_toks.empty()) {
             EvalMetrics evv = evaluate_matched(&m, val_toks, n_eval_w);
             std::printf("%s,%s,%d,%s_val13,%zu,%+.2f,%d,%zu,%.3f,%.1f,%.3f,%.3f,%+.3f,%.3f,%.2f\n",
-                        p7d_ffn_cli_name(ft), p7d_ffn_group(ft), seed, mode.c_str(),
+                        ffn_lbl.c_str(), p7d_ffn_group(ft), seed, mode.c_str(),
                         m.n_params, pdelta, steps, toks, secs, tps,
                         evv.ppl_1x, evv.ppl_4x, evv.delta_ppl, ffn_ms_step, ffn_pct);
         }
