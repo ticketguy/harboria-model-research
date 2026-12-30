@@ -1,0 +1,12 @@
+==============================================================================================
+  PHASE 8 NORM RESEARCH FP64 GRADCHECK (100% of Parameters, eps=1e-6, rtol=1e-5, atol=1e-7)
+==============================================================================================
+N0_rmsnorm           | params= 6062 | max_rel=0.000e+00 | max_abs=8.856e-10 | worst=    0 | min|x|=1.502e-03 | PASS
+N1_l1_scalar         | params= 5987 | max_rel=0.000e+00 | max_abs=7.300e-10 | worst=    0 | min|x|=5.470e-04 | PASS
+N2_rational_soft     | params= 5992 | max_rel=0.000e+00 | max_abs=7.127e-10 | worst=    0 | min|x|=4.285e-04 | PASS
+N3_sphere_khl        | params= 5986 | max_rel=0.000e+00 | max_abs=8.641e-10 | worst=    0 | min|x|=   n/a   | PASS
+N3b_sphere_tied      | params= 5603 | max_rel=0.000e+00 | max_abs=2.843e-09 | worst=    0 | min|x|=   n/a   | PASS
+N4_ema_online_norm   | params= 5992 | max_rel=0.000e+00 | max_abs=7.792e-10 | worst=    0 | min|x|=8.825e-05 | PASS
+N4_ema_edge_check    | params=   82 | max_rel=0.000e+00 | L=10 rho=0.98 edge       | PASS
+
+TOTAL FAILED: 0
