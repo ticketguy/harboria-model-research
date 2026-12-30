@@ -1,0 +1,5 @@
+=== Phase 8 Integrated 10M Candidate Gate: Exhaustive FP64 Gradcheck ===
+[frozen_khl_v3          ] checked=5282 norm_p=80 max_abs=6.573e-10 worst=418 failed=0 -> PASS
+[khl_v3_rsln_p4_swiglu  ] checked=5212 norm_p=10 max_abs=6.379e-10 worst=3150 failed=0 -> PASS
+[khl_v3_rsln_p4_sgb100  ] checked=5012 norm_p=10 max_abs=5.789e-10 worst=1925 failed=0 -> PASS
+TOTAL FAILED: 0
