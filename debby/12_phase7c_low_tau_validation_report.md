@@ -262,3 +262,34 @@ All binaries were compiled cleanly into `build/` (and removed via `make clean` u
   - `results/exp7c3_books_{samedata,sametime}.csv` + `results/exp7c3_*.log`
   - `results/exp7c4_d32_h4_{low_tau,probe}.csv` + `results/meta/arch_d32_H4_low_tau_s1.json` + `results/exp7c4_*.log`
   - [`results/summary_tables.log`](experiments/phase7c_low_tau_validation/results/summary_tables.log) — Complete statistical audit printout
+
+---
+
+## 10. Addendum (Exp 7C-5): `H = 4` Multi-Head `split_tau` Trade-Off Resolution
+
+Exp 7C-2 (`H = 2`) showed uniform `low_tau` collapses to `0/3` on non-abelian $S_5$ swaps, while `split_tau` rescued Seed 101 (`100%`) at the cost of halving reflection-capable heads (`2 → 1`). Exp 7C-5 tests the realistic multi-head prediction from Section 8 using `H = 4` heads (`D = 64, H = 4, d = 16, L = 2, D_ff = 96`, `81,519` params on $S_5$, `86,618` on Combined Swap+Memory, 3 seeds `101, 202, 303`, source [`src/bench_7c_s5_h4_split.cpp`](experiments/phase7c_low_tau_validation/src/bench_7c_s5_h4_split.cpp), CSV [`results/exp7c5_h4_split_tau.csv`](experiments/phase7c_low_tau_validation/results/exp7c5_h4_split_tau.csv), log [`results/exp7c5_h4_split_tau.log`](experiments/phase7c_low_tau_validation/results/exp7c5_h4_split_tau.log)).
+
+### 10.1 $S_5$ Shell Game (`H = 4`, Tail-4 Exact Accuracy %, Mean ± SD, 3 Seeds)
+
+| Variant (`b_g4` init) | `ID (L=12)` | `Ex (L=32)` | `Ex (L=64)` | `Ex (L=128)` | Solved `@L=12` | Seeds `@L=12` / `@L=64` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`default_H4`** (`[0,0,0,0]`) | `100.0 ± 0.0` | `91.0 ± 12.3` | `52.0 ± 24.9` | `25.8 ± 5.4` | **`3/3`** | `[100.0, 100.0, 100.0]` / `[55.1, 25.6, 75.1]` |
+| **`low_tau_H4`** (`[-3,-3,-3,-3]`) | `36.1 ± 2.1` | `20.7 ± 1.3` | `20.5 ± 1.0` | `19.9 ± 2.7` | `0/3` | `[36.5, 38.0, 33.9]` / `[20.8, 19.4, 21.2]` |
+| **`split_2_2_H4`** (`[-3,-3,0,0]`) | **`98.7 ± 1.9`** | `72.0 ± 20.4` | `32.7 ± 10.1` | `23.5 ± 2.4` | **`3/3`** | `[99.9, 96.5, 99.8]` / `[42.1, 22.0, 34.0]` |
+| **`split_3_1_H4`** (`[-3,-3,-3,0]`) | `92.8 ± 8.1` | `65.2 ± 30.9` | `46.0 ± 40.7` | **`33.2 ± 18.2`** | `1/3` | `[94.5, 84.0, 99.9]` / `[24.2, 20.8, 92.9]` |
+
+### 10.2 Combined Live Swaps + Correlated Memory (`H = 4`, Mean ± SD, 3 Seeds)
+
+| Variant (`b_g4` init) | `ID Swp (2)` | `ID PostUpd` | `Ex Swp (6)` | `Ex PostUpd` | Seeds `@ExPostUpd` |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **`default_H4`** (`[0,0,0,0]`) | `11.4 ± 2.7` | `65.3 ± 2.9` | `6.1 ± 2.8` | `81.8 ± 2.0` | `[79.5, 83.0, 83.0]` |
+| **`low_tau_H4`** (`[-3,-3,-3,-3]`) | `25.1 ± 4.8` | `97.7 ± 1.9` | `20.2 ± 4.7` | **`98.5 ± 1.8`** | `[100.0, 99.0, 96.5]` |
+| **`split_2_2_H4`** (`[-3,-3,0,0]`) | `20.3 ± 4.0` | `93.2 ± 0.6` | `17.7 ± 3.8` | **`95.2 ± 0.8`** | `[95.0, 96.0, 94.5]` |
+| **`split_3_1_H4`** (`[-3,-3,-3,0]`) | `28.0 ± 3.9` | `97.7 ± 3.6` | `23.9 ± 2.4` | **`97.5 ± 3.9`** | `[99.5, 100.0, 93.0]` |
+
+### 10.3 Finding & Honest Caveat
+1. **Hypothesis confirmed:** Having **at least two** `b_g4 = 0.0` reflection heads (`split_2_2_H4`) restores **`3/3` solved** on `S5 (L=12)` (`98.7 ± 1.9%`, vs. `0/3` for uniform `low_tau_H4`) **while simultaneously capturing `+13.3 pp` on Combined `Ex PostUpd` (`81.8% → 95.2 ± 0.8%`)**! Giving only `1` head at `0.0` (`split_3_1_H4`) increases seed variance (`1/3 ≥ 95%`, though Seed 3 hit `99.9% @L=12` and `92.9% @L=64`).
+2. **Length-extrapolation trade-off:** `default_H4` retains stronger `L=32` (`91.0%` vs `72.0%`) and `L=64` (`52.0%` vs `32.7%`) mean extrapolation than `split_2_2_H4` because all `4` heads can participate in reflections.
+3. **Honest caveat on Combined Swap accuracy:** At `D = 64, H = 4` within the fixed `1,200`-step budget, *none* of the four variants converged the swap half of Combined Swap+Memory (`ID Swp (2) = 11.4%–28.0%`, `Ex Swp (6) = 6.1%–23.9%`); higher `tau` actually slowed combined-task convergence (`final_loss = 1.63–1.68` default vs `1.07–1.45` `low_tau`). Thus, **`split_tau` is confirmed for pure $S_5$ + associative-overwrite coexistence, NOT yet claimed to solve joint swap+memory in `1,200` steps at `D = 64`.**
+4. **Frozen 10M Policy Unchanged:** Keep `b_g4 = 0.0` in the frozen 10M baseline; use heterogeneous `split_tau` (`≥ 2` reflection heads at `b_g4 = 0.0`, remaining heads at `b_g4 = -3.0`) in new post-10M `KHL-Native` prototypes (`Phase 8`).
+

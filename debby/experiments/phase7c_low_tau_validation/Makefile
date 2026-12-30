@@ -17,7 +17,7 @@ BUILD    := build
 
 .PHONY: all clean
 
-all: $(BUILD)/train_cap $(BUILD)/eval_cap $(BUILD)/probe_cap $(BUILD)/bench_7c_s5 $(BUILD)/bench_7c_books
+all: $(BUILD)/train_cap $(BUILD)/eval_cap $(BUILD)/probe_cap $(BUILD)/bench_7c_s5 $(BUILD)/bench_7c_s5_h4_split $(BUILD)/bench_7c_books
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -44,6 +44,9 @@ $(BUILD)/cr_model.o: $(CR)/src/model.c $(CR)/include/model.h $(CR)/include/math_
 	$(CC) $(CFLAGS_CR) -c $< -o $@
 
 $(BUILD)/bench_7c_s5: src/bench_7c_s5.cpp $(BUILD)/cr_math_kernels.o $(BUILD)/cr_model.o $(CR)/src/benchmarks.hpp | $(BUILD)
+	$(CXX) $(CXXFLAGS_CR) $< $(BUILD)/cr_math_kernels.o $(BUILD)/cr_model.o -o $@ $(LDFLAGS_CR)
+
+$(BUILD)/bench_7c_s5_h4_split: src/bench_7c_s5_h4_split.cpp $(BUILD)/cr_math_kernels.o $(BUILD)/cr_model.o $(CR)/src/benchmarks.hpp | $(BUILD)
 	$(CXX) $(CXXFLAGS_CR) $< $(BUILD)/cr_math_kernels.o $(BUILD)/cr_model.o -o $@ $(LDFLAGS_CR)
 
 clean:
