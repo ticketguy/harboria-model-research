@@ -1,0 +1,6 @@
+=== Phase 8 Chunked V2 (Parallel D2 + Merged D1+D2): Exhaustive FP64 Gradcheck ===
+[combo_a_swiglu    ] checked=4828 norm_p=10 ffn_p=768 act_p=768 max_abs=5.662e-10 worst=1003 failed=0 -> PASS
+[d2_v2_par50       ] checked=4668 norm_p=10 ffn_p=688 act_p=688 max_abs=5.797e-10 worst=1358 failed=0 -> PASS
+[d2_v2_par75       ] checked=5436 norm_p=10 ffn_p=1072 act_p=1072 max_abs=5.967e-10 worst=3308 failed=0 -> PASS
+[d12_merged_sieve  ] checked=6036 norm_p=10 ffn_p=1372 act_p=988 max_abs=7.193e-10 worst=1748 failed=0 -> PASS
+TOTAL FAILED: 0
