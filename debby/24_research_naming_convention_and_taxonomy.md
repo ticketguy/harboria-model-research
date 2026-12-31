@@ -156,21 +156,22 @@ All exact formulas below are verified directly against [`debby/experiments/phase
 - **Acronym Decision:** **Earned (`HBC`)** — **Promoted Primary Ruby FFN Candidate (`HBC v1 (50%)`, [Doc 28](28_parallel_d2_and_merged_kestrel_ffn_report.md))**: `+9.7%` faster than `SwiGLU@100` on `4T` CPU (`3,745 tok/s`), **beats `SwiGLU@100` on `45s 4T` Same-Time Books (`146.74 / 151.05` vs `147.39 / 155.90`, `−4.85 PPL` on unseen `val13`)**, all-time Harboria `S5 L=64` record (`92.34 ± 1.66%` vs `49.63%`), `#1` lowest Passcode `C3b` drop (`−0.69 pp`), while honestly noting a `+2.27` unseen `val13` fixed-step gap to `SwiGLU@100` on `400` exact steps.
 
 #### 13. **`HBC-Slab`** — Hadamard Butterfly Core + Cold Slab Sieve *(legacy: `d12_merged_sieve`, v0 cold-only: `d1_chunk_coord_sieve`)*
-- **Mathematical Principle:** Merges a `25%` Hot RAM-pinned **`HBC`** butterfly core with $M$ contiguous Cold Slabs (`Top-k` active per token via a 2-stage `1-Bit` coarse-to-fine Sieve router) fused inside a unified state-conditioned coordinator with pairwise slab cross-talk.
-- **Computational Responsibility:** Storage-native capacity expansion for `100B–1T` NVMe SSD streaming (`1.000×` `256 KiB` Kestrel wafer alignment; `9.3%` SSD read traffic at `100B`) while keeping syntax/reasoning hot in RAM.
+- **Mathematical Principle:** **Storage-Native MoE sibling of `HBC`:** merges a `25%` Hot RAM-pinned **`HBC`** butterfly core with $M$ contiguous Cold Slabs (`Top-k` active per token). At `10M`/`100M`/`300M` scale, uses a **`2-Bit` coarse-to-fine router shortlist** (`M=8 → Top-4` via per-row symmetric `2-bit` router weights `{-1.5, -0.5, +0.5, +1.5}` + exact `FP32` rerank `Top-4 → Top-2`, upgrading the `1M` `1-bit` prototype to avoid sign-only routing noise) paired with a **Switch-Transformer load-balancing auxiliary loss** (`λ = 0.01`) to prevent slab collapse.
+- **Computational Responsibility:** Storage-native sparse capacity expansion (`Dense HBC` vs `MoE HBC-Slab`) for `100B–1T` NVMe SSD streaming (`1.000×` `256 KiB` wafer alignment; `9.3%` SSD read traffic at `100B`) while keeping syntax/reasoning hot in RAM. **Architecture vs Runtime Distinction:** `HBC-Slab` is the *model architecture*; **`Kestrel`** (inside Lila ASI) is the *inference streaming runtime* that streams `HBC-Slab` wafers from SSD.
 - **Distinctiveness vs Other Candidates:** Separates hot RAM butterfly compute from cold contiguous disk slabs (avoiding `SCAD`'s `5.70×` random-read amplification).
 - **Name Accuracy:** Directly expresses the hybrid `HBC` core + contiguous `Slab` architecture.
-- **Acronym Decision:** **Earned (`HBC-Slab`)** — **Kestrel 100B–1T Design Hypothesis ([Doc 28](28_parallel_d2_and_merged_kestrel_ffn_report.md))**: beat `SwiGLU@50` and pure Design 1 on SD (`136.45 / 140.25`) and hit `90.12% / 95.25%` `S5 L=64` on `2/3` seeds, but suffered small-scale cold-slab starvation at 1M (`400` steps) without load-balancing loss.
+- **Acronym Decision:** **Earned (`HBC-Slab`)** — **Storage-Native MoE Track ([Doc 28](28_parallel_d2_and_merged_kestrel_ffn_report.md))**: beat `SwiGLU@50` and pure Design 1 on `1M` SD (`136.45 / 140.25`) and hit `90.12% / 95.25%` `S5 L=64` on `2/3` seeds; now wired with `2-bit` router shortlist + Switch load-balancing in the `10M` (`ruby_v1_hbc_slab`), `100M` (`colab_ruby_100m_h2h.py`), and `300M` (`300m_slab`) training suites.
 
 #### 14. **`Q2-Sieve`** — 2-Bit Quantized Coarse-to-Fine LM-Head Sieve *(legacy: `2-bit LM-Head Sieve`)*
-- **Mathematical Principle:** Two-stage inference output projection: Stage 1 scans the entire vocabulary $V$ with `2-bit` quantized weights (`{-3, -1, +1, +3}` × row scale) against `int16` activations to shortlist `Top-K` (`128` or `256`) candidates; Stage 2 computes exact FP32/Q4 logits strictly on those `Top-K` rows.
-- **Computational Responsibility:** Eliminates the $V \times D$ vocabulary bandwidth wall during CPU/SSD autoregressive decoding without retraining.
-- **Acronym Decision:** **Earned (`Q2-Sieve`)** — **Validated Inference Accelerator ([Docs 27–28](28_parallel_d2_and_merged_kestrel_ffn_report.md))**: **`4.39×` real CPU wall-clock speedup** (`297.4 → 67.8 µs/tok`), **`100.00%` Top-1 match**, `KL = 0.016`, `−87.1%` FP32 head bandwidth (`Top-128`).
+- **Mathematical Principle:** Two-stage inference output projection: Stage 1 scans the entire vocabulary $V$ with `2-bit` quantized weights (`{-3, -1, +1, +3}` × row scale) against `int16`/FP32 activations to shortlist `Top-K` (`128` or `256`) candidates; Stage 2 computes exact FP32/Q4 logits strictly on those `Top-K` rows.
+- **Computational Responsibility:** Eliminates the $V \times D$ vocabulary bandwidth wall during CPU/SSD autoregressive decoding without retraining (`−87.1%` at `V=2048`, `−89.1%` at `V=16,384`, **`−93.0%`** at `V=32,768`).
+- **Acronym Decision:** **Earned (`Q2-Sieve`)** — **Validated Inference Accelerator ([Docs 27–28](28_parallel_d2_and_merged_kestrel_ffn_report.md))**: **`4.39×` real CPU wall-clock speedup** (`297.4 → 67.8 µs/tok`), **`100.00%` Top-1 match**, `KL = 0.016`.
 
 ---
 
-### 4.3 Full End-to-End Stack Identity (`Ruby-v1`)
-- **`Ruby-v1` (Main 100% Harboria-Native Architecture):** `KHL-v3 (within-head wrap)` + `RSLN v1` + **`HBC v1 (50%)`** + **`Q2-Sieve v1`** + `Geo-AdamW v1`.
+### 4.3 Full End-to-End Stack Identity (`Ruby-v1` Dense vs `Ruby-v1` Slab MoE)
+- **`Ruby-v1` Dense Main (`HBC v1`):** `KHL-v3 (within-head wrap)` + `RSLN v1` + **`HBC v1 (50%)`** + **`Q2-Sieve v1`** + `Geo-AdamW v1`. *(Wired at `10M` `7.62M`, `100M` `82.49M`, and **`Ruby-Inception-300M`** `299.99M`.)*
+- **`Ruby-v1` Storage-Native MoE (`HBC-Slab v1`):** `KHL-v3 (within-head wrap)` + `RSLN v1` + **`HBC-Slab v1` (`25%` Hot `HBC` + `M=8 Top-2` Cold Slabs w/ `2-Bit` Router Sieve + Switch Balance)** + **`Q2-Sieve v1`** + `Geo-AdamW v1`. *(Wired at `10M` `9.73M`, `100M` `107.80M` stored / `~81.9M` active, and **`Ruby-Inception-300M-Slab`** `428.77M` stored / `294.29M` active.)*
 - **`Combo A` (Protected 10M Dense Reference):** `KHL-v3 (within-head wrap)` + `RSLN v1` + `SwiGLU (100%)` + `Geo-AdamW v1` (`5/5` Gate Winner, locked baseline).
 
 ---

@@ -194,10 +194,10 @@ Per our strict Harboria accounting standard, we report **all three costs separat
 
 ---
 
-## 5. Architectural Governance & Next Step
+## 5. Architectural Governance & Verified Scale-Up Packages (`10M` → `100M` → `300M`)
 
-| Track | Official Candidate | Role |
+| Track | Official Candidate | Role & Verified Codebase |
 |---|---|---|
-| **Protected Dense `10M` Reference** | **`Combo A`** (`khl_v3_rsln_p4_swiglu`) | Locked 5/5 Gate Winner (already wired in `colab_harboria_debby_fair_10m.py`). Never silently overwritten. |
-| **Main 100% Harboria-Native Stack** | **`Ruby-v1`** (`KHL-v3 + RSLN v1 + HBC v1 (50%) + Q2-Sieve v1 + Geo-AdamW v1`, `d2_v2_par50`) | **Promoted Main Ruby Architecture.** Half FFN size/FLOPs/RAM traffic, `+9.7%` faster on `4T` CPU, beats `SwiGLU@100` by `−4.85 PPL` on `45s 4T` unseen books, all-time `S5 L=64` record `92.34%`, `4.39×` faster `Q2-Sieve v1`. Ready to wire alongside `Combo A` & `RoPE` in the `10M` Colab suite on user approval. |
-| **100B–1T Kestrel SSD-Streaming Track** | **`HBC-Slab v1`** (`d12_merged_sieve`) *(Design Hypothesis)* | Preserved for multi-billion/SSD scale (`1.000×` wafer alignment, `9.3%` SSD traffic at `100B`, `90–95%` `S5` on `2/3` seeds); requires auxiliary load-balancing loss + large token-per-slab training budget before promotion. |
+| **Protected Dense `10M` Reference** | **`Combo A`** (`khl_v3_rsln_p4_swiglu`) | Locked 5/5 Gate Winner in [`colab_harboria_debby_fair_10m.py`](experiments/phase8_10m/colab_harboria_debby_fair_10m.py) (`9.72M`). Never silently overwritten. |
+| **Main 100% Harboria-Native Dense Stack** | **`Ruby-v1` (`HBC v1 50%`)** (`KHL-v3 + RSLN v1 + HBC v1 (50%) + Q2-Sieve v1 + Geo-AdamW v1`) | **Promoted Main Ruby Architecture.** Wired & verified across **`10M`** (`ruby_v1_hbc`, `7.62M`, `--models ruby10m`), **`100M`** ([`colab_ruby_100m_h2h.py`](experiments/phase9_100m_and_ruby300m/colab_ruby_100m_h2h.py) / [`.ipynb`](experiments/phase9_100m_and_ruby300m/colab_ruby_100m_h2h.ipynb), `82.49M`, `2.32 MB` fixed state), and standalone **`Ruby-Inception-300M`** ([`experiments/ruby_inception_300m/`](experiments/ruby_inception_300m/), **`299,993,210` exact params**, `6.19 MB` fixed state, `98` RSLN norm params, native `D=1024` `FWHT`). |
+| **Storage-Native MoE Track (`Kestrel`-Ready)** | **`Ruby-v1` (`HBC-Slab v1`)** (`25%` Hot `HBC` + `M=8, Top-2` Cold Slabs w/ **`2-Bit` Router Sieve** + Switch Balance) | **MoE Sibling of `HBC`**, upgraded to `2-bit` coarse-to-fine router shortlist + `λ=0.01` Switch load-balancing loss. Wired & verified across **`10M`** (`ruby_v1_hbc_slab`, `9.73M`), **`100M`** (`107.80M` stored / `~81.9M` active), and **`Ruby-Inception-300M-Slab`** (`428.77M` stored / `294.29M` active). Designed to stream through Lila's **`Kestrel`** inference runtime (`Kestrel` = runtime; `Ruby-v1 / HBC-Slab` = model). |

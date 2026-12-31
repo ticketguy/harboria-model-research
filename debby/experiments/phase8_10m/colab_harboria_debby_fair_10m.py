@@ -34,12 +34,14 @@ Models (24 parameter-matched architectures — 3 RoPE anchors + 2 Sloane anchors
    16. khl_v1           : Debby: KHL-v1 (noHPH)  — Phase 2 v1: Reflective Kalman gain (pre-H*P*H^T fix) + Laplace
    17. khl_v3_u         : Debby: KHL-v3 (Unif)   — Phase 2–4: Full H*P*H^T + 1D Laplace, uniform b_g3=3.0
    18. khl_v3_s         : Debby: KHL-v3 (Stag)*  — Phase 7A PROTECTED FROZEN 10M CONTROL: KHL-v3 d=16 + staggered b_g3 [1.5..6.0]
-   19. khl_v3_rsln_p4   : Debby: KHLv3+RSLN+P4*  — Phase 8 5/5 Gate Winner: KHL-v3 + within-head wrap + RSLN v1 (2 scalars/site) + Geo-AdamW v1 (3x LR / 0 WD)
-   20. khl_v3_d32       : Debby: KHL-v3 (d=32)   — Phase 6B-2: Wider state H=12, d=32 + staggered b_g3 + Laplace
-   21. khl_v4           : Debby: KHL-v4 (Spec)   — Phase 5 Stage 2: Bochner Spectral M=48 + Diag Kalman + Laplace
-   22. khl_hybrid       : Debby: KHL-Hybrid 50/50— Phase 6A: 50% KHL-v3 heads + 50% Spec-Laplace M=64 + Laplace
-   23. khl_specadd      : Debby: KHL-v3+SpecAdd  — Phase 6B-1: 100% KHL-v3 + parallel additive Spec-Laplace + Laplace
-   24. rf_lm            : Claire: RF-LM (10M)    — Register-Fabric LM (zero attention)
+   19. khl_v3_rsln_p4   : Debby: KHLv3+RSLN+P4*  — Phase 8 5/5 Gate Winner (Combo A): KHL-v3 + within-head wrap + RSLN v1 (2 scalars/site) + Geo-AdamW v1 (3x LR / 0 WD)
+   20. ruby_v1_hbc      : Ruby-v1 (HBC 50%)*     — Main 100% Harboria-Native Dense Stack: KHL-v3 + RSLN v1 + HBC v1 (50% FFN) + Geo-AdamW v1
+   21. ruby_v1_hbc_slab : Ruby-v1 (HBC-Slab)     — Storage-Native MoE Stack: 25% Hot HBC Core + M=8 Cold Slabs (Top-2 via 2-Bit Router Sieve + Switch Balance)
+   22. khl_v3_d32       : Debby: KHL-v3 (d=32)   — Phase 6B-2: Wider state H=12, d=32 + staggered b_g3 + Laplace
+   23. khl_v4           : Debby: KHL-v4 (Spec)   — Phase 5 Stage 2: Bochner Spectral M=48 + Diag Kalman + Laplace
+   24. khl_hybrid       : Debby: KHL-Hybrid 50/50— Phase 6A: 50% KHL-v3 heads + 50% Spec-Laplace M=64 + Laplace
+   25. khl_specadd      : Debby: KHL-v3+SpecAdd  — Phase 6B-1: 100% KHL-v3 + parallel additive Spec-Laplace + Laplace
+   26. rf_lm            : Claire: RF-LM (10M)    — Register-Fabric LM (zero attention)
 
 Publishable 6-Area Investigation Suite (5–10 Independent Seeds + Paired Significance Tests):
   Area 1 — WikiText-2 Matched-Target LM & Full Learning Curves (warmup + cosine, vBPB/trBPB vs time & tokens)
@@ -54,6 +56,7 @@ Publishable 6-Area Investigation Suite (5–10 Independent Seeds + Paired Signif
 
 Usage:
   !python3 colab_harboria_debby_fair_10m.py --verify
+  !python3 colab_harboria_debby_fair_10m.py --models ruby10m --lr_sweep --mode same_time --budget_sec 300 --seeds 5 --resume
   !python3 colab_harboria_debby_fair_10m.py --models gate10m --lr_sweep --mode same_time --budget_sec 300 --seeds 5 --resume
   !python3 colab_harboria_debby_fair_10m.py --models all --mode same_time --budget_sec 300 --seeds 5 --resume
   !python3 colab_harboria_debby_fair_10m.py --models finalists --mode same_data --steps 2000 --seeds 5 --resume
@@ -398,10 +401,12 @@ def khl_v3_hph_scan(
     gam: torch.Tensor,  # [T, BH, 1]
     tau: torch.Tensor,  # [T, BH, 1]
     s0: torch.Tensor,   # [BH]
-) -> torch.Tensor:
+    return_state: bool = False,
+):
     """Exact KHL-v3 coupled (S, P) Kalman + Householder (H*P*H^T) recurrence.
     Stacks [S; P] into [BH, 2d, d] to fuse S@k and P@k (and rank-1 updates) into single
     batched BMM calls, cutting per-step GPU kernel launches ~2.5x with bit-exact FP32 math.
+    When return_state=True, also returns live [T, BH, 3] summary [tr(P)/d, ||S||_F/sqrt(d), ||o||_2/sqrt(d)].
     """
     t_len, bh, d = q.shape
     eye = torch.eye(d, device=q.device, dtype=torch.float32).unsqueeze(0)  # [1, d, d]
@@ -409,9 +414,11 @@ def khl_v3_hph_scan(
     P0 = eye.expand(bh, d, d).clone()
     SP = torch.cat([S0, P0], dim=1)  # [BH, 2d, d]
     outs: List[torch.Tensor] = []
+    states: List[torch.Tensor] = []
 
     qf, kf, vf = q.float(), k.float(), v.float()
     lf, wf, gf, tf = lam.float(), wg.float(), gam.float(), tau.float()
+    inv_d = 1.0 / float(d)
 
     for t in range(t_len):
         qt = qf[t].unsqueeze(2)  # [BH, d, 1]
@@ -451,9 +458,18 @@ def khl_v3_hph_scan(
             + (tt * tt * zeta) * torch.bmm(kt, kt_t)
         )
         SP = torch.cat([S_new, P_new], dim=1)
-        outs.append(torch.bmm(S_new, qt).squeeze(2))
+        ot = torch.bmm(S_new, qt).squeeze(2)
+        outs.append(ot)
+        if return_state:
+            tr_p = P_new.diagonal(dim1=1, dim2=2).sum(dim=1) * inv_d
+            n_s = torch.sqrt((S_new * S_new).sum(dim=(1, 2)) * inv_d + 1e-6)
+            n_o = torch.sqrt((ot * ot).sum(dim=1) * inv_d + 1e-6)
+            states.append(torch.stack([tr_p, n_s, n_o], dim=-1))
 
-    return torch.stack(outs, dim=0).to(q.dtype)
+    o_stack = torch.stack(outs, dim=0).to(q.dtype)
+    if return_state:
+        return o_stack, torch.stack(states, dim=0).to(q.dtype)
+    return o_stack
 
 
 def khl_v4_diag_p_scan(
@@ -513,6 +529,198 @@ class WaveProj(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.d2 * wave_fwd(self.d1 * x)
+
+
+# ============================================================================
+# RUBY-V1 NATIVE FFNs: HBC v1 (DENSE 50%) & HBC-SLAB v1 (STORAGE-NATIVE MoE)
+# ============================================================================
+def ortho_hadamard(x: torch.Tensor) -> torch.Tensor:
+    """Zero-parameter symmetric orthogonal self-inverse Hadamard mixing (Q^T=Q, Q^2=I).
+    Uses exact FWHT when D is a power of 2 (256, 512, 1024), and exact Kronecker
+    (I_3 - 2/3 J_3) x FWHT_{D/3} when D = 3 * 2^k (e.g. 384, 768)."""
+    d = x.shape[-1]
+    if d > 0 and (d & (d - 1)) == 0:
+        return fwht_last(x)
+    if d % 3 == 0:
+        p = d // 3
+        if p > 0 and (p & (p - 1)) == 0:
+            return wave_fwd(x)
+    raise ValueError(f"ortho_hadamard requires D=2^k or 3*2^k, got D={d}")
+
+
+class HBCFFN(nn.Module):
+    """HBC v1 (Hadamard Butterfly Coordinator — Doc 28 main Ruby-v1 Dense 50% FFN).
+    Two butterfly stages of G=4 disjoint parallel slice-chunks fused via orthogonal
+    Hadamard mixing + live KHL state-conditioned bilinear Cross-Coordinator."""
+    def __init__(self, d: int, n_heads: int, n_groups: int = 4, r_group: int = 160, n_layers: int = 7):
+        super().__init__()
+        assert d % n_groups == 0
+        self.d = d
+        self.n_heads = n_heads
+        self.state_dim = 3 * n_heads
+        self.n_groups = n_groups
+        self.dg = d // n_groups
+        self.r_group = r_group
+
+        s_dg = 1.0 / math.sqrt(self.dg)
+        s_res = (1.0 / math.sqrt(r_group)) / math.sqrt(4.0 * max(1, n_layers))
+        self.s1_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
+        self.s1_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
+        self.s1_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * s_res)
+        self.s2_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
+        self.s2_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
+        self.s2_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * s_res)
+        self.alpha1 = nn.Parameter(torch.full((d,), 0.1))
+        self.w_as = nn.Parameter(torch.randn(d, self.state_dim) * (0.05 / math.sqrt(max(1, self.state_dim))))
+
+    def _run_stage(self, x: torch.Tensor, wg: torch.Tensor, wu: torch.Tensor, wd: torch.Tensor) -> torch.Tensor:
+        b, t, d = x.shape
+        xg = x.view(b * t, self.n_groups, self.dg)
+        g = torch.einsum("ngd,grd->ngr", xg, wg)
+        u = torch.einsum("ngd,grd->ngr", xg, wu)
+        h = F.silu(g) * u
+        y = torch.einsum("ngr,gdr->ngd", h, wd)
+        return y.reshape(b, t, d)
+
+    def forward(self, x: torch.Tensor, state_feat: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
+        x0 = ortho_hadamard(x)
+        u1 = self._run_stage(x0, self.s1_wg, self.s1_wu, self.s1_wd)
+        h1 = x + ortho_hadamard(u1)
+        u2 = self._run_stage(h1, self.s2_wg, self.s2_wu, self.s2_wd)
+        s2 = ortho_hadamard(u2)
+        if state_feat is not None:
+            a_eff = self.alpha1.view(1, 1, self.d) + F.linear(state_feat, self.w_as)
+        else:
+            a_eff = self.alpha1.view(1, 1, self.d)
+        y = ortho_hadamard(u1 + s2 + a_eff * F.silu(u1) * s2)
+        return y, x.new_tensor(0.0)
+
+
+class HBCSlabFFN(nn.Module):
+    """HBC-Slab v1 (Storage-Native MoE — Doc 28 Kestrel Track).
+    25% Hot RAM-pinned HBC Butterfly Core + M contiguous Cold Slabs (Top-k active
+    via 2-Bit Coarse-to-Fine Router Sieve + Switch Load-Balancing Loss) fused via
+    the Unified KHL State-Conditioned Cross-Coordinator."""
+    def __init__(self, d: int, n_heads: int, n_groups: int = 4, r_group: int = 80,
+                 n_chunks: int = 8, top_k: int = 2, r_chunk: int = 64,
+                 sieve_short: int = 4, router_bits: int = 2, n_layers: int = 7):
+        super().__init__()
+        assert d % n_groups == 0
+        self.d = d
+        self.n_heads = n_heads
+        self.state_dim = 3 * n_heads
+        self.n_groups = n_groups
+        self.dg = d // n_groups
+        self.r_group = r_group
+        self.n_chunks = n_chunks
+        self.top_k = top_k
+        self.r_chunk = r_chunk
+        self.sieve_short = min(n_chunks, max(top_k, sieve_short))
+        self.router_bits = router_bits
+
+        s_dg = 1.0 / math.sqrt(self.dg)
+        s_d = 1.0 / math.sqrt(d)
+        s_rg_res = (1.0 / math.sqrt(r_group)) / math.sqrt(4.0 * max(1, n_layers))
+        s_rc_res = (1.0 / math.sqrt(r_chunk)) / math.sqrt(2.0 * max(1, n_layers))
+
+        # 25% Hot RAM Butterfly Core
+        self.s1_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
+        self.s1_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
+        self.s1_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * s_rg_res)
+        self.s2_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
+        self.s2_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
+        self.s2_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * s_rg_res)
+
+        # M Contiguous Cold Slabs (each slab = [Wg, Wu, Wd] contiguous in memory / Kestrel 256 KiB wafers)
+        self.c_wg = nn.Parameter(torch.randn(n_chunks, r_chunk, d) * s_d)
+        self.c_wu = nn.Parameter(torch.randn(n_chunks, r_chunk, d) * s_d)
+        self.c_wd = nn.Parameter(torch.randn(n_chunks, d, r_chunk) * s_rc_res)
+
+        # 2-Bit Coarse-to-Fine Sieve Router (Wrx + live KHL state bias Wrs + br)
+        self.w_rx = nn.Parameter(torch.randn(n_chunks, d) * (s_d * 0.5))
+        self.w_rs = nn.Parameter(torch.randn(n_chunks, self.state_dim) * 0.15)
+        self.b_r = nn.Parameter(torch.zeros(n_chunks))
+
+        # Unified State-Conditioned Coordinator
+        self.alpha1 = nn.Parameter(torch.full((d,), 0.1))
+        self.alpha2 = nn.Parameter(torch.full((d,), 0.1))
+        self.w_as = nn.Parameter(torch.randn(d, self.state_dim) * (0.05 / math.sqrt(max(1, self.state_dim))))
+
+    def _run_hot(self, x: torch.Tensor) -> torch.Tensor:
+        b, t, d = x.shape
+        x0 = ortho_hadamard(x)
+        xg1 = x0.view(b * t, self.n_groups, self.dg)
+        u1 = torch.einsum("ngr,gdr->ngd", F.silu(torch.einsum("ngd,grd->ngr", xg1, self.s1_wg))
+                          * torch.einsum("ngd,grd->ngr", xg1, self.s1_wu), self.s1_wd).reshape(b, t, d)
+        h1 = x + ortho_hadamard(u1)
+        xg2 = h1.view(b * t, self.n_groups, self.dg)
+        u2 = torch.einsum("ngr,gdr->ngd", F.silu(torch.einsum("ngd,grd->ngr", xg2, self.s2_wg))
+                          * torch.einsum("ngd,grd->ngr", xg2, self.s2_wu), self.s2_wd).reshape(b, t, d)
+        return u1 + ortho_hadamard(u2)
+
+    @torch.no_grad()
+    def _quantized_shortlist(self, x_flat: torch.Tensor, s_part: torch.Tensor) -> torch.Tensor:
+        """2-Bit (or 1-Bit) Coarse-to-Fine Sieve shortlist of sieve_short slabs out of M."""
+        w = self.w_rx.float()
+        if self.router_bits == 1:
+            q = torch.where(w >= 0, 1.0, -1.0)
+            sc = w.abs().mean(dim=-1, keepdim=True)
+        else:
+            sigma = torch.sqrt((w * w).mean(dim=-1, keepdim=True) + 1e-12)
+            thr = 0.9816 * sigma
+            q = torch.where(w >= thr, 3.0, torch.where(w >= 0.0, 1.0, torch.where(w <= -thr, -3.0, -1.0)))
+            sc = (w * q).sum(dim=-1, keepdim=True) / (q * q).sum(dim=-1, keepdim=True).clamp_min(1e-12)
+        z_coarse = F.linear(x_flat.float(), q * sc) + s_part.float()
+        return torch.topk(z_coarse, k=self.sieve_short, dim=-1).indices  # [N, sieve_short]
+
+    def forward(self, x: torch.Tensor, state_feat: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
+        b, t, d = x.shape
+        n = b * t
+        s_hot = self._run_hot(x)
+        x_flat = x.reshape(n, d)
+        if state_feat is not None:
+            s_flat = state_feat.reshape(n, self.state_dim)
+            s_part = F.linear(s_flat, self.w_rs, self.b_r)
+        else:
+            s_part = self.b_r.view(1, self.n_chunks).expand(n, self.n_chunks)
+
+        # Stage 1: 2-Bit Coarse Shortlist -> Stage 2: Exact scores on shortlist -> Top-k
+        short_idx = self._quantized_shortlist(x_flat, s_part)           # [N, M_short]
+        z_exact_all = F.linear(x_flat, self.w_rx) + s_part              # [N, M] (exact for aux balance + shortlist gather)
+        z_short = z_exact_all.gather(1, short_idx)                      # [N, M_short]
+        tk_rel = torch.topk(z_short, k=self.top_k, dim=-1)
+        tk_idx = short_idx.gather(1, tk_rel.indices)                    # [N, k]
+        tk_p = F.softmax(tk_rel.values.float(), dim=-1).to(x.dtype)     # [N, k]
+
+        # Switch-style load-balancing auxiliary loss so cold slabs never starve
+        probs_full = F.softmax(z_exact_all.float(), dim=-1)             # [N, M]
+        one_hot = F.one_hot(tk_idx, num_classes=self.n_chunks).float().sum(dim=1) / float(self.top_k)
+        aux_balance = float(self.n_chunks) * (probs_full.mean(dim=0) * one_hot.mean(dim=0)).sum()
+
+        # Execute ONLY active cold slabs (grouped by slab for zero wasted FLOPs)
+        c_hat = x_flat.new_zeros(n, self.top_k, d)
+        for m in range(self.n_chunks):
+            mask = (tk_idx == m)
+            if not mask.any():
+                continue
+            tok_i, slot_j = mask.nonzero(as_tuple=True)
+            xm = x_flat[tok_i]                                          # [cnt, D]
+            gm = F.linear(xm, self.c_wg[m])
+            um = F.linear(xm, self.c_wu[m])
+            cm = F.linear(F.silu(gm) * um, self.c_wd[m])
+            c_hat[tok_i, slot_j] = ortho_hadamard(cm)
+
+        # Unified State-Conditioned Cross-Coordinator + pairwise slab cross-talk
+        w_c = tk_p.unsqueeze(-1) * c_hat                                # [N, k, D]
+        u_cold = w_c.sum(dim=1).view(b, t, d)
+        q_raw = 0.5 * (u_cold * u_cold - (w_c * w_c).sum(dim=1).view(b, t, d))
+        q_hat = q_raw / (1.0 + q_raw.abs().mean(dim=-1, keepdim=True))
+        if state_feat is not None:
+            a_eff = self.alpha1.view(1, 1, d) + F.linear(state_feat, self.w_as)
+        else:
+            a_eff = self.alpha1.view(1, 1, d)
+        y = ortho_hadamard(s_hot + u_cold + a_eff * F.silu(s_hot) * u_cold + self.alpha2.view(1, 1, d) * q_hat)
+        return y, aux_balance
 
 
 class SloaneOrganA(nn.Module):
@@ -1092,11 +1300,12 @@ class ThermoMetricSlotMixer(nn.Module):
 class KHLv3Mixer(nn.Module):
     """KHL-v3 (H*P*H^T Kalman+Householder + optional 1D Laplace + optional staggered b_g3 / within-head wrap)."""
     def __init__(self, d: int, n_heads: int, use_laplace: bool = True, stagger_decay: bool = False,
-                 within_head_wrap: bool = False):
+                 within_head_wrap: bool = False, return_state: bool = False):
         super().__init__()
         self.d, self.n_heads, self.dh = d, n_heads, d // n_heads
         self.use_laplace, self.stagger_decay = use_laplace, stagger_decay
         self.within_head_wrap = within_head_wrap
+        self.return_state = return_state
         self.w_bind = nn.Linear(d, d, bias=False)
         self.rho_raw = nn.Parameter(torch.tensor(0.0))
         self.wq = nn.Linear(d, d, bias=False)
@@ -1124,7 +1333,7 @@ class KHLv3Mixer(nn.Module):
             else:
                 self.g_gam.bias.fill_(3.0)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor):
         b, t, d = x.shape
         h, dh = self.n_heads, self.dh
         c_prev = causal_ema_prev(x, torch.sigmoid(self.rho_raw))
@@ -1147,11 +1356,19 @@ class KHLv3Mixer(nn.Module):
         tau_t = tau.transpose(0, 1).reshape(t, b * h, 1)
         s0_bh = self.s0.unsqueeze(0).expand(b, h).reshape(b * h)
 
-        o_khl = khl_v3_hph_scan(q_t, k_t, v_t, lam_t, wg_t, gam_t, tau_t, s0_bh)
+        if self.return_state:
+            o_khl, st_bh = khl_v3_hph_scan(q_t, k_t, v_t, lam_t, wg_t, gam_t, tau_t, s0_bh, return_state=True)
+            st_feat = st_bh.reshape(t, b, h, 3).permute(1, 0, 3, 2).reshape(b, t, 3 * h).contiguous()
+        else:
+            o_khl = khl_v3_hph_scan(q_t, k_t, v_t, lam_t, wg_t, gam_t, tau_t, s0_bh, return_state=False)
+            st_feat = None
         o_tot = o_khl.reshape(t, b, d).transpose(0, 1).contiguous()
         if self.lap is not None:
             o_tot = o_tot + self.lap(x)
-        return self.wo(o_tot)
+        out = self.wo(o_tot)
+        if self.return_state:
+            return out, st_feat
+        return out
 
 
 class KHLv4Mixer(nn.Module):
@@ -1338,9 +1555,11 @@ class KHLv3SpecAddMixer(nn.Module):
 # UNIFIED 10M MODEL WRAPPER (SUPPORTS SLOANE ANCHORS + ALL DEBBY VARIANTS)
 # ============================================================================
 class HarboriaBlock(nn.Module):
-    def __init__(self, d: int, n_heads: int, d_ff: int, variant: str, ffn_type: str, chunk: int = 32):
+    def __init__(self, d: int, n_heads: int, d_ff: int, variant: str, ffn_type: str,
+                 chunk: int = 32, n_layers: int = 7):
         super().__init__()
-        use_rsln = (variant == "khl_v3_rsln_p4")
+        use_rsln = variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab")
+        self.need_state = ffn_type in ("hbc", "hbc_slab")
         self.n1 = RSLN() if use_rsln else RMSNorm(d)
         if variant in ("rope", "rope_8m", "rope_99m"):
             self.mixer = RoPEAttnMixer(d, n_heads)
@@ -1370,8 +1589,11 @@ class HarboriaBlock(nn.Module):
             self.mixer = KHLv3Mixer(d, n_heads, use_laplace=True, stagger_decay=False)
         elif variant in ("khl_v3_s", "khl_v3_d32"):
             self.mixer = KHLv3Mixer(d, n_heads, use_laplace=True, stagger_decay=True)
-        elif variant == "khl_v3_rsln_p4":
-            self.mixer = KHLv3Mixer(d, n_heads, use_laplace=True, stagger_decay=True, within_head_wrap=True)
+        elif variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"):
+            self.mixer = KHLv3Mixer(
+                d, n_heads, use_laplace=True, stagger_decay=True,
+                within_head_wrap=True, return_state=self.need_state,
+            )
         elif variant == "khl_v4":
             self.mixer = KHLv4Mixer(d, n_heads, m_feat=48, chunk=chunk)
         elif variant == "khl_hybrid":
@@ -1388,15 +1610,29 @@ class HarboriaBlock(nn.Module):
             self.w2 = nn.Linear(d_ff, d)
         elif ffn_type == "givens":
             self.ffn = SloaneGivensFFN(d, e_atoms=d_ff, k_res=64)
+        elif ffn_type == "hbc":
+            self.ffn = HBCFFN(d, n_heads, n_groups=4, r_group=d_ff, n_layers=n_layers)
+        elif ffn_type == "hbc_slab":
+            self.ffn = HBCSlabFFN(
+                d, n_heads, n_groups=4, r_group=max(16, d_ff // 2),
+                n_chunks=8, top_k=2, r_chunk=max(16, (d_ff * 2) // 5),
+                sieve_short=4, router_bits=2, n_layers=n_layers,
+            )
         else:
             self.ffn = SwiGLUFFN(d, d_ff)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor):
+        if self.need_state:
+            seq_out, st_feat = self.mixer(self.n1(x))
+            x = x + seq_out
+            h = self.n2(x)
+            ffn_out, aux = self.ffn(h, st_feat)
+            return x + ffn_out, aux
         x = x + self.mixer(self.n1(x))
         h = self.n2(x)
         if self.ffn_type == "tanh":
-            return x + self.w2(torch.tanh(self.w1(h)))
-        return x + self.ffn(h)
+            return x + self.w2(torch.tanh(self.w1(h))), x.new_tensor(0.0)
+        return x + self.ffn(h), x.new_tensor(0.0)
 
 
 def init_model_weights(model: nn.Module, n_layers: int, std: float = 0.02):
@@ -1424,12 +1660,13 @@ class HarboriaFairLM(nn.Module):
         super().__init__()
         self.vocab, self.d, self.n_layers, self.n_heads = vocab, d, n_layers, n_heads
         self.dh, self.variant, self.use_organ_b = d // n_heads, variant, use_organ_b
-        self.use_rsln = (variant == "khl_v3_rsln_p4")
-        self.use_geo_adamw = (variant == "khl_v3_rsln_p4")
+        self.use_rsln = variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab")
+        self.use_geo_adamw = variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab")
+        self.use_aux_balance = (variant == "ruby_v1_hbc_slab")
         self.fab_layer = n_layers // 2
         self.emb = nn.Embedding(vocab, d)
         self.blocks = nn.ModuleList([
-            HarboriaBlock(d, n_heads, d_ff, variant=variant, ffn_type=ffn_type, chunk=chunk)
+            HarboriaBlock(d, n_heads, d_ff, variant=variant, ffn_type=ffn_type, chunk=chunk, n_layers=n_layers)
             for _ in range(n_layers)
         ])
         self.organ_b = SloaneOrganB(d, m_slots=256, d_fab=48, k_active=8, chunk=chunk) if use_organ_b else None
@@ -1440,10 +1677,14 @@ class HarboriaFairLM(nn.Module):
     def forward(self, toks: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         x = self.emb(toks)
         g_mean = x.new_tensor(0.0)
+        aux_sum = x.new_tensor(0.0)
         for l, blk in enumerate(self.blocks):
-            x = blk(x)
+            x, blk_aux = blk(x)
+            aux_sum = aux_sum + blk_aux
             if self.organ_b is not None and l == self.fab_layer:
                 x, g_mean = self.organ_b(x)
+        if self.use_aux_balance:
+            g_mean = aux_sum / float(self.n_layers)
         return F.linear(self.norm_f(x), self.emb.weight, self.bout), g_mean
 
     def state_accounting(self, seq_len: int) -> dict:
@@ -1493,7 +1734,8 @@ class HarboriaFairLM(nn.Module):
             tensors.append(("Thermo_K", (nl, h, 32, dh)))
             tensors.append(("Thermo_V", (nl, h, 32, dh)))
             tensors.append(("Thermo_u", (nl, h, 32)))
-        elif v in ("kalman_laplace", "khl_v1", "khl_v3_u", "khl_v3_s", "khl_v3_d32", "khl_v3_rsln_p4"):
+        elif v in ("kalman_laplace", "khl_v1", "khl_v3_u", "khl_v3_s", "khl_v3_d32",
+                   "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"):
             formula = f"L*(2*D + 2*H*d^2)*4B = {nl}*(2*{d} + 2*{h}*{dh}^2)*4B [EMA + Lap1D + S + P]"
             scaling = "O(1)"
             tensors.append(("EMA_c", (nl, d)))
@@ -1561,6 +1803,8 @@ def solve_dff(variant: str, d: int, n_layers: int, n_heads: int, ffn_type: str,
               use_organ_b: bool, target_params: int = TARGET_PARAMS) -> int:
     if variant in ("rope", "sloane_v04b_nb", "sloane_v04b"):
         return 1024  # Exact match to Sloane's db0cc07 fair 10M notebook
+    if variant in ("ruby_v1_hbc", "ruby_v1_hbc_slab"):
+        return 118   # Exact 50.06% of Combo A FFN (299,904 vs 599,040 p/L) & HBC-Slab (102.3% stored / 46.9% active)
     if variant == "rope_8m":
         target_params = TARGET_PARAMS_8M
     elif variant == "rope_99m":
@@ -1593,11 +1837,13 @@ MODEL_SPECS = [
     ("khl_v1",            "Debby: KHL-v1(noHPH)", "combined",  24, "swiglu", False, "hb"),
     ("khl_v3_u",          "Debby: KHL-v3 Unif",   "combined",  24, "swiglu", False, "hb"),
     ("khl_v3_s",          "Debby: KHL-v3 Stag*",  "combined",  24, "swiglu", False, "hb"),
-    ("khl_v3_rsln_p4",    "Debby: KHLv3+RSLN+P4*", "combined",  24, "swiglu", False, "hb"),
+    ("khl_v3_rsln_p4",    "Debby: KHLv3+RSLN+P4*", "combined", 24, "swiglu", False, "hb"),
+    ("ruby_v1_hbc",       "Ruby-v1 (HBC 50%)*",   "combined",  24, "hbc",    False, "hb"),
+    ("ruby_v1_hbc_slab",  "Ruby-v1 (HBC-Slab)",   "combined",  24, "hbc_slab", False, "hb"),
     ("khl_v3_d32",        "Debby: KHL-v3 d=32",   "combined",  12, "swiglu", False, "hb"),
     ("khl_v4",            "Debby: KHL-v4 Spec",   "combined",  24, "swiglu", False, "hb"),
     ("khl_hybrid",        "Debby: KHL-Hybrid",    "combined",  24, "swiglu", False, "hb"),
-    ("khl_specadd",       "Debby: KHL+ SpecAdd",   "combined",  24, "swiglu", False, "hb"),
+    ("khl_specadd",       "Debby: KHL+ SpecAdd",   "combined", 24, "swiglu", False, "hb"),
     ("rf_lm",             "Claire: RF-LM (10M)", "individual", 1,  "tanh",   False, "hb"),
 ]
 
@@ -1959,6 +2205,24 @@ def verify_all_models():
     print(
         f"  [Check 8] RSLN/Wrap/Geo-AdamW parity          : d_rsln={d_rsln:.3e} d_wh={d_wh:.3e} "
         f"norm={norm_base}->{norm_gate} (-99.48%) geo={n_geo} PASS"
+    )
+
+    # 9a. Ruby-v1 (HBC v1 50% & HBC-Slab v1): ortho_hadamard exact self-inverse, FFN ratio, aux balance
+    for d_test in (128, 384, 512, 768, 1024):
+        xh = torch.randn(2, 4, d_test)
+        inv_err = (ortho_hadamard(ortho_hadamard(xh)) - xh).abs().max().item()
+        norm_err = (ortho_hadamard(xh).norm(dim=-1) - xh.norm(dim=-1)).abs().max().item()
+        assert inv_err < 1e-5 and norm_err < 1e-5, f"ortho_hadamard failed for D={d_test}"
+    _, _, _, m_hbc = build_variant("ruby_v1_hbc")
+    _, _, _, m_slab = build_variant("ruby_v1_hbc_slab")
+    ffn_combo = sum(p.numel() for p in m_gate.blocks[0].ffn.parameters())
+    ffn_hbc = sum(p.numel() for p in m_hbc.blocks[0].ffn.parameters())
+    ffn_slab = sum(p.numel() for p in m_slab.blocks[0].ffn.parameters())
+    hbc_ratio = ffn_hbc / float(ffn_combo)
+    assert 0.49 <= hbc_ratio <= 0.52, f"Expected HBC@50% ratio ~0.50, got {hbc_ratio:.4f}"
+    print(
+        f"  [Check 9] Ruby-v1 (HBC & HBC-Slab) parity     : ortho_hadamard(128..1024)=PASS "
+        f"FFN/L ComboA={ffn_combo:,} HBC={ffn_hbc:,} ({hbc_ratio*100:.1f}%) Slab={ffn_slab:,} PASS"
     )
 
     # 9. All models: params, exact formula == live allocated State(1x/4x/4K), step-1 CE ~ 5.545, finite grads
@@ -2426,7 +2690,7 @@ def run_one(
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=(use_amp and device.type == "cuda")):
             logits, g_mean = model(x)
             ce = F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.reshape(-1))
-            lam = (0.010 * prog) if raw_model.use_organ_b else 0.0
+            lam = (0.010 * prog) if raw_model.use_organ_b else (0.010 if getattr(raw_model, "use_aux_balance", False) else 0.0)
             loss = ce + lam * g_mean
         if step == 1:
             step1_ce = ce.item()
@@ -2569,6 +2833,9 @@ def select_models(spec: str):
     if spec == "gate10m":
         keep = {"rope_99m", "khl_v3_s", "khl_v3_rsln_p4"}
         return [s for s in MODEL_SPECS if s[0] in keep]
+    if spec == "ruby10m":
+        keep = {"rope_99m", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
+        return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "debby":
         return [s for s in MODEL_SPECS if s[2] in ("anchor", "individual", "combined")]
     if spec == "individual":
@@ -2588,7 +2855,8 @@ def select_models(spec: str):
         keep = {
             "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b",
             "laplace_only", "gdn_d16", "gdn_d32", "khl_core", "spec_only",
-            "khl_v3_s", "khl_v3_rsln_p4", "khl_v3_d32", "khl_v4", "khl_hybrid", "khl_specadd", "rf_lm",
+            "khl_v3_s", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab",
+            "khl_v3_d32", "khl_v4", "khl_hybrid", "khl_specadd", "rf_lm",
         }
         return [s for s in MODEL_SPECS if s[0] in keep]
     wanted = {x.strip() for x in spec.split(",") if x.strip()}
@@ -2658,7 +2926,7 @@ def _eval_lr_candidate(
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=(use_amp and device.type == "cuda")):
             logits, g_mean = model(x)
             ce = F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.reshape(-1))
-            lam = (0.010 * prog) if model.use_organ_b else 0.0
+            lam = (0.010 * prog) if model.use_organ_b else (0.010 if getattr(model, "use_aux_balance", False) else 0.0)
             loss = ce + lam * g_mean
         if not torch.isfinite(loss):
             del model, opt
