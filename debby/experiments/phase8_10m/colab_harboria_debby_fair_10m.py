@@ -2636,11 +2636,13 @@ def run_one(
     use_amp: bool, do_compile: bool, n_val_win: int = 32, gen_len: int = 400,
     run_gen_audit: bool = True,
 ):
+    print(f"[Model] START build name={name} key={key} seed={seed} device={device}", flush=True)
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
     raw_model = builder().to(device)
     n_params = sum(p.numel() for p in raw_model.parameters())
+    print(f"[Model] READY name={name} params={n_params:,}; preparing training", flush=True)
     model = raw_model
     if do_compile and device.type == "cuda" and hasattr(torch, "compile"):
         try:
@@ -2707,6 +2709,7 @@ def run_one(
         done = ((now - t_start) >= budget_sec) if mode == "same_time" else (step >= max_steps)
         should_log = (step == 1) or done or ((now >= next_log) if mode == "same_time" else (step % eval_every == 0))
         if should_log:
+            print(f"[Train] {name} seed={seed}: validation starting at step={step}, elapsed={now-t_start:.1f}s", flush=True)
             va_bpb, _, _, _, _ = eval_same_targets_bpb(
                 raw_model, va_data, 0, t_train, min(16, n_val_win), max(1, batch_size // 2), device,
                 max_prefix=t_train * 8, use_amp=use_amp,
@@ -2899,18 +2902,25 @@ def _eval_lr_candidate(
     seed: int = LR_SWEEP_SEED,
 ) -> float:
     """Short pre-flight training probe on independent tuning seed for LR fairness selection."""
+    candidate_t0 = time.time()
+    print(f"[LR-Sweep] START model={model_key} lr={lr:.2e} seed={seed} steps={steps} device={device}", flush=True)
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
     data_gen = torch.Generator(device="cpu").manual_seed(seed + 1000003)
+    print(f"[LR-Sweep] building {model_key}...", flush=True)
     _, _, _, model = build_variant(model_key, chunk=chunk)
     model = model.to(device)
+    print(f"[LR-Sweep] model ready; starting training steps...", flush=True)
     opt = make_optimizer(model, lr=lr, weight_decay=0.05)
     amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
     scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and device.type == "cuda" and amp_dtype == torch.float16))
 
     model.train()
+    step_t0 = time.time()
     for step in range(1, steps + 1):
+        if step == 1:
+            print(f"[LR-Sweep] {model_key} lr={lr:.2e}: first forward/backward starting", flush=True)
         starts = torch.randint(0, len(tr_data) - t_train - 1, (batch_size,), generator=data_gen)
         x = torch.stack([tr_data[s : s + t_train] for s in starts]).to(device)
         y = torch.stack([tr_data[s + 1 : s + t_train + 1] for s in starts]).to(device)
@@ -2938,7 +2948,11 @@ def _eval_lr_candidate(
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         scaler.step(opt)
         scaler.update()
+        if step == 1 or step % 10 == 0 or step == steps:
+            elapsed = time.time() - step_t0
+            print(f"[LR-Sweep] {model_key} lr={lr:.2e}: step={step}/{steps} elapsed={elapsed:.1f}s", flush=True)
 
+    print(f"[LR-Sweep] {model_key} lr={lr:.2e}: validation starting (up to {min(16, n_val_win)} windows, prefix={t_train * 8})", flush=True)
     val_bpb, _, _, _, _ = eval_same_targets_bpb(
         model, va_data, 0, t_train, min(16, n_val_win), max(1, batch_size // 2),
         device, max_prefix=t_train * 8, use_amp=use_amp,
@@ -2946,6 +2960,7 @@ def _eval_lr_candidate(
     del model, opt
     if device.type == "cuda":
         torch.cuda.empty_cache()
+    print(f"[LR-Sweep] DONE model={model_key} lr={lr:.2e} val_bpb={val_bpb:.4f} total={time.time()-candidate_t0:.1f}s", flush=True)
     return float(val_bpb)
 
 
@@ -2986,8 +3001,9 @@ def run_lr_fairness_sweep(
             return float(cached["best_rope_lr"]), float(cached["best_hb_lr"]), cached
 
     print(
-        f"\n==================== PRE-FLIGHT LR FAIRNESS SWEEP (seed={LR_SWEEP_SEED}, steps={args.lr_sweep_steps}) ===================="
+        f"\n==================== PRE-FLIGHT LR FAIRNESS SWEEP (seed={LR_SWEEP_SEED}, steps={args.lr_sweep_steps}) ====================", flush=True
     )
+    print(f"[LR-Sweep] representatives: RoPE={rope_rep or 'none'} | KHL/Harboria={hb_rep or 'none'}", flush=True)
     report = {
         "seed": LR_SWEEP_SEED,
         "steps": int(args.lr_sweep_steps),
@@ -3004,6 +3020,7 @@ def run_lr_fairness_sweep(
     if rope_rep is not None:
         best_val = 999.0
         for lr in ROPE_LR_SWEEP_GRID:
+            print(f"[LR-Sweep] launching RoPE candidate {rope_rep} at lr={lr:.2e}", flush=True)
             v = _eval_lr_candidate(
                 rope_rep, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
                 args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
@@ -3020,6 +3037,7 @@ def run_lr_fairness_sweep(
     if hb_rep is not None:
         best_val = 999.0
         for lr in KHL_LR_SWEEP_GRID:
+            print(f"[LR-Sweep] launching KHL/Harboria candidate {hb_rep} at lr={lr:.2e}", flush=True)
             v = _eval_lr_candidate(
                 hb_rep, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
                 args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
