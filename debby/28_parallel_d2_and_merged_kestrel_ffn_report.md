@@ -1,24 +1,25 @@
-# Phase 8 Chunked V2: Parallel Design 2 (`PBCC-v2`), Root-Cause Gap Diagnosis, 2-Bit LM-Head Sieve & Merged Design 1+2 (*Kestrel Storage-Native*)
+# Phase 8 Chunked V2: **`HBC v1`** (Hadamard Butterfly Coordinator), Root-Cause Gap Diagnosis, **`Q2-Sieve v1`** & **`HBC-Slab v1`** (*Kestrel Storage-Native*)
 
 **Author:** Debby (`debby <debby@harboria.labs>`)  
 **Date:** 2026-12-31  
 **Codebase:** [`debby/experiments/phase8_chunked_v2/`](experiments/phase8_chunked_v2/) (`48/48` runs, `FP64` gradcheck `20,968/20,968` PASS, `TOTAL FAILED: 0`)  
+**Canonical Names ([Doc 24](24_research_naming_convention_and_taxonomy.md)):** **`HBC v1 (50%)`** (`d2_v2_par50`), **`HBC v1 (75%)`** (`d2_v2_par75`), **`HBC-Slab v1`** (`d12_merged_sieve`), **`Q2-Sieve v1`** (`2-Bit` LM-Head Sieve), and full stack **`Ruby-v1`** (`KHL-v3 + RSLN v1 + HBC v1 (50%) + Q2-Sieve v1 + Geo-AdamW v1`).  
 **Protected Trunk (All 4 Variants):** `KHL-v3` (`within_head_wrap`) + `RSLN v1` (`14` norm params) + `Geo-AdamW v1` (`3×` gate/scalar LR, `0` WD)
 
 ---
 
 ## 1. Plain-English Executive Summary (Layman First)
 
-In Doc 27, **Design 2** (*Parallel Butterfly Cross-Coordinated FFN*, `50.1%` FFN weights) proved it could crush half-size `SwiGLU@50` (`−3.1 / −3.5 PPL`), nearly tie full `SwiGLU@100` on Passcode, and set an all-time Harboria record on `S5` reasoning (`87.83%` at `L=64`) — **but it had three open questions:**
-1. Its 4-core CPU speed lagged (`3,280 tok/s`) because v1 ran `8` tiny sequential matrix multiplications with repeated thread barriers.
+In Doc 27, **`HBC v0`** (formerly Design 2 / `d2_compact_coord`, `50.1%` FFN weights) proved it could crush half-size `SwiGLU@50` (`−3.1 / −3.5 PPL`), nearly tie full `SwiGLU@100` on Passcode, and set an all-time Harboria record on `S5` reasoning (`87.83%` at `L=64`) — **but it had three open questions:**
+1. Its 4-core CPU speed lagged (`3,280 tok/s`) because v0 ran `8` tiny sequential matrix multiplications with repeated thread barriers.
 2. On exact-step Books (`400` steps), it still trailed full `100%` SwiGLU by `~3.5–3.9 PPL` — **why?**
-3. Could we wire the **`2-Bit` LM-Head Sieve** directly into Design 2 as our main engine, AND test **merging Design 1 + Design 2** into one storage-native *Kestrel* architecture?
+3. Could we wire **`Q2-Sieve v1`** (`2-Bit` LM-Head Sieve) directly into `HBC` as our main engine (**`Ruby-v1`**), AND test merging Design 1 + Design 2 into **`HBC-Slab v1`** (*Kestrel Storage-Native*)?
 
-We fixed the 4-core threading, added a live **KHL State-Conditioned Cross-Coordinator**, wired a **timed `2-Bit` LM-Head Sieve**, built **automated root-cause diagnostics** (frequency buckets, bigram surprise, repeat-vs-novelty, and per-layer residual geometry), and ran **48 fresh 3-seed experiments** (`seeds 7, 8, 9` / `701, 802, 903`) comparing:
+We fixed the 4-core threading, added a live **KHL State-Conditioned Cross-Coordinator**, wired a **timed `Q2-Sieve v1`**, built **automated root-cause diagnostics** (frequency buckets, bigram surprise, repeat-vs-novelty, and per-layer residual geometry), and ran **48 fresh 3-seed experiments** (`seeds 7, 8, 9` / `701, 802, 903`) comparing:
 - **`combo_a_swiglu` (Control):** Full `100%` SwiGLU (`98,304` FFN params/layer).
-- **`d2_v2_par50` (Fixed Design 2 Main — `PBCC-v2 @50% + 2-Bit Sieve`):** `50.1%` FFN (`49,280` params/layer), 1 CPU core per slice-chunk, zero inner barriers, fused KHL state-conditioned coordinator.
-- **`d2_v2_par75` (Scaled Design 2 — `PBCC-v2 @75%`):** `75.1%` FFN (`73,856` params/layer) — diagnostic control to separate neuron budget from structure.
-- **`d12_merged_sieve` (Merged Design 1 + Design 2 — *Kestrel Storage-Native*):** `25%` Hot RAM-pinned Design 2 Butterfly Core + `M=8` Cold Contiguous Design 1 Slabs (Top-2 active via 2-Stage `1-Bit` Sieve `8 → 4 → Top-2`) + Unified State-Conditioned Coordinator (`104.6%` stored capacity, only `48.4%` active per token).
+- **`HBC v1 (50%) + Q2-Sieve v1` (`d2_v2_par50` — Main Ruby-v1 FFN):** `50.1%` FFN (`49,280` params/layer), 1 CPU core per slice-chunk, zero inner barriers, fused KHL state-conditioned coordinator.
+- **`HBC v1 (75%)` (`d2_v2_par75`):** `75.1%` FFN (`73,856` params/layer) — diagnostic control to separate neuron budget from structure.
+- **`HBC-Slab v1` (`d12_merged_sieve` — *Kestrel Storage-Native*):** `25%` Hot RAM-pinned `HBC` Butterfly Core + `M=8` Cold Contiguous Slabs (Top-2 active via 2-Stage `1-Bit` Sieve `8 → 4 → Top-2`) + Unified State-Conditioned Coordinator (`104.6%` stored capacity, only `48.4%` active per token).
 
 ### Four Direct Answers (Zero Hype, Pure Verified Data)
 
@@ -44,14 +45,14 @@ We fixed the 4-core threading, added a live **KHL State-Conditioned Cross-Coordi
    - **What worked:** Beat pure Design 1 (`138.06 / 143.51`) AND `SwiGLU@50` (`136.48 / 141.07`) on Books Same-Data (`136.45 / 140.25`) at `48.4%` active weights / `104.6%` stored weights; hit **`90.12%` and `95.25%` on `S5 L=64`** on `2/3` seeds (confirming the `25%` Hot Butterfly Core preserves algebraic state-tracking!); and achieves **`1.000×` 256-KiB wafer alignment** (`9.3%` SSD read traffic at `100B` scale).
    - **What failed at 1M scale (honest diagnosis):** Trailed `d2_v2_par50` on `45s` ST (`160.70 / 165.93` vs `146.74 / 151.05`), Passcode (`76.08%` vs `81.68%`), and had `1/3` router-collapse seed on `S5` (`19.25%`, pulling mean to `68.21 ± 42.48%`). **Exact cause:** Cold-slab training starvation — in `400` steps (`204,800` tokens), each of `M=8` cold slabs sees only `~51,200` tokens (`4×` under-trained) with zero load-balancing auxiliary loss.
    - **Two-Tier Architectural Decision:**
-     - **1M–10M RAM/CPU/GPU Main KHL-Native Candidate:** **`PBCC-v2 @50% + 2-Bit Sieve` (`d2_v2_par50`)** — ready to challenge protected `Combo A` (`khl_v3_rsln_p4_swiglu`) in a 3-way `10M` shootout (`RoPE` vs `Combo A` vs `PBCC-v2`).
+     - **1M–10M RAM/CPU/GPU Main KHL-Native Candidate:** **`HBC v1 @50% + 2-Bit Sieve` (`d2_v2_par50`)** — ready to challenge protected `Combo A` (`khl_v3_rsln_p4_swiglu`) in a 3-way `10M` shootout (`RoPE` vs `Combo A` vs `HBC v1`).
      - **100B–1T Kestrel NVMe Streaming Track:** **`d12_merged_sieve`** — retain as our storage-native blueprint, adding router load-balancing loss when scaling to multi-billion/trillion-token regimes where SSD I/O dominates and cold slabs never starve.
 
 ---
 
 ## 2. Architecture Formulations & Exhaustive `FP64` Gradcheck
 
-### 2.1 `PBCC-v2` (`d2_v2_par50` & `d2_v2_par75`)
+### 2.1 `HBC v1` (`d2_v2_par50` & `d2_v2_par75`)
 Given normalized input $X \in \mathbb{R}^{L \times D}$ and KHL's fused live state summary $S \in \mathbb{R}^{L \times 3H}$ (mean $\mathrm{tr}(P_t)/d$, $\|S_t\|_F/\sqrt{d}$, $\|o_t\|_2/\sqrt{d}$ computed inside KHL's existing matrix loop with zero extra sweeps):
 1. **Basis Mixing:** $X^{(0)} = H_D X$ (normalized orthogonal Fast Walsh-Hadamard Transform, $H_D^2 = I$).
 2. **Stage 1 (`G=4` Parallel Slice-Chunks — 1 CPU core per chunk, zero inner barriers):**
@@ -189,7 +190,7 @@ Per our strict Harboria accounting standard, we report **all three costs separat
 
 - **10M Scale Projection (`D=384, H=8, L=6, d_ff=1024`):**
   - `SwiGLU@100`: `1,179,648` FFN params/layer (`7.08M` FFN total).
-  - **`PBCC-v2 @50%` (`G=4, dg=96, rg=252`):** **`590,208` FFN params/layer (`50.03%`, `3.54M` FFN total — saves `3.54M` params!)**, plus `2-Bit` LM-Head Sieve cuts `V × D` head traffic by `−81%` to `−87%` (`4.4×` faster head on CPU).
+  - **`HBC v1 @50%` (`G=4, dg=96, rg=252`):** **`590,208` FFN params/layer (`50.03%`, `3.54M` FFN total — saves `3.54M` params!)**, plus `2-Bit` LM-Head Sieve cuts `V × D` head traffic by `−81%` to `−87%` (`4.4×` faster head on CPU).
 
 ---
 
@@ -198,5 +199,5 @@ Per our strict Harboria accounting standard, we report **all three costs separat
 | Track | Official Candidate | Role |
 |---|---|---|
 | **Protected Dense `10M` Reference** | **`Combo A`** (`khl_v3_rsln_p4_swiglu`) | Locked 5/5 Gate Winner (already wired in `colab_harboria_debby_fair_10m.py`). Never silently overwritten. |
-| **Main 100% KHL-Native Candidate** | **`PBCC-v2 @50% + 2-Bit Sieve`** (`d2_v2_par50`) | **Promoted to Primary Ruby FFN Candidate.** Half FFN size/FLOPs/RAM traffic, `+9.7%` faster on `4T` CPU, beats `SwiGLU@100` by `−4.85 PPL` on `45s 4T` unseen books, all-time `S5 L=64` record `92.34%`, `4.39×` faster `2-Bit` LM-Head Sieve. Ready to wire as an optional 3rd model alongside `Combo A` & `RoPE` in the `10M` Colab suite on user approval. |
-| **100B–1T Kestrel SSD-Streaming Track** | **`d12_merged_sieve`** *(Design Hypothesis)* | Preserved for multi-billion/SSD scale (`1.000×` wafer alignment, `9.3%` SSD traffic at `100B`, `90–95%` `S5` on `2/3` seeds); requires auxiliary load-balancing loss + large token-per-slab training budget before promotion. |
+| **Main 100% Harboria-Native Stack** | **`Ruby-v1`** (`KHL-v3 + RSLN v1 + HBC v1 (50%) + Q2-Sieve v1 + Geo-AdamW v1`, `d2_v2_par50`) | **Promoted Main Ruby Architecture.** Half FFN size/FLOPs/RAM traffic, `+9.7%` faster on `4T` CPU, beats `SwiGLU@100` by `−4.85 PPL` on `45s 4T` unseen books, all-time `S5 L=64` record `92.34%`, `4.39×` faster `Q2-Sieve v1`. Ready to wire alongside `Combo A` & `RoPE` in the `10M` Colab suite on user approval. |
+| **100B–1T Kestrel SSD-Streaming Track** | **`HBC-Slab v1`** (`d12_merged_sieve`) *(Design Hypothesis)* | Preserved for multi-billion/SSD scale (`1.000×` wafer alignment, `9.3%` SSD traffic at `100B`, `90–95%` `S5` on `2/3` seeds); requires auxiliary load-balancing loss + large token-per-slab training budget before promotion. |

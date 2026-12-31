@@ -146,6 +146,33 @@ All exact formulas below are verified directly against [`debby/experiments/phase
 - **Name Accuracy:** Directly cites the exact signature $\operatorname{Cl}(3,0)$.
 - **Acronym Decision:** **Earned (`Cl3-Net`)** — concise standard notation for the algebra. Note: honest Stage 1A finding showed weak associative memory (`Passcode`), so it was not promoted to Stage 1B.
 
+#### 12. **`HBC`** — Hadamard Butterfly Coordinator *(legacy: `d2_v2_par50` / `d2_v2_par75` / `PBCC-v2`; v0: `d2_compact_coord`)*
+- **Mathematical Principle:** Orthogonal Fast Walsh–Hadamard global channel mixing ($H_D$) paired with two butterfly stages of $G=4$ disjoint parallel slice-chunks (1 CPU core per slice, zero inner barriers, width $r_g$) coupled via a live **KHL state-conditioned bilinear cross-coordinator**:
+  $$X^{(0)} = H_D X,\quad u_1 = \mathrm{Stage1}_G(X^{(0)}),\quad h_1 = X + H_D u_1,\quad s_2 = H_D\,\mathrm{Stage2}_G(h_1),$$
+  $$Y = H_D\Big(u_1 + s_2 + (\alpha_1 + W_{\alpha s} S_t) \odot \mathrm{SiLU}(u_1) \odot s_2\Big).$$
+- **Computational Responsibility:** Full-rank nonlinear feature composition and state-aware reasoning at **50.1% of dense SwiGLU parameters, FLOPs, and RAM bandwidth**.
+- **Distinctiveness vs Other Candidates:** Replaces dense $D \times D_{\text{ff}}$ matrices with $G=4$ L1-friendly parallel butterfly slices mixed globally by zero-parameter orthogonal $H_D$, plus two-way BPTT state coupling into KHL's live $(S_t, P_t, o_t)$.
+- **Name Accuracy:** Expresses all three pillars literally — **H**adamard ($H_D$), **B**utterfly (2-stage parallel slices), **C**oordinator (state-conditioned bilinear coupling).
+- **Acronym Decision:** **Earned (`HBC`)** — **Promoted Primary Ruby FFN Candidate (`HBC v1 (50%)`, [Doc 28](28_parallel_d2_and_merged_kestrel_ffn_report.md))**: `+9.7%` faster than `SwiGLU@100` on `4T` CPU (`3,745 tok/s`), **beats `SwiGLU@100` on `45s 4T` Same-Time Books (`146.74 / 151.05` vs `147.39 / 155.90`, `−4.85 PPL` on unseen `val13`)**, all-time Harboria `S5 L=64` record (`92.34 ± 1.66%` vs `49.63%`), `#1` lowest Passcode `C3b` drop (`−0.69 pp`), while honestly noting a `+2.27` unseen `val13` fixed-step gap to `SwiGLU@100` on `400` exact steps.
+
+#### 13. **`HBC-Slab`** — Hadamard Butterfly Core + Cold Slab Sieve *(legacy: `d12_merged_sieve`, v0 cold-only: `d1_chunk_coord_sieve`)*
+- **Mathematical Principle:** Merges a `25%` Hot RAM-pinned **`HBC`** butterfly core with $M$ contiguous Cold Slabs (`Top-k` active per token via a 2-stage `1-Bit` coarse-to-fine Sieve router) fused inside a unified state-conditioned coordinator with pairwise slab cross-talk.
+- **Computational Responsibility:** Storage-native capacity expansion for `100B–1T` NVMe SSD streaming (`1.000×` `256 KiB` Kestrel wafer alignment; `9.3%` SSD read traffic at `100B`) while keeping syntax/reasoning hot in RAM.
+- **Distinctiveness vs Other Candidates:** Separates hot RAM butterfly compute from cold contiguous disk slabs (avoiding `SCAD`'s `5.70×` random-read amplification).
+- **Name Accuracy:** Directly expresses the hybrid `HBC` core + contiguous `Slab` architecture.
+- **Acronym Decision:** **Earned (`HBC-Slab`)** — **Kestrel 100B–1T Design Hypothesis ([Doc 28](28_parallel_d2_and_merged_kestrel_ffn_report.md))**: beat `SwiGLU@50` and pure Design 1 on SD (`136.45 / 140.25`) and hit `90.12% / 95.25%` `S5 L=64` on `2/3` seeds, but suffered small-scale cold-slab starvation at 1M (`400` steps) without load-balancing loss.
+
+#### 14. **`Q2-Sieve`** — 2-Bit Quantized Coarse-to-Fine LM-Head Sieve *(legacy: `2-bit LM-Head Sieve`)*
+- **Mathematical Principle:** Two-stage inference output projection: Stage 1 scans the entire vocabulary $V$ with `2-bit` quantized weights (`{-3, -1, +1, +3}` × row scale) against `int16` activations to shortlist `Top-K` (`128` or `256`) candidates; Stage 2 computes exact FP32/Q4 logits strictly on those `Top-K` rows.
+- **Computational Responsibility:** Eliminates the $V \times D$ vocabulary bandwidth wall during CPU/SSD autoregressive decoding without retraining.
+- **Acronym Decision:** **Earned (`Q2-Sieve`)** — **Validated Inference Accelerator ([Docs 27–28](28_parallel_d2_and_merged_kestrel_ffn_report.md))**: **`4.39×` real CPU wall-clock speedup** (`297.4 → 67.8 µs/tok`), **`100.00%` Top-1 match**, `KL = 0.016`, `−87.1%` FP32 head bandwidth (`Top-128`).
+
+---
+
+### 4.3 Full End-to-End Stack Identity (`Ruby-v1`)
+- **`Ruby-v1` (Main 100% Harboria-Native Architecture):** `KHL-v3 (within-head wrap)` + `RSLN v1` + **`HBC v1 (50%)`** + **`Q2-Sieve v1`** + `Geo-AdamW v1`.
+- **`Combo A` (Protected 10M Dense Reference):** `KHL-v3 (within-head wrap)` + `RSLN v1` + `SwiGLU (100%)` + `Geo-AdamW v1` (`5/5` Gate Winner, locked baseline).
+
 ---
 
 ## 5. Normalization, Consolidated Blocks, and Optimizer Taxonomy
@@ -221,12 +248,18 @@ Use this lookup table whenever reading older CSV files, logs, or `Docs 14–22`:
 | `b4_consolidated_surp` | `SR-DQ-KHL` (Surprise-Routed Dual-Query KHL) | Unified Block | Phase 8B (`Doc 17`) |
 | `P4_geo_adamw_3x_wd0` | `Geo-AdamW` (Geometric-Scale AdamW) | Optimizer | Phase 8A (`Doc 18`) |
 | `P1_dyt_normfree` | `DyT` *(ext.)* | Normalization | Phase 8A (`Doc 18`) |
+| `d2_compact_coord` | `HBC v0` (Un-parallelized Hadamard Butterfly Coordinator) | Native Nonlinear | Phase 8 (`Doc 27`) |
+| `d2_v2_par50` / `PBCC-v2` | **`HBC v1 (50%)`** (Hadamard Butterfly Coordinator — Main) | Native Nonlinear | Phase 8 (`Doc 28`) |
+| `d2_v2_par75` | **`HBC v1 (75%)`** (Hadamard Butterfly Coordinator — 3/4 Width) | Native Nonlinear | Phase 8 (`Doc 28`) |
+| `d12_merged_sieve` | **`HBC-Slab v1`** (Hadamard Butterfly Core + Cold Slab Sieve) | Storage-Native FFN | Phase 8 (`Doc 28`) |
+| `2-bit LM-Head Sieve` | **`Q2-Sieve v1`** (2-Bit Quantized Coarse-to-Fine LM-Head Sieve) | Output Accelerator | Phase 8 (`Docs 27–28`) |
+| `KHL-v3 + RSLN + HBC + Q2-Sieve + Geo-AdamW` | **`Ruby-v1`** (Full 100% Harboria-Native Stack) | Foundation Architecture | Phase 8 (`Doc 28`) |
 
 ---
 
 ## 7. Governance Rules for Future Documents & Code
 
-1. **Prose & tables** use the canonical name/acronym + version + configuration (e.g., `SGB v1 (B=8, r=16, half-width)`), mentioning legacy IDs in parentheses or a footnote when citing pre-Doc-24 CSVs.
-2. **Existing C/Python CLI flags and CSV files** (`p7d_ffn.h`, `p8n_norm.h`, `stage1_confirm_books.csv`, etc.) are **frozen** so old scripts keep reproducing identical numbers.
-3. **New code (`phase8_ffn_diagnostics/`, `phase8_10m_gate/`, `phase8_systems_kernel_ssd/`, and `Doc 20+`)** uses canonical names (`scad_50`, `sgb_100`, `sgb_50`, `rsln`, `geo_adamw`) natively in output labels and reports.
+1. **Prose & tables** use the canonical name/acronym + version + configuration (e.g., `HBC v1 (G=4, 50%)`, `SGB v1 (B=8, r=16, half-width)`), mentioning legacy IDs in parentheses or a footnote when citing pre-Doc-24 CSVs.
+2. **Existing C/Python CLI flags and CSV files** (`p7d_ffn.h`, `p8n_norm.h`, `p8v2.h`, `stage1_confirm_books.csv`, `v2_books.csv`, etc.) are **frozen** so old scripts keep reproducing identical numbers.
+3. **New code (`phase8_ffn_diagnostics/`, `phase8_10m_gate/`, `phase8_systems_kernel_ssd/`, and `Doc 20+`)** uses canonical names (`hbc_v1`, `hbc_slab`, `q2_sieve`, `ruby_v1`, `scad_50`, `sgb_100`, `rsln`, `geo_adamw`) natively in output labels and reports.
 4. **Never claim a naming upgrade is a scientific upgrade.** Keep `Validated`, `Diagnostic`, `Exploratory (n=1)`, and `Rejected` badges crystal clear.
