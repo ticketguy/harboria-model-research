@@ -423,9 +423,7 @@ class KHLv3Mixer(nn.Module):
         k_t = k.transpose(0, 1).reshape(t, b * h, dh)
         v_t = v.transpose(0, 1).reshape(t, b * h, dh)
 
-        eye = torch.eye(dh, device=x.device, dtype=torch.float32).unsqueeze(0)
         s0_bh = self.s0.float().unsqueeze(0).expand(b, h).reshape(b * h, 1, 1)
-        SP = torch.cat([eye * s0_bh, eye.expand(b * h, dh, dh).clone()], dim=1)
 
         if _shared_khl_v3_hph_scan is not None and q_t.is_cuda and dh in (8, 16, 32):
             # Shared checkpointed Triton forward/backward: exact FP32 recurrence,
@@ -440,6 +438,8 @@ class KHLv3Mixer(nn.Module):
             else:
                 o_khl, st_feat = scanned, None
         else:
+            eye = torch.eye(dh, device=x.device, dtype=torch.float32).unsqueeze(0)
+            SP = torch.cat([eye * s0_bh, eye.expand(b * h, dh, dh).clone()], dim=1)
             o_chunks, st_chunks = [], []
             use_ckpt = self.training and torch.is_grad_enabled() and (t > self.ckpt_chunk)
             for t0 in range(0, t, self.ckpt_chunk):
