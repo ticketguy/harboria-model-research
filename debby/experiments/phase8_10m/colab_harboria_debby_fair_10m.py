@@ -3129,6 +3129,15 @@ def make_optimizer(model: nn.Module, lr: float, weight_decay: float = 0.05) -> t
     )
 
 
+def sha256_file(path: str) -> str:
+    """Stream a file SHA-256 for reproducible run/resume provenance."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 # ============================================================================
 # TRAINING LOOP (WARMUP + COSINE + FULL LEARNING CURVES + 6-AREA AUDIT)
 # ============================================================================
@@ -3690,6 +3699,10 @@ def main():
 
     tr_path, va_path = (args.train_file, args.val_file) if (args.train_file and args.val_file) else download_wikitext2()
     tr_data, va_data = load_byte_corpus(tr_path, va_path)
+    data_fingerprint = {
+        "train_sha256": sha256_file(tr_path),
+        "valid_sha256": sha256_file(va_path),
+    }
     ood_data = None if args.skip_ood else download_ood_books()
     vocab_set = build_english_vocab(tr_data)
     gen_prompts = extract_heldout_prompts(va_data, n_heldout=4, prompt_len=min(128, max(32, args.t_train // 2)))
@@ -3708,15 +3721,45 @@ def main():
         for k, disp, grp, _, _, _, lrk in chosen:
             rec_path = os.path.join(runs_dir, f"{k}_s{seed}.json")
             ckpt_path = os.path.join(args.save_dir, f"{k}.pt")
-            if args.resume and os.path.exists(rec_path):
-                with open(rec_path) as f:
-                    rec = json.load(f)
-                all_records[k].append(rec)
-                print(f"  [RESUME SKIP] {disp:<21} s={seed} | T={args.t_train} vBPB={rec['wt2_bpb'][str(args.t_train)]:.3f}")
-                continue
+            best_ckpt_path = os.path.join(args.save_dir, f"{k}_best_s{seed}.pt")
             lr = args.rope_lr if lrk == "rope" else ruby_model_lrs.get(k, args.hb_lr)
-            builder = lambda kk=k: build_variant(kk, chunk=args.chunk)[3]
             do_gen = (not args.skip_gen_audit) and (args.gen_all_seeds or seed == seeds[-1])
+            run_config = {
+                "schema": "harboria-ruby-run-config-v1",
+                "model": k,
+                "seed": int(seed),
+                "mode": args.mode,
+                "budget_sec": float(args.budget_sec) if args.mode == "same_time" else None,
+                "steps": int(args.steps) if args.mode == "same_data" else None,
+                "eval_every": int(args.eval_every),
+                "warmup_frac": float(args.warmup_frac),
+                "batch": int(args.batch),
+                "t_train": int(args.t_train),
+                "lr": float(lr),
+                "amp": not args.no_amp,
+                "compile": bool(args.compile),
+                "triton_khl": bool(HAS_TRITON and USE_TRITON_KHL and device.type == "cuda"),
+                "chunk": int(args.chunk),
+                "n_val_win": int(args.n_val_win),
+                "gen_len": int(args.gen_len),
+                "run_gen_audit": bool(do_gen),
+                "skip_ood": bool(args.skip_ood),
+                "ood_bytes": int(len(ood_data)) if ood_data is not None else 0,
+                "device": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
+                **data_fingerprint,
+            }
+            if args.resume and os.path.exists(rec_path):
+                with open(rec_path, encoding="utf-8") as f:
+                    rec = json.load(f)
+                artifacts_ok = os.path.exists(best_ckpt_path)
+                if do_gen:
+                    artifacts_ok = artifacts_ok and os.path.exists(os.path.join(gen_dir, f"{k}_s{seed}.txt"))
+                if rec.get("run_config") == run_config and artifacts_ok:
+                    all_records[k].append(rec)
+                    print(f"  [RESUME SKIP] {disp:<21} s={seed} | matching config | vBPB={rec['wt2_bpb'][str(args.t_train)]:.3f}")
+                    continue
+                print(f"  [RESUME RE-RUN] {disp:<21} s={seed} | saved run configuration/artifacts do not match")
+            builder = lambda kk=k: build_variant(kk, chunk=args.chunk)[3]
             model, rec, transcripts, best_state_dict = run_one(
                 k, disp, builder, tr_data, va_data, ood_data, vocab_set, gen_prompts,
                 args.mode, args.budget_sec, args.steps, args.eval_every, args.warmup_frac,
@@ -3726,6 +3769,7 @@ def main():
             )
             rec["group"] = grp
             rec["lr"] = lr
+            rec["run_config"] = run_config
             with open(rec_path, "w") as f:
                 json.dump(rec, f, indent=2)
             if best_state_dict is not None:
