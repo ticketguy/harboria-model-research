@@ -19,9 +19,10 @@ operators plus reference fallbacks.
 
 The 10M active suite includes RoPE, Sloane v0.4b (both No-B and +B), Ruby HBC
 50%, Ruby HBC-Slab, and Claire RF-LM. Standalone Debby experiments are not
-included in the active preset. The current 100M notebook has definitions for
-RoPE and the two Ruby variants only; Sloane/Claire 100M model definitions and
-parameter-matching work have not been invented or implied by this PR.
+included in the active preset. The 100M model registry has a RoPE anchor,
+Combo A, and the two Ruby variants; its default launch selects RoPE + Ruby.
+There are currently no Sloane/Claire 100M model definitions or parameter-matched
+ports, and this PR does not invent or imply that those models have been scaled.
 
 ## Enable the accelerated paths
 
