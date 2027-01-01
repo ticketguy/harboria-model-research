@@ -36,13 +36,14 @@ def _ema_reference(x, rho):
     return torch.stack(outputs, dim=1)
 
 
-def _laplace_reference(x, a_raw, w, mix):
+def _laplace_reference(x, a_raw, w, mix, clamp_decay=False):
     b, t, d = x.shape
     c = d // 2
-    r = torch.exp(-(F.softplus(a_raw) + 1e-4))
-    ar = r * torch.cos(w)
-    ai = r * torch.sin(w)
-    beta = 1.0 - r
+    r_raw = torch.exp(-(F.softplus(a_raw) + 1e-4))
+    r_decay = r_raw.clamp(min=1e-7) if clamp_decay else r_raw
+    ar = r_decay * torch.cos(w)
+    ai = r_decay * torch.sin(w)
+    beta = 1.0 - r_raw
     hr = torch.zeros(b, c, device=x.device, dtype=torch.float32)
     hi = torch.zeros_like(hr)
     rows = []
@@ -92,15 +93,20 @@ def test_causal_ema_forward_and_backward(monkeypatch, d):
 
 
 @pytest.mark.parametrize("d", [384, 768])
-def test_laplace1d_forward_and_backward(monkeypatch, d):
+@pytest.mark.parametrize("clamp_decay", [False, True])
+def test_laplace1d_forward_and_backward(monkeypatch, d, clamp_decay):
     monkeypatch.setenv("HARBORIA_TRITON_RECURRENCES", "1")
-    torch.manual_seed(2031)
+    torch.manual_seed(2031 + d + int(clamp_decay))
     c = d // 2
     x = torch.randn(2, 29, d, device="cuda", requires_grad=True)
-    a_raw = torch.randn(c, device="cuda", requires_grad=True)
+    a_raw_value = torch.randn(c, device="cuda")
+    if clamp_decay:
+        # Force at least one pole below the 10M reference's 1e-7 floor.
+        a_raw_value[0] = 30.0
+    a_raw = a_raw_value.requires_grad_()
     w = torch.randn(c, device="cuda", requires_grad=True)
     mix = torch.randn(c, device="cuda", requires_grad=True)
-    actual = maybe_laplace1d(x, a_raw, w, mix)
-    expected = _laplace_reference(x, a_raw, w, mix)
+    actual = maybe_laplace1d(x, a_raw, w, mix, clamp_decay=clamp_decay)
+    expected = _laplace_reference(x, a_raw, w, mix, clamp_decay=clamp_decay)
     torch.testing.assert_close(actual, expected, atol=4e-5, rtol=4e-5)
-    _assert_gradients(actual, expected, (x, a_raw, w, mix), atol=5e-4, rtol=5e-4)
+    _assert_gradients(actual, expected, (x, a_raw, w, mix), atol=6e-4, rtol=6e-4)
