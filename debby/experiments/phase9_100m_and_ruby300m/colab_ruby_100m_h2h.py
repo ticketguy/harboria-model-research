@@ -1020,6 +1020,8 @@ def main():
                     help="Validation checkpoint interval in optimizer steps")
     ap.add_argument("--eval_windows", type=int, default=4,
                     help="Number of fixed-window CE validation windows per checkpoint")
+    ap.add_argument("--resume", action="store_true",
+                    help="Reuse the seed-99 model-specific Ruby LR sweep cache when its signature matches")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--ckpt_chunk", type=int, default=64)
     ap.add_argument("--data_dir", type=str, default="data_100m")
