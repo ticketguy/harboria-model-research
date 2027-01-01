@@ -66,7 +66,7 @@ if HAS_TRITON:
             WD + pid_g * D * R + oo[None, :] * R + rr[:, None],
             mask=(oo[None, :] < D) & (rr[:, None] < R),
             other=0,
-        )
+        ).to(tl.float32)
         out = tl.dot(hidden, wd)
         tl.store(
             Y + (rows[:, None] * G + pid_g) * D + oo[None, :],
