@@ -233,7 +233,9 @@ class SwiGLUFFN(nn.Module):
 def causal_ema_prev(x: torch.Tensor, rho: torch.Tensor) -> torch.Tensor:
     """Exact shifted causal EMA. Prefer the shared Triton recurrence on CUDA."""
     if _maybe_causal_ema_prev is not None:
-        native = _maybe_causal_ema_prev(x, rho)
+        # Match the 10M FFT reference's bounded EMA decay parameter.
+        rho_native = rho.float().clamp(1e-6, 1.0 - 1e-6)
+        native = _maybe_causal_ema_prev(x, rho_native)
         if native is not None:
             return native
     b, t, d = x.shape
@@ -283,7 +285,9 @@ class Laplace1DBank(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if _maybe_laplace1d is not None:
-            native = _maybe_laplace1d(x, self.a_raw, self.w, self.mix)
+            # Match the 10M FFT reference: clamp r only in the kernel decay,
+            # while retaining the original beta = 1 - r_raw input coefficient.
+            native = _maybe_laplace1d(x, self.a_raw, self.w, self.mix, clamp_decay=True)
             if native is not None:
                 return native
         b, t, d = x.shape
@@ -2374,7 +2378,8 @@ class ClaireRFLMBlock(nn.Module):
             ):
                 # Exact diagonal recurrence h_t = ah_t * h_{t-1} + (1-ah_t)*c_t.
                 h_seq = _affine_scan(
-                    ah.contiguous(), b.contiguous(), h.float().contiguous(), repeat_a=1
+                    ah.clamp(min=1e-6).contiguous(), b.contiguous(),
+                    h.float().contiguous(), repeat_a=1
                 )
             else:
                 logAh = torch.cumsum(torch.log(ah.clamp(min=1e-6)), dim=1)
