@@ -880,6 +880,11 @@ def _eval_ruby_lr_candidate_100m(
                 logits, aux = model(x)
                 ce = F.cross_entropy(logits.reshape(-1, spec.vocab), y.reshape(-1))
                 loss = (ce + (0.01 * aux if spec.ffn_type == "hbc_slab" else 0.0)) / float(args.grad_accum)
+            if not torch.isfinite(loss):
+                del model, optimizer
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
+                return 99.0
             scaler.scale(loss).backward()
         scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -892,7 +897,7 @@ def _eval_ruby_lr_candidate_100m(
     del model, optimizer
     if device.type == "cuda":
         torch.cuda.empty_cache()
-    return float(val_ce)
+    return float(val_ce) if math.isfinite(val_ce) else 99.0
 
 
 def run_ruby_lr_sweep_100m(
@@ -949,6 +954,8 @@ def run_ruby_lr_sweep_100m(
             print(f"[Ruby LR Sweep] {key} lr={lr:.2e} -> val_ce={val_ce:.5f}", flush=True)
             if val_ce < best_ce:
                 best_lr, best_ce = lr, val_ce
+        if best_lr is None or best_ce >= 99.0:
+            raise RuntimeError(f"All LR candidates failed for {key}; inspect sweep logs before training.")
         report["selected_lrs"][key] = float(best_lr)
         print(f"[Ruby LR Sweep] SELECTED {key}: lr={best_lr:.2e} (val_ce={best_ce:.5f})", flush=True)
 
