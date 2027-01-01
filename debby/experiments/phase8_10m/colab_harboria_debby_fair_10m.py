@@ -2341,12 +2341,23 @@ class ClaireRFLMBlock(nn.Module):
             v = torch.tanh(self.Wv(xc))
             p = (g * sa).float()
             a = (1.0 - p).clamp(min=1e-6)
-            logA = torch.cumsum(torch.log(a), dim=1)                 # (B,C,K)
-            A = torch.exp(logA)
-            W = torch.exp(logA.unsqueeze(2) - logA.unsqueeze(1)) * msk[None, :, :, None]
             pv = p.unsqueeze(-1) * v.float().unsqueeze(2)            # (B,C,K,m)
-            Bterm = torch.einsum('btsk,bski->btki', W, pv)
-            M_seq = A.unsqueeze(-1) * M.float().unsqueeze(1) + Bterm # (B,C,K,m)
+            if (
+                _affine_scan is not None and xc.is_cuda
+                and os.getenv("HARBORIA_TRITON_RECURRENCES", "0") == "1"
+            ):
+                # Exact recurrence M_t[k,:] = a_t[k] * M_{t-1}[k,:] + p_t[k] * v_t[:].
+                M_seq = _affine_scan(
+                    a.contiguous(), pv.reshape(B, Cc, self.K * self.m).contiguous(),
+                    M.float().reshape(B, self.K * self.m).contiguous(),
+                    repeat_a=self.m,
+                ).reshape(B, Cc, self.K, self.m)
+            else:
+                logA = torch.cumsum(torch.log(a), dim=1)                 # (B,C,K)
+                A = torch.exp(logA)
+                W = torch.exp(logA.unsqueeze(2) - logA.unsqueeze(1)) * msk[None, :, :, None]
+                Bterm = torch.einsum('btsk,bski->btki', W, pv)
+                M_seq = A.unsqueeze(-1) * M.float().unsqueeze(1) + Bterm # (B,C,K,m)
             M = M_seq[:, -1].to(x.dtype)
             # --- content-addressed read over K registers ---
             q = self.Wq(xc).float()
@@ -2357,10 +2368,19 @@ class ClaireRFLMBlock(nn.Module):
             ah = torch.sigmoid(self.Wha(xc) + self.Whar(r)).float()
             c = torch.tanh(self.Whc(xc) + self.Whcr(r)).float()
             b = (1.0 - ah) * c
-            logAh = torch.cumsum(torch.log(ah.clamp(min=1e-6)), dim=1)
-            Ah = torch.exp(logAh)
-            Wh = torch.exp(logAh.unsqueeze(2) - logAh.unsqueeze(1)) * msk[None, :, :, None]
-            h_seq = Ah * h.float().unsqueeze(1) + torch.einsum('btsh,bsh->bth', Wh, b)
+            if (
+                _affine_scan is not None and xc.is_cuda
+                and os.getenv("HARBORIA_TRITON_RECURRENCES", "0") == "1"
+            ):
+                # Exact diagonal recurrence h_t = ah_t * h_{t-1} + (1-ah_t)*c_t.
+                h_seq = _affine_scan(
+                    ah.contiguous(), b.contiguous(), h.float().contiguous(), repeat_a=1
+                )
+            else:
+                logAh = torch.cumsum(torch.log(ah.clamp(min=1e-6)), dim=1)
+                Ah = torch.exp(logAh)
+                Wh = torch.exp(logAh.unsqueeze(2) - logAh.unsqueeze(1)) * msk[None, :, :, None]
+                h_seq = Ah * h.float().unsqueeze(1) + torch.einsum('btsh,bsh->bth', Wh, b)
             h = h_seq[:, -1].to(x.dtype)
             h_seq = h_seq.to(x.dtype)
             # --- FFN on z = [x; r; h] with residual ---
