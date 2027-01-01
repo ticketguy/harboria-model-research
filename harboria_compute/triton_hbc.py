@@ -44,17 +44,17 @@ if HAS_TRITON:
                 X + (rows[:, None] * G + pid_g) * D + ds[None, :],
                 mask=(rows[:, None] < N) & (ds[None, :] < D),
                 other=0,
-            )
+            ).to(tl.float32)
             wg = tl.load(
                 WG + pid_g * R * D + rr[None, :] * D + ds[:, None],
                 mask=(rr[None, :] < R) & (ds[:, None] < D),
                 other=0,
-            )
+            ).to(tl.float32)
             wu = tl.load(
                 WU + pid_g * R * D + rr[None, :] * D + ds[:, None],
                 mask=(rr[None, :] < R) & (ds[:, None] < D),
                 other=0,
-            )
+            ).to(tl.float32)
             acc_g += tl.dot(x, wg)
             acc_u += tl.dot(x, wu)
 
@@ -209,21 +209,24 @@ class _GroupedHBCStage(torch.autograd.Function):
     @staticmethod
     def backward(ctx, grad_out):
         x, w_gate, w_up, w_down = ctx.saved_tensors
-        xg = x.transpose(0, 1).contiguous()
-        dog = grad_out.transpose(0, 1).contiguous()
-        gate = torch.bmm(xg, w_gate.transpose(1, 2))
-        up = torch.bmm(xg, w_up.transpose(1, 2))
+        xg = x.float().transpose(0, 1).contiguous()
+        dog = grad_out.float().transpose(0, 1).contiguous()
+        wg = w_gate.float()
+        wu = w_up.float()
+        wd = w_down.float()
+        gate = torch.bmm(xg, wg.transpose(1, 2))
+        up = torch.bmm(xg, wu.transpose(1, 2))
         hidden = torch.nn.functional.silu(gate) * up
-        grad_hidden = torch.bmm(dog, w_down)
+        grad_hidden = torch.bmm(dog, wd)
         sig = torch.sigmoid(gate)
         grad_gate = grad_hidden * up * sig * (1.0 + gate * (1.0 - sig))
         grad_up = grad_hidden * torch.nn.functional.silu(gate)
         grad_x = (
-            torch.bmm(grad_gate, w_gate) + torch.bmm(grad_up, w_up)
-        ).transpose(0, 1).contiguous()
-        grad_w_gate = torch.bmm(grad_gate.transpose(1, 2), xg)
-        grad_w_up = torch.bmm(grad_up.transpose(1, 2), xg)
-        grad_w_down = torch.bmm(dog.transpose(1, 2), hidden)
+            torch.bmm(grad_gate, wg) + torch.bmm(grad_up, wu)
+        ).transpose(0, 1).contiguous().to(x.dtype)
+        grad_w_gate = torch.bmm(grad_gate.transpose(1, 2), xg).to(w_gate.dtype)
+        grad_w_up = torch.bmm(grad_up.transpose(1, 2), xg).to(w_up.dtype)
+        grad_w_down = torch.bmm(dog.transpose(1, 2), hidden).to(w_down.dtype)
         return grad_x, grad_w_gate, grad_w_up, grad_w_down
 
 
