@@ -7,6 +7,7 @@ PyTorch reference scan.
 from __future__ import annotations
 
 from typing import List, Tuple
+import os
 
 import torch
 
@@ -486,7 +487,8 @@ def khl_v3_hph_scan(
     falling back seamlessly to bit-exact PyTorch reference on CPU or unsupported dims.
     """
     t_len, bh, d = q.shape
-    if HAS_TRITON and USE_TRITON_KHL and q.is_cuda and d in (8, 16, 32) and t_len > 0:
+    enabled = os.getenv("HARBORIA_TRITON_KHL", "1") == "1"
+    if HAS_TRITON and USE_TRITON_KHL and enabled and q.is_cuda and d in (8, 16, 32) and t_len > 0:
         o_stack, st_stack = _KHLv3TritonFn.apply(q, k, v, lam, wg, gam, tau, s0, return_state)
         if return_state:
             return o_stack, st_stack
