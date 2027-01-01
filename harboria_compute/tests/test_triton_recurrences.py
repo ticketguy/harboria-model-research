@@ -40,6 +40,8 @@ def _laplace_reference(x, a_raw, w, mix):
     b, t, d = x.shape
     c = d // 2
     r = torch.exp(-(F.softplus(a_raw) + 1e-4))
+    ar = r * torch.cos(w)
+    ai = r * torch.sin(w)
     beta = 1.0 - r
     hr = torch.zeros(b, c, device=x.device, dtype=torch.float32)
     hi = torch.zeros_like(hr)
@@ -47,8 +49,8 @@ def _laplace_reference(x, a_raw, w, mix):
     for step in range(t):
         xr = x[:, step, 0::2].float()
         xi = x[:, step, 1::2].float()
-        nr = r.cos() * hr - r.sin() * hi + beta * xr
-        ni = r.sin() * hr + r.cos() * hi + beta * xi
+        nr = ar * hr - ai * hi + beta * xr
+        ni = ai * hr + ar * hi + beta * xi
         hr, hi = nr, ni
         row = torch.stack((mix * hr, mix * hi), dim=-1).reshape(b, d)
         rows.append(row)
