@@ -3636,6 +3636,8 @@ def run_ruby_model_lr_sweep(chosen, args, tr_data, va_data, device, data_fingerp
             print(f"[Ruby LR Sweep] {model_key} lr={lr:.2e} -> val_bpb={val_bpb:.5f}", flush=True)
             if val_bpb < best_val:
                 best_lr, best_val = lr, val_bpb
+        if best_lr is None or best_val >= 99.0:
+            raise RuntimeError(f"All LR candidates failed for {model_key}; inspect sweep logs before training.")
         report["selected_lrs"][model_key] = float(best_lr)
         print(f"[Ruby LR Sweep] SELECTED {model_key}: lr={best_lr:.2e} (val_bpb={best_val:.5f})", flush=True)
 
