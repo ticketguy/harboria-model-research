@@ -2780,12 +2780,13 @@ def verify_all_models():
     print(f"\n[ALL {len(MODEL_SPECS)} MODELS, 8 KERNEL CHECKS & LIVE STATE ALLOCATION ACCOUNTING PASSED]")
 
 
-def verify_ruby_models():
-    """Ruby-only smoke verification; deliberately excludes standalone Debby models."""
-    print("=== Ruby-only 10M verification (RoPE anchor + HBC + HBC-Slab) ===")
+def verify_active_10m_models():
+    """Verify active independent lines only: RoPE, Sloane, Ruby and Claire."""
+    print("=== Active 10M verification (RoPE + Sloane + Ruby + Claire; Debby standalone paths excluded) ===")
     torch.manual_seed(0)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    keys = ("rope_99m", "ruby_v1_hbc", "ruby_v1_hbc_slab")
+    keys = ("rope_99m", "sloane_v04b_nb", "sloane_v04b",
+            "ruby_v1_hbc", "ruby_v1_hbc_slab", "rf_lm")
     toks = torch.randint(0, 256, (2, 16), device=device)
     tgts = torch.randint(0, 256, (2, 16), device=device)
     for key in keys:
@@ -2802,7 +2803,7 @@ def verify_ruby_models():
         )
         assert grads_ok, f"Non-finite gradient in {key}"
         n_params = sum(p.numel() for p in model.parameters())
-        print(f"[Ruby Verify] {key}: params={n_params:,} loss={loss.item():.4f} finite_grads=PASS")
+        print(f"[Active 10M Verify] {key}: params={n_params:,} loss={loss.item():.4f} finite_grads=PASS")
         del model
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -2816,7 +2817,7 @@ def verify_ruby_models():
         err = (z.float() - x.float()).abs().max().item()
         print(f"[Ruby Verify] ortho_hadamard dtype={dtype}: inverse_error={err:.3e}")
         assert err < tol, f"Hadamard inverse failed for {dtype}: {err}"
-    print("[Ruby Verify] PASS (Ruby models only; no standalone Debby models were built)")
+    print("[Active 10M Verify] PASS (Sloane, Ruby and Claire included; standalone Debby models not built)")
 
 
 # ============================================================================
@@ -3418,8 +3419,17 @@ def select_models(spec: str):
         keep = {"rope_99m", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
         return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "ruby_native10m":
-        # Ruby-only gate while the standalone Debby line is paused.
+        # Backward-compatible Ruby-only subset.
         keep = {"rope_99m", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
+        return [s for s in MODEL_SPECS if s[0] in keep]
+    if spec == "foundation10m":
+        # Active independent research lines; never pull standalone Debby candidates into this run.
+        keep = {
+            "rope_99m",
+            "sloane_v04b_nb", "sloane_v04b",
+            "ruby_v1_hbc", "ruby_v1_hbc_slab",
+            "rf_lm",
+        }
         return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "debby":
         return [s for s in MODEL_SPECS if s[2] in ("anchor", "individual", "combined")]
@@ -3738,15 +3748,16 @@ def main():
     ap.add_argument("--save_dir", type=str, default="harboria_debby_10m_runs")
     ap.add_argument("--gen_len", type=int, default=400, help="Bytes generated per prompt in Area 6 audit")
     ap.add_argument("--verify", action="store_true", help="Run exact math, param & state allocation verification")
-    ap.add_argument("--verify_ruby", action="store_true", help="Run only the Ruby HBC/HBC-Slab + RoPE smoke checks")
+    ap.add_argument("--verify_ruby", action="store_true", help="Legacy alias for active 10M model checks")
+    ap.add_argument("--verify_active", action="store_true", help="Verify RoPE + Sloane + Ruby + Claire; exclude standalone Debby models")
     args = ap.parse_args()
 
     global USE_TRITON_KHL
     if args.no_triton:
         USE_TRITON_KHL = False
 
-    if args.verify_ruby:
-        verify_ruby_models()
+    if args.verify_ruby or args.verify_active:
+        verify_active_10m_models()
         return
     if args.verify:
         verify_all_models()
