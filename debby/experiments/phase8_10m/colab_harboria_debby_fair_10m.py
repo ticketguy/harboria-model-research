@@ -3630,6 +3630,8 @@ def run_ruby_model_lr_sweep(chosen, args, tr_data, va_data, device, data_fingerp
                 model_key, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
                 args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
             )
+            if not math.isfinite(val_bpb):
+                val_bpb = 99.0
             report["results"][model_key][f"{lr:.2e}"] = round(val_bpb, 5)
             print(f"[Ruby LR Sweep] {model_key} lr={lr:.2e} -> val_bpb={val_bpb:.5f}", flush=True)
             if val_bpb < best_val:
