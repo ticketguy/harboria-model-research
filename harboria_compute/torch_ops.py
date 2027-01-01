@@ -27,11 +27,10 @@ def grouped_hbc_stage(
     Returns:
         [N, G, Dg]
 
-    The gate and up projections are concatenated along their output dimension,
-    computed in one batched GEMM, split, passed through SiLU multiplication,
-    and projected down in a second batched GEMM. This preserves the HBC stage
-    equations and parameter tensors while reducing three einsum operations to
-    two batched matrix multiplications.
+    When enabled on CUDA, use the fused Triton forward and backward kernels.
+    Otherwise, concatenate the gate/up projections into one batched GEMM, split,
+    apply the original SiLU product, and project down in a second batched GEMM.
+    Both paths preserve the HBC equations and parameter tensors.
     """
     if x_grouped.ndim != 3:
         raise ValueError(f"x_grouped must be [N,G,Dg], got {tuple(x_grouped.shape)}")
