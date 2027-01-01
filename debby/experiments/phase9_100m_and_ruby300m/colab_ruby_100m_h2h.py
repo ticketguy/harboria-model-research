@@ -910,16 +910,22 @@ def run_ruby_lr_sweep_100m(
         return {}
     cache_path = os.path.join(args.save_dir, "ruby_lr_sweep_seed99.json")
     signature = {
+        "protocol": "ruby-100m-model-lr-sweep-v1",
         "seed": RUBY_LR_SWEEP_SEED,
         "steps": args.lr_sweep_steps,
         "windows": args.lr_sweep_windows,
         "batch": args.batch,
         "grad_accum": args.grad_accum,
         "t_train": args.t_train,
+        "ckpt_chunk": args.ckpt_chunk,
         "amp": bool(use_amp),
         "device": torch.cuda.get_device_name(0) if (device.type == "cuda") else "cpu",
+        "torch_version": str(torch.__version__),
+        "cuda_version": str(torch.version.cuda) if torch.version.cuda else None,
         "train_len": len(tr_data),
         "valid_len": len(va_data),
+        "train_sha256": hashlib.sha256(memoryview(tr_data.detach().cpu().contiguous().numpy())).hexdigest(),
+        "valid_sha256": hashlib.sha256(memoryview(va_data.detach().cpu().contiguous().numpy())).hexdigest(),
         "models": ruby_keys,
         "grid": RUBY_LR_SWEEP_GRID,
     }
