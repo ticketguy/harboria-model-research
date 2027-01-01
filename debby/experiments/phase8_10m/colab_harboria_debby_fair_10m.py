@@ -80,9 +80,19 @@ import torch.nn.functional as F
 try:
     from harboria_compute import grouped_hbc_stage as _grouped_hbc_stage
     from harboria_compute import maybe_native_hadamard as _maybe_native_hadamard
+    from harboria_compute import maybe_cold_slab_dispatch as _maybe_cold_slab_dispatch
+    from harboria_compute import maybe_causal_ema_prev as _maybe_causal_ema_prev
+    from harboria_compute import maybe_laplace1d as _maybe_laplace1d
+    from harboria_compute import affine_scan as _affine_scan
+    from harboria_compute import khl_v3_hph_scan as _shared_khl_v3_hph_scan
 except ImportError:
     _grouped_hbc_stage = None
     _maybe_native_hadamard = None
+    _maybe_cold_slab_dispatch = None
+    _maybe_causal_ema_prev = None
+    _maybe_laplace1d = None
+    _affine_scan = None
+    _shared_khl_v3_hph_scan = None
 
 try:
     import triton
@@ -221,7 +231,11 @@ class SwiGLUFFN(nn.Module):
 
 
 def causal_ema_prev(x: torch.Tensor, rho: torch.Tensor) -> torch.Tensor:
-    """Exact shifted causal EMA c_prev[t] (p5_engine.c:880-887) via O(T log T) FFT."""
+    """Exact shifted causal EMA. Prefer the shared Triton recurrence on CUDA."""
+    if _maybe_causal_ema_prev is not None:
+        native = _maybe_causal_ema_prev(x, rho)
+        if native is not None:
+            return native
     b, t, d = x.shape
     if t <= 1:
         return torch.zeros_like(x)
@@ -268,6 +282,10 @@ class Laplace1DBank(nn.Module):
         self.mix = nn.Parameter(torch.full((c,), 0.25))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if _maybe_laplace1d is not None:
+            native = _maybe_laplace1d(x, self.a_raw, self.w, self.mix)
+            if native is not None:
+                return native
         b, t, d = x.shape
         c = self.c
         dtype = x.dtype
@@ -875,6 +893,8 @@ def khl_v3_hph_scan(
     falling back seamlessly to bit-exact PyTorch reference on CPU or unsupported dims.
     """
     t_len, bh, d = q.shape
+    if _shared_khl_v3_hph_scan is not None:
+        return _shared_khl_v3_hph_scan(q, k, v, lam, wg, gam, tau, s0, return_state)
     if HAS_TRITON and USE_TRITON_KHL and q.is_cuda and d in (8, 16, 32) and t_len > 0:
         o_stack, st_stack = _KHLv3TritonFn.apply(q, k, v, lam, wg, gam, tau, s0, return_state)
         if return_state:
@@ -926,6 +946,12 @@ def fwht_last(x: torch.Tensor) -> torch.Tensor:
 
 
 def wave_fwd(x: torch.Tensor) -> torch.Tensor:
+    # Sloane OA-2's wave map is the same orthogonal transform as Ruby's
+    # Hadamard mixer. Share the native kernel without changing the equations.
+    if _maybe_native_hadamard is not None:
+        native = _maybe_native_hadamard(x)
+        if native is not None:
+            return native
     d = x.shape[-1]
     p = d // 3
     y = fwht_last(x.view(*x.shape[:-1], 3, p))
@@ -1121,18 +1147,26 @@ class HBCSlabFFN(nn.Module):
         one_hot = F.one_hot(tk_idx, num_classes=self.n_chunks).float().sum(dim=1) / float(self.top_k)
         aux_balance = float(self.n_chunks) * (probs_full.mean(dim=0) * one_hot.mean(dim=0)).sum()
 
-        # Execute ONLY active cold slabs (grouped by slab for zero wasted FLOPs)
-        c_hat = x_flat.new_zeros(n, self.top_k, d)
-        for m in range(self.n_chunks):
-            mask = (tk_idx == m)
-            if not mask.any():
-                continue
-            tok_i, slot_j = mask.nonzero(as_tuple=True)
-            xm = x_flat[tok_i]                                          # [cnt, D]
-            gm = F.linear(xm, self.c_wg[m])
-            um = F.linear(xm, self.c_wu[m])
-            cm = F.linear(F.silu(gm) * um, self.c_wd[m])
-            c_hat[tok_i, slot_j] = ortho_hadamard(cm)
+        # Route-native sparse execution: one GPU program per (token, top-k
+        # route). This removes per-expert mask.any()/nonzero() synchronization.
+        c_hat = _maybe_cold_slab_dispatch(
+            x_flat, self.c_wg, self.c_wu, self.c_wd, tk_idx
+        ) if _maybe_cold_slab_dispatch is not None else None
+        if c_hat is not None:
+            c_hat = ortho_hadamard(c_hat)
+        else:
+            # Exact PyTorch reference fallback for CPU / missing Triton.
+            c_hat = x_flat.new_zeros(n, self.top_k, d)
+            for m in range(self.n_chunks):
+                mask = (tk_idx == m)
+                if not mask.any():
+                    continue
+                tok_i, slot_j = mask.nonzero(as_tuple=True)
+                xm = x_flat[tok_i]
+                gm = F.linear(xm, self.c_wg[m])
+                um = F.linear(xm, self.c_wu[m])
+                cm = F.linear(F.silu(gm) * um, self.c_wd[m])
+                c_hat[tok_i, slot_j] = ortho_hadamard(cm)
 
         # Unified State-Conditioned Cross-Coordinator + pairwise slab cross-talk
         w_c = tk_p.unsqueeze(-1) * c_hat                                # [N, k, D]
