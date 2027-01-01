@@ -3587,7 +3587,7 @@ def run_lr_fairness_sweep(
 RUBY_MODEL_LR_SWEEP_GRID = [3.0e-4, 5.0e-4, 7.5e-4, 1.0e-3, 1.5e-3, 2.0e-3, 3.0e-3]
 
 
-def run_ruby_model_lr_sweep(chosen, args, tr_data, va_data, device) -> Dict[str, float]:
+def run_ruby_model_lr_sweep(chosen, args, tr_data, va_data, device, data_fingerprint=None) -> Dict[str, float]:
     """Independently tune only the two Ruby FFN variants on held-out seed 99."""
     ruby_keys = [item[0] for item in chosen if item[0] in ("ruby_v1_hbc", "ruby_v1_hbc_slab")]
     if not ruby_keys:
@@ -3606,6 +3606,10 @@ def run_ruby_model_lr_sweep(chosen, args, tr_data, va_data, device) -> Dict[str,
         "device": torch.cuda.get_device_name(0) if (device.type == "cuda") else "cpu",
         "train_len": int(len(tr_data)),
         "valid_len": int(len(va_data)),
+        "data_fingerprint": data_fingerprint or {},
+        "native_cuda": os.getenv("HARBORIA_NATIVE_CUDA", "0") == "1" and device.type == "cuda",
+        "torch_version": str(torch.__version__),
+        "cuda_version": str(torch.version.cuda) if torch.version.cuda else None,
         "models": ruby_keys,
         "grid": RUBY_MODEL_LR_SWEEP_GRID,
     }
@@ -3714,7 +3718,9 @@ def main():
     chosen = select_models(args.models)
     if args.lr_sweep:
         args.rope_lr, args.hb_lr, _ = run_lr_fairness_sweep(chosen, args, tr_data, va_data, device)
-    ruby_model_lrs = run_ruby_model_lr_sweep(chosen, args, tr_data, va_data, device) if args.ruby_lr_sweep else {}
+    ruby_model_lrs = run_ruby_model_lr_sweep(
+        chosen, args, tr_data, va_data, device, data_fingerprint=data_fingerprint
+    ) if args.ruby_lr_sweep else {}
     print(f"[LR Config] RoPE={args.rope_lr:.2e} | shared non-Ruby fallback={args.hb_lr:.2e} | Ruby overrides={ruby_model_lrs}")
     seeds = DEFAULT_SEEDS[: args.seeds] if args.seeds <= len(DEFAULT_SEEDS) else [42 + 100 * i for i in range(args.seeds)]
     all_records: Dict[str, List[dict]] = {s[0]: [] for s in chosen}
@@ -3749,6 +3755,9 @@ def main():
                 "skip_ood": bool(args.skip_ood),
                 "ood_bytes": int(len(ood_data)) if ood_data is not None else 0,
                 "device": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
+                "native_cuda": os.getenv("HARBORIA_NATIVE_CUDA", "0") == "1" and device.type == "cuda",
+                "torch_version": str(torch.__version__),
+                "cuda_version": str(torch.version.cuda) if torch.version.cuda else None,
                 **data_fingerprint,
             }
             if args.resume and os.path.exists(rec_path):
