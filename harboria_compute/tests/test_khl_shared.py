@@ -14,9 +14,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_shared_khl_v3_forward_and_backward():
-    torch.manual_seed(2032)
-    t, bh, d = 37, 4, 16
+@pytest.mark.parametrize("d", [8, 16, 32])
+def test_shared_khl_v3_forward_and_backward(d):
+    torch.manual_seed(2032 + d)
+    t, bh = 37, 4
     q = torch.randn(t, bh, d, device="cuda", requires_grad=True)
     k = torch.randn(t, bh, d, device="cuda", requires_grad=True)
     v = torch.randn(t, bh, d, device="cuda", requires_grad=True)
