@@ -1006,6 +1006,7 @@ def verify_ruby_100m():
     """Verify the two Ruby variants only; do not instantiate Combo A or standalone Debby."""
     print("=== Ruby-only 100M verification (HBC 50% + HBC-Slab) ===")
     torch.manual_seed(0)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     for key in ("ruby_v1_hbc", "ruby_v1_hbc_slab"):
         spec = SPECS_100M[key]
         full = Ruby100MLM(spec, ckpt_chunk=16)
