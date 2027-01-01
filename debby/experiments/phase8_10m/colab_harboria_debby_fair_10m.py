@@ -2730,11 +2730,13 @@ def verify_ruby_models():
     """Ruby-only smoke verification; deliberately excludes standalone Debby models."""
     print("=== Ruby-only 10M verification (RoPE anchor + HBC + HBC-Slab) ===")
     torch.manual_seed(0)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     keys = ("rope_99m", "ruby_v1_hbc", "ruby_v1_hbc_slab")
-    toks = torch.randint(0, 256, (2, 16))
-    tgts = torch.randint(0, 256, (2, 16))
+    toks = torch.randint(0, 256, (2, 16), device=device)
+    tgts = torch.randint(0, 256, (2, 16), device=device)
     for key in keys:
         disp, _, _, model = build_variant(key)
+        model = model.to(device)
         model.train()
         with torch.enable_grad():
             logits, aux = model(toks)
