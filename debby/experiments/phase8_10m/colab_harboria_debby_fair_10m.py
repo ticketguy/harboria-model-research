@@ -3664,7 +3664,8 @@ def main():
     ap.add_argument("--no_amp", action="store_true")
     ap.add_argument("--no_triton", action="store_true", help="Disable fused Triton KHL-v3 CUDA kernel")
     ap.add_argument("--compile", action="store_true", help="Enable torch.compile on CUDA")
-    ap.add_argument("--resume", action="store_true", help="Skip already-finished (model, seed) JSON logs")
+    ap.add_argument("--resume", action="store_true",
+                    help="Skip only completed model/seed runs whose full config, dataset hashes and checkpoint artifacts match")
     ap.add_argument("--skip_ood", action="store_true", help="Skip downloading Project Gutenberg OOD books")
     ap.add_argument("--skip_gen_audit", action="store_true", help="Skip Area 6 held-out generation quality audit")
     ap.add_argument("--gen_all_seeds", action="store_true", help="Run Area 6 generation audit on every seed (default: final seed)")
