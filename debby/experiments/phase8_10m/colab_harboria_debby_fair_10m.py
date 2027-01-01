@@ -893,7 +893,7 @@ def khl_v3_hph_scan(
     falling back seamlessly to bit-exact PyTorch reference on CPU or unsupported dims.
     """
     t_len, bh, d = q.shape
-    if _shared_khl_v3_hph_scan is not None:
+    if _shared_khl_v3_hph_scan is not None and USE_TRITON_KHL:
         return _shared_khl_v3_hph_scan(q, k, v, lam, wg, gam, tau, s0, return_state)
     if HAS_TRITON and USE_TRITON_KHL and q.is_cuda and d in (8, 16, 32) and t_len > 0:
         o_stack, st_stack = _KHLv3TritonFn.apply(q, k, v, lam, wg, gam, tau, s0, return_state)
@@ -3907,6 +3907,10 @@ def main():
                 "amp": not args.no_amp,
                 "compile": bool(args.compile),
                 "triton_khl": bool(HAS_TRITON and USE_TRITON_KHL and device.type == "cuda"),
+                "triton_hbc": os.getenv("HARBORIA_TRITON_HBC", "0") == "1" and device.type == "cuda",
+                "triton_slab": os.getenv("HARBORIA_TRITON_SLAB", "0") == "1" and device.type == "cuda",
+                "triton_recurrences": os.getenv("HARBORIA_TRITON_RECURRENCES", "0") == "1" and device.type == "cuda",
+                "compute_backend_schema": "harboria-compute-v2",
                 "chunk": int(args.chunk),
                 "n_val_win": int(args.n_val_win),
                 "gen_len": int(args.gen_len),
