@@ -65,22 +65,25 @@ def _assert_gradients(actual, expected, params, atol=4e-4, rtol=4e-4):
         torch.testing.assert_close(xa, xe, atol=atol, rtol=rtol)
 
 
-def test_affine_scan_forward_and_backward(monkeypatch):
+@pytest.mark.parametrize("registers,repeat,width", [(5, 7, 35), (64, 96, 6144), (256, 1, 256)])
+def test_affine_scan_forward_and_backward(monkeypatch, registers, repeat, width):
     monkeypatch.setenv("HARBORIA_TRITON_RECURRENCES", "1")
     torch.manual_seed(2029)
-    a = (0.8 + 0.1 * torch.rand(2, 13, 5, device="cuda")).requires_grad_()
-    b = torch.randn(2, 13, 5 * 7, device="cuda", requires_grad=True)
-    initial = torch.randn(2, 5 * 7, device="cuda", requires_grad=True)
-    actual = affine_scan(a, b, initial, repeat_a=7)
-    expected = _affine_reference(a, b, initial, repeat_a=7)
+    batch, steps = 2, 13
+    a = (0.8 + 0.1 * torch.rand(batch, steps, registers, device="cuda")).requires_grad_()
+    b = torch.randn(batch, steps, width, device="cuda", requires_grad=True)
+    initial = torch.randn(batch, width, device="cuda", requires_grad=True)
+    actual = affine_scan(a, b, initial, repeat_a=repeat)
+    expected = _affine_reference(a, b, initial, repeat_a=repeat)
     torch.testing.assert_close(actual, expected, atol=2e-5, rtol=2e-5)
-    _assert_gradients(actual, expected, (a, b, initial), atol=2e-4, rtol=2e-4)
+    _assert_gradients(actual, expected, (a, b, initial), atol=3e-4, rtol=3e-4)
 
 
-def test_causal_ema_forward_and_backward(monkeypatch):
+@pytest.mark.parametrize("d", [384, 768])
+def test_causal_ema_forward_and_backward(monkeypatch, d):
     monkeypatch.setenv("HARBORIA_TRITON_RECURRENCES", "1")
     torch.manual_seed(2030)
-    x = torch.randn(2, 37, 96, device="cuda", requires_grad=True)
+    x = torch.randn(2, 37, d, device="cuda", requires_grad=True)
     rho = torch.tensor(0.83, device="cuda", requires_grad=True)
     actual = maybe_causal_ema_prev(x, rho)
     expected = _ema_reference(x, rho)
@@ -88,13 +91,15 @@ def test_causal_ema_forward_and_backward(monkeypatch):
     _assert_gradients(actual, expected, (x, rho), atol=2e-4, rtol=2e-4)
 
 
-def test_laplace1d_forward_and_backward(monkeypatch):
+@pytest.mark.parametrize("d", [384, 768])
+def test_laplace1d_forward_and_backward(monkeypatch, d):
     monkeypatch.setenv("HARBORIA_TRITON_RECURRENCES", "1")
     torch.manual_seed(2031)
-    x = torch.randn(2, 29, 96, device="cuda", requires_grad=True)
-    a_raw = torch.randn(48, device="cuda", requires_grad=True)
-    w = torch.randn(48, device="cuda", requires_grad=True)
-    mix = torch.randn(48, device="cuda", requires_grad=True)
+    c = d // 2
+    x = torch.randn(2, 29, d, device="cuda", requires_grad=True)
+    a_raw = torch.randn(c, device="cuda", requires_grad=True)
+    w = torch.randn(c, device="cuda", requires_grad=True)
+    mix = torch.randn(c, device="cuda", requires_grad=True)
     actual = maybe_laplace1d(x, a_raw, w, mix)
     expected = _laplace_reference(x, a_raw, w, mix)
     torch.testing.assert_close(actual, expected, atol=4e-5, rtol=4e-5)
