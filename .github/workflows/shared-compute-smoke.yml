@@ -1,0 +1,67 @@
+name: Shared compute smoke tests
+
+on:
+  pull_request:
+    paths:
+      - "harboria_compute/**"
+      - "debby/experiments/phase8_10m/**"
+      - "debby/experiments/phase9_100m_and_ruby300m/**"
+      - ".github/workflows/shared-compute-smoke.yml"
+  push:
+    branches:
+      - main
+      - ruby-compute-core-and-independent-tuning
+    paths:
+      - "harboria_compute/**"
+      - "debby/experiments/phase8_10m/**"
+      - "debby/experiments/phase9_100m_and_ruby300m/**"
+      - ".github/workflows/shared-compute-smoke.yml"
+
+jobs:
+  cpu-fallback-and-syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile Python modules and experiment runners
+        run: |
+          python -m compileall -q harboria_compute
+          python -m py_compile debby/experiments/phase8_10m/colab_harboria_debby_fair_10m.py
+          python -m py_compile debby/experiments/phase9_100m_and_ruby300m/colab_ruby_100m_h2h.py
+      - name: Parse Colab notebooks and verify embedded runners
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          pairs = [
+              (
+                  Path("debby/experiments/phase8_10m/colab_harboria_debby_fair_10m.ipynb"),
+                  Path("debby/experiments/phase8_10m/colab_harboria_debby_fair_10m.py"),
+                  "%%writefile colab_harboria_debby_fair_10m.py\n",
+              ),
+              (
+                  Path("debby/experiments/phase9_100m_and_ruby300m/colab_ruby_100m_h2h.ipynb"),
+                  Path("debby/experiments/phase9_100m_and_ruby300m/colab_ruby_100m_h2h.py"),
+                  "%%writefile colab_ruby_100m_h2h.py\n",
+              ),
+          ]
+          for notebook_path, runner_path, prefix in pairs:
+              notebook = json.loads(notebook_path.read_text())
+              embedded = "".join(notebook["cells"][3]["source"])
+              assert embedded.startswith(prefix), notebook_path
+              assert embedded[len(prefix):] == runner_path.read_text(), (
+                  f"Embedded runner is stale: {notebook_path}"
+              )
+              print(f"PASS: {notebook_path} embeds {runner_path}")
+          PY
+      - name: Run CPU reference and fallback tests
+        run: python -m pytest -q harboria_compute/tests
