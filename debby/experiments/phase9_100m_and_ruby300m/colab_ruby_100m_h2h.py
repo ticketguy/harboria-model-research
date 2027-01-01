@@ -42,9 +42,17 @@ from torch.utils.checkpoint import checkpoint
 try:
     from harboria_compute import grouped_hbc_stage as _grouped_hbc_stage
     from harboria_compute import maybe_native_hadamard as _maybe_native_hadamard
+    from harboria_compute import maybe_cold_slab_dispatch as _maybe_cold_slab_dispatch
+    from harboria_compute import maybe_causal_ema_prev as _maybe_causal_ema_prev
+    from harboria_compute import maybe_laplace1d as _maybe_laplace1d
+    from harboria_compute import khl_v3_hph_scan as _shared_khl_v3_hph_scan
 except ImportError:
     _grouped_hbc_stage = None
     _maybe_native_hadamard = None
+    _maybe_cold_slab_dispatch = None
+    _maybe_causal_ema_prev = None
+    _maybe_laplace1d = None
+    _shared_khl_v3_hph_scan = None
 
 
 # ============================================================================
@@ -262,6 +270,10 @@ class HBCSlabFFN(nn.Module):
 # 3. KHL-v3 MIXER (WITH C=64 EXACT SEGMENT CHECKPOINTING) & RoPE MIXER
 # ============================================================================
 def causal_ema_prev(x: torch.Tensor, rho: torch.Tensor) -> torch.Tensor:
+    if _maybe_causal_ema_prev is not None:
+        native = _maybe_causal_ema_prev(x, rho)
+        if native is not None:
+            return native
     b, t, d = x.shape
     if t <= 1:
         return torch.zeros_like(x)
@@ -292,6 +304,10 @@ class Laplace1DBank(nn.Module):
         self.mix = nn.Parameter(torch.full((c,), 0.25))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if _maybe_laplace1d is not None:
+            native = _maybe_laplace1d(x, self.a_raw, self.w, self.mix)
+            if native is not None:
+                return native
         b, t, d = x.shape
         c = d // 2
         r = torch.exp(-(F.softplus(self.a_raw.float()) + 1e-4))
@@ -404,30 +420,44 @@ class KHLv3Mixer(nn.Module):
         s0_bh = self.s0.float().unsqueeze(0).expand(b, h).reshape(b * h, 1, 1)
         SP = torch.cat([eye * s0_bh, eye.expand(b * h, dh, dh).clone()], dim=1)
 
-        o_chunks, st_chunks = [], []
-        use_ckpt = self.training and torch.is_grad_enabled() and (t > self.ckpt_chunk)
-        for t0 in range(0, t, self.ckpt_chunk):
-            t1 = min(t, t0 + self.ckpt_chunk)
-            if use_ckpt:
-                SP, oc, sc = checkpoint(
-                    _khl_v3_chunk_step,
-                    SP, q_t[t0:t1], k_t[t0:t1], v_t[t0:t1],
-                    lam[t0:t1], wg[t0:t1], gam[t0:t1], tau[t0:t1],
-                    self.return_state, use_reentrant=False,
-                )
-            else:
-                SP, oc, sc = _khl_v3_chunk_step(
-                    SP, q_t[t0:t1], k_t[t0:t1], v_t[t0:t1],
-                    lam[t0:t1], wg[t0:t1], gam[t0:t1], tau[t0:t1],
-                    self.return_state,
-                )
-            o_chunks.append(oc)
+        if _shared_khl_v3_hph_scan is not None and q_t.is_cuda and dh in (8, 16, 32):
+            # Shared checkpointed Triton forward/backward: exact FP32 recurrence,
+            # with no Python token loop in the 100M model path.
+            scanned = _shared_khl_v3_hph_scan(
+                q_t, k_t, v_t, lam, wg, gam, tau, s0_bh.reshape(b * h),
+                return_state=self.return_state,
+            )
             if self.return_state:
-                st_chunks.append(sc)
+                o_khl, st_bh = scanned
+                st_feat = st_bh.reshape(t, b, h, 3).permute(1, 0, 3, 2).reshape(b, t, 3 * h).contiguous()
+            else:
+                o_khl, st_feat = scanned, None
+        else:
+            o_chunks, st_chunks = [], []
+            use_ckpt = self.training and torch.is_grad_enabled() and (t > self.ckpt_chunk)
+            for t0 in range(0, t, self.ckpt_chunk):
+                t1 = min(t, t0 + self.ckpt_chunk)
+                if use_ckpt:
+                    SP, oc, sc = checkpoint(
+                        _khl_v3_chunk_step,
+                        SP, q_t[t0:t1], k_t[t0:t1], v_t[t0:t1],
+                        lam[t0:t1], wg[t0:t1], gam[t0:t1], tau[t0:t1],
+                        self.return_state, use_reentrant=False,
+                    )
+                else:
+                    SP, oc, sc = _khl_v3_chunk_step(
+                        SP, q_t[t0:t1], k_t[t0:t1], v_t[t0:t1],
+                        lam[t0:t1], wg[t0:t1], gam[t0:t1], tau[t0:t1],
+                        self.return_state,
+                    )
+                o_chunks.append(oc)
+                if self.return_state:
+                    st_chunks.append(sc)
+            o_khl = torch.cat(o_chunks, dim=0)
+            st_feat = (torch.cat(st_chunks, dim=0).to(x.dtype).reshape(t, b, h, 3)
+                       .permute(1, 0, 3, 2).reshape(b, t, 3 * h).contiguous()) if self.return_state else None
 
-        o_khl = torch.cat(o_chunks, dim=0).to(x.dtype).reshape(t, b, d).transpose(0, 1).contiguous()
-        st_feat = (torch.cat(st_chunks, dim=0).to(x.dtype).reshape(t, b, h, 3)
-                   .permute(1, 0, 3, 2).reshape(b, t, 3 * h).contiguous()) if self.return_state else None
+        o_khl = o_khl.to(x.dtype).reshape(t, b, d).transpose(0, 1).contiguous()
         return self.wo(o_khl + self.lap(x)), st_feat
 
 
