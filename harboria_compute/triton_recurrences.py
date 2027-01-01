@@ -133,7 +133,8 @@ if HAS_TRITON:
 
     @triton.jit
     def _laplace_fwd(X, A_RAW, W, MIX, Y, PREV_RE, PREV_IM,
-                     T: tl.constexpr, C: tl.constexpr, BC: tl.constexpr):
+                     T: tl.constexpr, C: tl.constexpr, CLAMP_DECAY: tl.constexpr,
+                     BC: tl.constexpr):
         batch = tl.program_id(0)
         block = tl.program_id(1)
         c = block * BC + tl.arange(0, BC)
@@ -141,10 +142,14 @@ if HAS_TRITON:
         w = tl.load(W + c, mask=c < C, other=0).to(tl.float32)
         mix = tl.load(MIX + c, mask=c < C, other=0).to(tl.float32)
         softplus = tl.maximum(a_raw, 0.0) + tl.log(1.0 + tl.exp(-tl.abs(a_raw)))
-        r = tl.exp(-(softplus + 1.0e-4))
-        ar = r * tl.cos(w)
-        ai = r * tl.sin(w)
-        beta = 1.0 - r
+        r_raw = tl.exp(-(softplus + 1.0e-4))
+        if CLAMP_DECAY:
+            r_decay = tl.maximum(r_raw, 1.0e-7)
+        else:
+            r_decay = r_raw
+        ar = r_decay * tl.cos(w)
+        ai = r_decay * tl.sin(w)
+        beta = 1.0 - r_raw
         hr = tl.zeros((BC,), dtype=tl.float32)
         hi = tl.zeros((BC,), dtype=tl.float32)
         for t in range(0, T):
@@ -166,7 +171,8 @@ if HAS_TRITON:
     @triton.jit
     def _laplace_bwd(X, A_RAW, W, MIX, PREV_RE, PREV_IM, DOUT, DX,
                      DA_BATCH, DW_BATCH, DMIX_BATCH,
-                     T: tl.constexpr, C: tl.constexpr, BC: tl.constexpr):
+                     T: tl.constexpr, C: tl.constexpr, CLAMP_DECAY: tl.constexpr,
+                     BC: tl.constexpr):
         batch = tl.program_id(0)
         block = tl.program_id(1)
         c = block * BC + tl.arange(0, BC)
@@ -175,12 +181,18 @@ if HAS_TRITON:
         mix = tl.load(MIX + c, mask=c < C, other=0).to(tl.float32)
         softplus = tl.maximum(a_raw, 0.0) + tl.log(1.0 + tl.exp(-tl.abs(a_raw)))
         sig_a = 1.0 / (1.0 + tl.exp(-a_raw))
-        r = tl.exp(-(softplus + 1.0e-4))
+        r_raw = tl.exp(-(softplus + 1.0e-4))
+        if CLAMP_DECAY:
+            r_decay = tl.maximum(r_raw, 1.0e-7)
+            decay_grad = (r_raw > 1.0e-7).to(tl.float32)
+        else:
+            r_decay = r_raw
+            decay_grad = 1.0
         cw = tl.cos(w)
         sw = tl.sin(w)
-        ar = r * cw
-        ai = r * sw
-        beta = 1.0 - r
+        ar = r_decay * cw
+        ai = r_decay * sw
+        beta = 1.0 - r_raw
 
         carry_r = tl.zeros((BC,), dtype=tl.float32)
         carry_i = tl.zeros((BC,), dtype=tl.float32)
@@ -211,9 +223,9 @@ if HAS_TRITON:
             d_ar = g_r * prev_r + g_i * prev_i
             d_ai = -g_r * prev_i + g_i * prev_r
             d_beta = g_r * xr + g_i * xi
-            d_r_local = d_ar * cw + d_ai * sw - d_beta
-            grad_r += d_r_local * (-r * sig_a)
-            grad_w += d_ar * (-r * sw) + d_ai * (r * cw)
+            d_r_raw = decay_grad * (d_ar * cw + d_ai * sw) - d_beta
+            grad_r += d_r_raw * (-r_raw * sig_a)
+            grad_w += d_ar * (-r_decay * sw) + d_ai * (r_decay * cw)
             grad_mix += gy_r * h_r + gy_i * h_i
 
             tl.store(DX + (batch * T + t) * (2 * C) + 2 * c,
@@ -299,7 +311,7 @@ class _CausalEMAPrev(torch.autograd.Function):
 
 class _Laplace1D(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x, a_raw, w, mix):
+    def forward(ctx, x, a_raw, w, mix, clamp_decay: bool):
         b, t, d = x.shape
         c = d // 2
         y = torch.empty_like(x)
@@ -307,8 +319,9 @@ class _Laplace1D(torch.autograd.Function):
         prev_i = torch.empty_like(prev_r)
         _laplace_fwd[(b, triton.cdiv(c, 32))](
             x.contiguous(), a_raw.contiguous(), w.contiguous(), mix.contiguous(),
-            y, prev_r, prev_i, t, c, 32, num_warps=4,
+            y, prev_r, prev_i, t, c, clamp_decay, 32, num_warps=4,
         )
+        ctx.clamp_decay = clamp_decay
         ctx.save_for_backward(x, a_raw, w, mix, prev_r, prev_i)
         return y
 
@@ -324,12 +337,12 @@ class _Laplace1D(torch.autograd.Function):
         _laplace_bwd[(b, triton.cdiv(c, 32))](
             x.contiguous(), a_raw.contiguous(), w.contiguous(), mix.contiguous(),
             prev_r, prev_i, grad_out.contiguous(), dx,
-            da_batch, dw_batch, dm_batch, t, c, 32, num_warps=4,
+            da_batch, dw_batch, dm_batch, t, c, ctx.clamp_decay, 32, num_warps=4,
         )
         da = da_batch.sum(dim=0).to(a_raw.dtype)
         dw = dw_batch.sum(dim=0).to(w.dtype)
         dm = dm_batch.sum(dim=0).to(mix.dtype)
-        return dx, da, dw, dm
+        return dx, da, dw, dm, None
 
 
 def affine_scan(a: torch.Tensor, b: torch.Tensor, initial: torch.Tensor,
@@ -363,9 +376,16 @@ def maybe_causal_ema_prev(x: torch.Tensor, rho: torch.Tensor) -> Optional[torch.
 
 
 def maybe_laplace1d(x: torch.Tensor, a_raw: torch.Tensor,
-                    w: torch.Tensor, mix: torch.Tensor) -> Optional[torch.Tensor]:
+                    w: torch.Tensor, mix: torch.Tensor,
+                    clamp_decay: bool = False) -> Optional[torch.Tensor]:
+    """Use the Laplace recurrence; clamp_decay matches the 10M FFT reference's
+    r.clamp(min=1e-7) in the exponential kernel while retaining beta=1-r_raw.
+    The 100M FFT reference does not clamp and uses the default False.
+    """
     if not _enabled(x):
         return None
     if x.shape[-1] % 2:
         raise ValueError("Laplace1D expects an even feature width")
-    return _Laplace1D.apply(x.contiguous(), a_raw.contiguous(), w.contiguous(), mix.contiguous())
+    return _Laplace1D.apply(
+        x.contiguous(), a_raw.contiguous(), w.contiguous(), mix.contiguous(), bool(clamp_decay)
+    )
