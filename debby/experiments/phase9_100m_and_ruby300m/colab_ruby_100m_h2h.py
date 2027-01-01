@@ -1052,7 +1052,7 @@ def verify_ruby_100m():
             torch.cuda.empty_cache()
 
     for d in (384, 768):
-        x = torch.randn(2, 4, d)
+        x = torch.randn(2, 4, d, device=device)
         err = (ortho_hadamard(ortho_hadamard(x)) - x).abs().max().item()
         assert err < 1e-5, f"Hadamard self-inverse error {err} at D={d}"
         print(f"[Ruby Verify] Hadamard D={d}: inverse_error={err:.3e}")
