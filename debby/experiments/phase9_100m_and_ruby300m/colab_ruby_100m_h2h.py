@@ -916,6 +916,8 @@ def run_ruby_lr_sweep_100m(
         "batch": args.batch,
         "grad_accum": args.grad_accum,
         "t_train": args.t_train,
+        "amp": bool(use_amp),
+        "device": torch.cuda.get_device_name(0) if (device.type == "cuda") else "cpu",
         "train_len": len(tr_data),
         "valid_len": len(va_data),
         "models": ruby_keys,
