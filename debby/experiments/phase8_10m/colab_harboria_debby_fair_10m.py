@@ -2726,7 +2726,6 @@ def verify_all_models():
     print(f"\n[ALL {len(MODEL_SPECS)} MODELS, 8 KERNEL CHECKS & LIVE STATE ALLOCATION ACCOUNTING PASSED]")
 
 
-@torch.no_grad()
 def verify_ruby_models():
     """Ruby-only smoke verification; deliberately excludes standalone Debby models."""
     print("=== Ruby-only 10M verification (RoPE anchor + HBC + HBC-Slab) ===")
@@ -2737,9 +2736,9 @@ def verify_ruby_models():
     for key in keys:
         disp, _, _, model = build_variant(key)
         model.train()
-        logits, aux = model(toks)
-        loss = F.cross_entropy(logits.reshape(-1, 256), tgts.reshape(-1)) + 0.01 * aux
         with torch.enable_grad():
+            logits, aux = model(toks)
+            loss = F.cross_entropy(logits.reshape(-1, 256), tgts.reshape(-1)) + 0.01 * aux
             loss.backward()
         grads_ok = all(
             torch.isfinite(p.grad).all().item()
