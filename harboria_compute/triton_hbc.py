@@ -76,6 +76,83 @@ if HAS_TRITON:
 
 
     @triton.jit
+    def _grouped_hbc_backward_kernel(
+        X, WG, WU, WD, DY, DX, DWG, DWU, DWD,
+        N: tl.constexpr, G: tl.constexpr, D: tl.constexpr, R: tl.constexpr,
+        BM: tl.constexpr, BD: tl.constexpr, BR: tl.constexpr,
+    ):
+        pid_m = tl.program_id(0)
+        pid_g = tl.program_id(1)
+        rows = pid_m * BM + tl.arange(0, BM)
+        dd = tl.arange(0, BD)
+        rr = tl.arange(0, BR)
+
+        x = tl.load(
+            X + (rows[:, None] * G + pid_g) * D + dd[None, :],
+            mask=(rows[:, None] < N) & (dd[None, :] < D),
+            other=0,
+        ).to(tl.float32)
+        dy = tl.load(
+            DY + (rows[:, None] * G + pid_g) * D + dd[None, :],
+            mask=(rows[:, None] < N) & (dd[None, :] < D),
+            other=0,
+        ).to(tl.float32)
+
+        wg = tl.load(
+            WG + pid_g * R * D + rr[:, None] * D + dd[None, :],
+            mask=(rr[:, None] < R) & (dd[None, :] < D),
+            other=0,
+        ).to(tl.float32)
+        wu = tl.load(
+            WU + pid_g * R * D + rr[:, None] * D + dd[None, :],
+            mask=(rr[:, None] < R) & (dd[None, :] < D),
+            other=0,
+        ).to(tl.float32)
+        wd = tl.load(
+            WD + pid_g * D * R + dd[:, None] * R + rr[None, :],
+            mask=(dd[:, None] < D) & (rr[None, :] < R),
+            other=0,
+        ).to(tl.float32)
+
+        gate = tl.dot(x, tl.trans(wg))
+        up = tl.dot(x, tl.trans(wu))
+        hidden = (gate / (1.0 + tl.exp(-gate))) * up
+        grad_hidden = tl.dot(dy, wd)
+        sig = 1.0 / (1.0 + tl.exp(-gate))
+        grad_gate = grad_hidden * up * sig * (1.0 + gate * (1.0 - sig))
+        grad_up = grad_hidden * (gate * sig)
+
+        dx = tl.dot(grad_gate, wg) + tl.dot(grad_up, wu)
+        tl.store(
+            DX + (rows[:, None] * G + pid_g) * D + dd[None, :],
+            dx,
+            mask=(rows[:, None] < N) & (dd[None, :] < D),
+        )
+
+        dwg = tl.dot(tl.trans(grad_gate), x)
+        dwu = tl.dot(tl.trans(grad_up), x)
+        dwd = tl.dot(tl.trans(dy), hidden)
+        tl.atomic_add(
+            DWG + pid_g * R * D + rr[:, None] * D + dd[None, :],
+            dwg,
+            mask=(rr[:, None] < R) & (dd[None, :] < D),
+            sem="relaxed",
+        )
+        tl.atomic_add(
+            DWU + pid_g * R * D + rr[:, None] * D + dd[None, :],
+            dwu,
+            mask=(rr[:, None] < R) & (dd[None, :] < D),
+            sem="relaxed",
+        )
+        tl.atomic_add(
+            DWD + pid_g * D * R + dd[:, None] * R + rr[None, :],
+            dwd,
+            mask=(dd[:, None] < D) & (rr[None, :] < R),
+            sem="relaxed",
+        )
+
+
+    @triton.jit
     def _cold_slab_forward_kernel(
         X, WG, WU, WD, ROUTES, Y,
         N: tl.constexpr, K: tl.constexpr, M: tl.constexpr,
@@ -209,25 +286,27 @@ class _GroupedHBCStage(torch.autograd.Function):
     @staticmethod
     def backward(ctx, grad_out):
         x, w_gate, w_up, w_down = ctx.saved_tensors
-        xg = x.float().transpose(0, 1).contiguous()
-        dog = grad_out.float().transpose(0, 1).contiguous()
-        wg = w_gate.float()
-        wu = w_up.float()
-        wd = w_down.float()
-        gate = torch.bmm(xg, wg.transpose(1, 2))
-        up = torch.bmm(xg, wu.transpose(1, 2))
-        hidden = torch.nn.functional.silu(gate) * up
-        grad_hidden = torch.bmm(dog, wd)
-        sig = torch.sigmoid(gate)
-        grad_gate = grad_hidden * up * sig * (1.0 + gate * (1.0 - sig))
-        grad_up = grad_hidden * torch.nn.functional.silu(gate)
-        grad_x = (
-            torch.bmm(grad_gate, wg) + torch.bmm(grad_up, wu)
-        ).transpose(0, 1).contiguous().to(x.dtype)
-        grad_w_gate = torch.bmm(grad_gate.transpose(1, 2), xg).to(w_gate.dtype)
-        grad_w_up = torch.bmm(grad_up.transpose(1, 2), xg).to(w_up.dtype)
-        grad_w_down = torch.bmm(dog.transpose(1, 2), hidden).to(w_down.dtype)
-        return grad_x, grad_w_gate, grad_w_up, grad_w_down
+        n, groups, d_group = x.shape
+        rank = w_gate.shape[1]
+        grad_x = torch.empty_like(x)
+        grad_w_gate = torch.zeros_like(w_gate, dtype=torch.float32)
+        grad_w_up = torch.zeros_like(w_up, dtype=torch.float32)
+        grad_w_down = torch.zeros_like(w_down, dtype=torch.float32)
+        bm = 16
+        bd = triton.next_power_of_2(d_group)
+        br = triton.next_power_of_2(rank)
+        _grouped_hbc_backward_kernel[(triton.cdiv(n, bm), groups)](
+            x, w_gate, w_up, w_down, grad_out.contiguous(),
+            grad_x, grad_w_gate, grad_w_up, grad_w_down,
+            n, groups, d_group, rank, bm, bd, br,
+            num_warps=4,
+        )
+        return (
+            grad_x,
+            grad_w_gate.to(w_gate.dtype),
+            grad_w_up.to(w_up.dtype),
+            grad_w_down.to(w_down.dtype),
+        )
 
 
 class _ColdSlabDispatch(torch.autograd.Function):
