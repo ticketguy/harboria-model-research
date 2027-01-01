@@ -247,15 +247,22 @@ class HBCSlabFFN(nn.Module):
         one_hot = F.one_hot(tk_idx, num_classes=self.n_chunks).float().sum(dim=1) / float(self.top_k)
         aux_balance = float(self.n_chunks) * (probs_full.mean(dim=0) * one_hot.mean(dim=0)).sum()
 
-        c_hat = x_flat.new_zeros(n, self.top_k, d)
-        for m in range(self.n_chunks):
-            mask = (tk_idx == m)
-            if not mask.any():
-                continue
-            ti, sj = mask.nonzero(as_tuple=True)
-            xm = x_flat[ti]
-            cm = F.linear(F.silu(F.linear(xm, self.c_wg[m])) * F.linear(xm, self.c_wu[m]), self.c_wd[m])
-            c_hat[ti, sj] = ortho_hadamard(cm)
+        c_hat = _maybe_cold_slab_dispatch(
+            x_flat, self.c_wg, self.c_wu, self.c_wd, tk_idx
+        ) if _maybe_cold_slab_dispatch is not None else None
+        if c_hat is not None:
+            c_hat = ortho_hadamard(c_hat)
+        else:
+            # Exact PyTorch reference fallback for CPU / unavailable Triton.
+            c_hat = x_flat.new_zeros(n, self.top_k, d)
+            for m in range(self.n_chunks):
+                mask = (tk_idx == m)
+                if not mask.any():
+                    continue
+                ti, sj = mask.nonzero(as_tuple=True)
+                xm = x_flat[ti]
+                cm = F.linear(F.silu(F.linear(xm, self.c_wg[m])) * F.linear(xm, self.c_wu[m]), self.c_wd[m])
+                c_hat[ti, sj] = ortho_hadamard(cm)
 
         wc = tk_p.unsqueeze(-1) * c_hat
         u_cold = wc.sum(dim=1).view(b, t, d)
