@@ -1025,11 +1025,11 @@ def verify_ruby_100m():
             "r_group": 44,
             "r_chunk": 20,
         })
-        model = Ruby100MLM(mini_spec, ckpt_chunk=8)
+        model = Ruby100MLM(mini_spec, ckpt_chunk=8).to(device)
         model.train()
         optimizer = make_geo_optimizer(model, lr=6e-4)
-        inp = torch.randint(0, 512, (2, 20))
-        targets = torch.randint(0, 512, (2, 20))
+        inp = torch.randint(0, 512, (2, 20), device=device)
+        targets = torch.randint(0, 512, (2, 20), device=device)
         logits, aux, _ = model(inp, return_hidden=True)
         loss = F.cross_entropy(logits.reshape(-1, 512), targets.reshape(-1))
         if spec.ffn_type == "hbc_slab":
