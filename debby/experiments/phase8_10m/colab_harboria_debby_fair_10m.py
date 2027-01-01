@@ -2726,6 +2726,44 @@ def verify_all_models():
     print(f"\n[ALL {len(MODEL_SPECS)} MODELS, 8 KERNEL CHECKS & LIVE STATE ALLOCATION ACCOUNTING PASSED]")
 
 
+@torch.no_grad()
+def verify_ruby_models():
+    """Ruby-only smoke verification; deliberately excludes standalone Debby models."""
+    print("=== Ruby-only 10M verification (RoPE anchor + HBC + HBC-Slab) ===")
+    torch.manual_seed(0)
+    keys = ("rope_99m", "ruby_v1_hbc", "ruby_v1_hbc_slab")
+    toks = torch.randint(0, 256, (2, 16))
+    tgts = torch.randint(0, 256, (2, 16))
+    for key in keys:
+        disp, _, _, model = build_variant(key)
+        model.train()
+        logits, aux = model(toks)
+        loss = F.cross_entropy(logits.reshape(-1, 256), tgts.reshape(-1)) + 0.01 * aux
+        with torch.enable_grad():
+            loss.backward()
+        grads_ok = all(
+            torch.isfinite(p.grad).all().item()
+            for p in model.parameters() if p.grad is not None
+        )
+        assert grads_ok, f"Non-finite gradient in {key}"
+        n_params = sum(p.numel() for p in model.parameters())
+        print(f"[Ruby Verify] {key}: params={n_params:,} loss={loss.item():.4f} finite_grads=PASS")
+        del model
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    # Mathematical transform checks cover the 10M width and input-dtype path.
+    for dtype in (torch.float32, torch.float16):
+        x = torch.randn(2, 3, 384, dtype=dtype, device=("cuda" if torch.cuda.is_available() else "cpu"))
+        y = ortho_hadamard(x)
+        z = ortho_hadamard(y)
+        tol = 5e-4 if dtype == torch.float16 else 2e-5
+        err = (z.float() - x.float()).abs().max().item()
+        print(f"[Ruby Verify] ortho_hadamard dtype={dtype}: inverse_error={err:.3e}")
+        assert err < tol, f"Hadamard inverse failed for {dtype}: {err}"
+    print("[Ruby Verify] PASS (Ruby models only; no standalone Debby models were built)")
+
+
 # ============================================================================
 # EXACT PAIRED STATISTICAL SIGNIFICANCE (ZERO SCIPY DEPENDENCY)
 # ============================================================================
@@ -3622,12 +3660,16 @@ def main():
     ap.add_argument("--save_dir", type=str, default="harboria_debby_10m_runs")
     ap.add_argument("--gen_len", type=int, default=400, help="Bytes generated per prompt in Area 6 audit")
     ap.add_argument("--verify", action="store_true", help="Run exact math, param & state allocation verification")
+    ap.add_argument("--verify_ruby", action="store_true", help="Run only the Ruby HBC/HBC-Slab + RoPE smoke checks")
     args = ap.parse_args()
 
     global USE_TRITON_KHL
     if args.no_triton:
         USE_TRITON_KHL = False
 
+    if args.verify_ruby:
+        verify_ruby_models()
+        return
     if args.verify:
         verify_all_models()
         return
