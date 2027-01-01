@@ -4,6 +4,11 @@ from __future__ import annotations
 import torch
 import torch.nn.functional as F
 
+try:
+    from .triton_hbc import maybe_grouped_hbc_stage
+except Exception:
+    maybe_grouped_hbc_stage = None
+
 
 def grouped_hbc_stage(
     x_grouped: torch.Tensor,
@@ -30,6 +35,10 @@ def grouped_hbc_stage(
     """
     if x_grouped.ndim != 3:
         raise ValueError(f"x_grouped must be [N,G,Dg], got {tuple(x_grouped.shape)}")
+    if maybe_grouped_hbc_stage is not None:
+        fused = maybe_grouped_hbc_stage(x_grouped, w_gate, w_up, w_down)
+        if fused is not None:
+            return fused
     if w_gate.ndim != 3 or w_up.ndim != 3 or w_down.ndim != 3:
         raise ValueError("HBC stage weights must be rank-3 grouped tensors")
 
