@@ -3711,6 +3711,85 @@ def run_ruby_model_lr_sweep(chosen, args, tr_data, va_data, device, data_fingerp
     return report["selected_lrs"]
 
 
+SLOANE_LR_SWEEP_GRID = [2.5e-4, 5.0e-4, 7.5e-4, 1.0e-3, 1.5e-3]
+CLAIRE_LR_SWEEP_GRID = [2.5e-4, 5.0e-4, 7.5e-4, 1.0e-3, 1.5e-3]
+
+
+def run_architecture_lr_sweep(chosen, args, tr_data, va_data, device, data_fingerprint=None) -> Dict[str, float]:
+    """Tune every selected active architecture independently on the held-out tuning seed."""
+    cache_path = os.path.join(args.save_dir, "active_architecture_lr_sweep_seed99.json")
+    grids = {}
+    for item in chosen:
+        key = item[0]
+        if key in ("rope", "rope_8m", "rope_99m"):
+            grids[key] = ROPE_LR_SWEEP_GRID
+        elif key.startswith("sloane_"):
+            grids[key] = SLOANE_LR_SWEEP_GRID
+        elif key in ("ruby_v1_hbc", "ruby_v1_hbc_slab"):
+            grids[key] = RUBY_MODEL_LR_SWEEP_GRID
+        elif key == "rf_lm":
+            grids[key] = CLAIRE_LR_SWEEP_GRID
+        else:
+            grids[key] = KHL_LR_SWEEP_GRID
+
+    signature = {
+        "schema": "active-architecture-lr-sweep-v1",
+        "seed": LR_SWEEP_SEED,
+        "steps": int(args.lr_sweep_steps),
+        "batch": int(args.batch),
+        "t_train": int(args.t_train),
+        "chunk": int(args.chunk),
+        "n_val_win": int(args.n_val_win),
+        "warmup_frac": float(args.warmup_frac),
+        "amp": not args.no_amp,
+        "device": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
+        "torch_version": str(torch.__version__),
+        "cuda_version": str(torch.version.cuda) if torch.version.cuda else None,
+        "train_len": int(len(tr_data)),
+        "valid_len": int(len(va_data)),
+        "data_fingerprint": data_fingerprint or {},
+        "native_cuda": os.getenv("HARBORIA_NATIVE_CUDA", "0") == "1" and device.type == "cuda",
+        "triton_hbc": os.getenv("HARBORIA_TRITON_HBC", "0") == "1",
+        "triton_slab": os.getenv("HARBORIA_TRITON_SLAB", "0") == "1",
+        "triton_recurrences": os.getenv("HARBORIA_TRITON_RECURRENCES", "0") == "1",
+        "models": [item[0] for item in chosen],
+        "grids": grids,
+    }
+    if args.resume and os.path.exists(cache_path):
+        with open(cache_path, encoding="utf-8") as handle:
+            cached = json.load(handle)
+        if cached.get("signature") == signature:
+            print("[Active LR Sweep] Reusing matching seed-99 per-architecture cache.", flush=True)
+            return {k: float(v) for k, v in cached["selected_lrs"].items()}
+
+    report = {"signature": signature, "results": {}, "selected_lrs": {}}
+    for item in chosen:
+        key = item[0]
+        best_lr, best_val = None, float("inf")
+        report["results"][key] = {}
+        print(f"\n[Active LR Sweep] Tuning {key} independently on seed={LR_SWEEP_SEED}", flush=True)
+        for lr in grids[key]:
+            val_bpb = _eval_lr_candidate(
+                key, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
+                args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
+            )
+            if not math.isfinite(val_bpb):
+                val_bpb = 99.0
+            report["results"][key][f"{lr:.2e}"] = round(val_bpb, 5)
+            print(f"[Active LR Sweep] {key} lr={lr:.2e} -> val_bpb={val_bpb:.5f}", flush=True)
+            if val_bpb < best_val:
+                best_lr, best_val = lr, val_bpb
+        if best_lr is None or best_val >= 99.0:
+            raise RuntimeError(f"All LR candidates failed for {key}; inspect the tuning report before training.")
+        report["selected_lrs"][key] = float(best_lr)
+        print(f"[Active LR Sweep] SELECTED {key}: lr={best_lr:.2e} (val_bpb={best_val:.5f})", flush=True)
+
+    with open(cache_path, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)
+    print(f"[Active LR Sweep] Saved per-architecture results: {cache_path}", flush=True)
+    return report["selected_lrs"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", type=str, default="all",
@@ -3734,6 +3813,8 @@ def main():
                     help="Steps per LR candidate during LR pre-flight tuning (default 200)")
     ap.add_argument("--ruby_lr_sweep", action="store_true",
                     help="Independently tune ruby_v1_hbc and ruby_v1_hbc_slab on seed 99")
+    ap.add_argument("--model_lr_sweep", action="store_true",
+                    help="Independently tune every selected model family (RoPE, Sloane, Ruby, Claire) on seed 99")
     ap.add_argument("--chunk", type=int, default=32)
     ap.add_argument("--no_amp", action="store_true")
     ap.add_argument("--no_triton", action="store_true", help="Disable fused Triton KHL-v3 CUDA kernel")
@@ -3785,12 +3866,19 @@ def main():
     print(f"[Audit] English vocab={len(vocab_set):,} words | Held-out + open gen prompts={len(gen_prompts)} | Seeds={args.seeds}")
 
     chosen = select_models(args.models)
-    if args.lr_sweep:
+    architecture_lrs = run_architecture_lr_sweep(
+        chosen, args, tr_data, va_data, device, data_fingerprint=data_fingerprint
+    ) if args.model_lr_sweep else {}
+    if args.lr_sweep and not architecture_lrs:
         args.rope_lr, args.hb_lr, _ = run_lr_fairness_sweep(chosen, args, tr_data, va_data, device)
     ruby_model_lrs = run_ruby_model_lr_sweep(
         chosen, args, tr_data, va_data, device, data_fingerprint=data_fingerprint
-    ) if args.ruby_lr_sweep else {}
-    print(f"[LR Config] RoPE={args.rope_lr:.2e} | shared non-Ruby fallback={args.hb_lr:.2e} | Ruby overrides={ruby_model_lrs}")
+    ) if (args.ruby_lr_sweep and not architecture_lrs) else {}
+    print(
+        f"[LR Config] architecture-specific={architecture_lrs} | "
+        f"RoPE fallback={args.rope_lr:.2e} | shared fallback={args.hb_lr:.2e} | Ruby fallback={ruby_model_lrs}",
+        flush=True,
+    )
     seeds = DEFAULT_SEEDS[: args.seeds] if args.seeds <= len(DEFAULT_SEEDS) else [42 + 100 * i for i in range(args.seeds)]
     all_records: Dict[str, List[dict]] = {s[0]: [] for s in chosen}
 
@@ -3800,7 +3888,9 @@ def main():
             rec_path = os.path.join(runs_dir, f"{k}_s{seed}.json")
             ckpt_path = os.path.join(args.save_dir, f"{k}.pt")
             best_ckpt_path = os.path.join(args.save_dir, f"{k}_best_s{seed}.pt")
-            lr = args.rope_lr if lrk == "rope" else ruby_model_lrs.get(k, args.hb_lr)
+            lr = architecture_lrs.get(
+                k, args.rope_lr if lrk == "rope" else ruby_model_lrs.get(k, args.hb_lr)
+            )
             do_gen = (not args.skip_gen_audit) and (args.gen_all_seeds or seed == seeds[-1])
             run_config = {
                 "schema": "harboria-ruby-run-config-v1",
