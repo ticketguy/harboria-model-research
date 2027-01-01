@@ -77,6 +77,34 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+try:
+    from harboria_compute import grouped_hbc_stage as _grouped_hbc_stage
+    from harboria_compute import maybe_native_hadamard as _maybe_native_hadamard
+    from harboria_compute import maybe_cold_slab_dispatch as _maybe_cold_slab_dispatch
+    from harboria_compute import maybe_causal_ema_prev as _maybe_causal_ema_prev
+    from harboria_compute import maybe_laplace1d as _maybe_laplace1d
+    from harboria_compute import affine_scan as _affine_scan
+    from harboria_compute import khl_v3_hph_scan as _shared_khl_v3_hph_scan
+except ImportError:
+    _grouped_hbc_stage = None
+    _maybe_native_hadamard = None
+    _maybe_cold_slab_dispatch = None
+    _maybe_causal_ema_prev = None
+    _maybe_laplace1d = None
+    _affine_scan = None
+    _shared_khl_v3_hph_scan = None
+
+try:
+    import triton
+    import triton.language as tl
+    HAS_TRITON = True
+except Exception:
+    triton = None
+    tl = None
+    HAS_TRITON = False
+
+USE_TRITON_KHL = True
+
 WT2_BASE = "https://raw.githubusercontent.com/pytorch/examples/main/word_language_model/data/wikitext-2/"
 GUTENBERG_OOD_BOOKS = [
     (11, "pg11_alice.txt", "https://www.gutenberg.org/cache/epub/11/pg11.txt"),
@@ -203,7 +231,13 @@ class SwiGLUFFN(nn.Module):
 
 
 def causal_ema_prev(x: torch.Tensor, rho: torch.Tensor) -> torch.Tensor:
-    """Exact shifted causal EMA c_prev[t] (p5_engine.c:880-887) via O(T log T) FFT."""
+    """Exact shifted causal EMA. Prefer the shared Triton recurrence on CUDA."""
+    if _maybe_causal_ema_prev is not None:
+        # Match the 10M FFT reference's bounded EMA decay parameter.
+        rho_native = rho.float().clamp(1e-6, 1.0 - 1e-6)
+        native = _maybe_causal_ema_prev(x, rho_native)
+        if native is not None:
+            return native
     b, t, d = x.shape
     if t <= 1:
         return torch.zeros_like(x)
@@ -250,6 +284,12 @@ class Laplace1DBank(nn.Module):
         self.mix = nn.Parameter(torch.full((c,), 0.25))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if _maybe_laplace1d is not None:
+            # Match the 10M FFT reference: clamp r only in the kernel decay,
+            # while retaining the original beta = 1 - r_raw input coefficient.
+            native = _maybe_laplace1d(x, self.a_raw, self.w, self.mix, clamp_decay=True)
+            if native is not None:
+                return native
         b, t, d = x.shape
         c = self.c
         dtype = x.dtype
@@ -392,7 +432,7 @@ def kalman_rls_scan(
     return torch.stack(outs, dim=0).to(q.dtype)
 
 
-def khl_v3_hph_scan(
+def khl_v3_hph_scan_ref(
     q: torch.Tensor,    # [T, BH, d]
     k: torch.Tensor,    # [T, BH, d]
     v: torch.Tensor,    # [T, BH, d]
@@ -403,9 +443,9 @@ def khl_v3_hph_scan(
     s0: torch.Tensor,   # [BH]
     return_state: bool = False,
 ):
-    """Exact KHL-v3 coupled (S, P) Kalman + Householder (H*P*H^T) recurrence.
+    """Exact PyTorch reference for KHL-v3 coupled (S, P) Kalman + Householder (H*P*H^T) recurrence.
     Stacks [S; P] into [BH, 2d, d] to fuse S@k and P@k (and rank-1 updates) into single
-    batched BMM calls, cutting per-step GPU kernel launches ~2.5x with bit-exact FP32 math.
+    batched BMM calls with bit-exact FP32 math.
     When return_state=True, also returns live [T, BH, 3] summary [tr(P)/d, ||S||_F/sqrt(d), ||o||_2/sqrt(d)].
     """
     t_len, bh, d = q.shape
@@ -472,6 +512,402 @@ def khl_v3_hph_scan(
     return o_stack
 
 
+if HAS_TRITON:
+    @triton.jit
+    def _khl_v3_fwd_kernel(
+        q_ptr, k_ptr, v_ptr,
+        lam_ptr, wg_ptr, gam_ptr, tau_ptr, s0_ptr,
+        out_ptr, st_ptr,
+        S_ckpt_ptr, P_ckpt_ptr,
+        T, BH, N_CHUNKS,
+        D: tl.constexpr,
+        CHUNK_SIZE: tl.constexpr,
+        RETURN_STATE: tl.constexpr,
+        SAVE_CKPT: tl.constexpr,
+    ):
+        bh = tl.program_id(0)
+        if bh >= BH:
+            return
+
+        offs = tl.arange(0, D)
+        mat_offs = offs[:, None] * D + offs[None, :]
+        eye = tl.where(offs[:, None] == offs[None, :], 1.0, 0.0).to(tl.float32)
+
+        s0_val = tl.load(s0_ptr + bh).to(tl.float32)
+        S = eye * s0_val
+        P = eye + 0.0
+
+        inv_d = 1.0 / D
+        stride_vec_t = BH * D
+        base_vec = bh * D + offs
+        dd = D * D
+
+        for t in range(0, T):
+            if SAVE_CKPT:
+                if (t % CHUNK_SIZE) == 0:
+                    c = t // CHUNK_SIZE
+                    ckpt_base = (bh * N_CHUNKS + c) * dd + mat_offs
+                    tl.store(S_ckpt_ptr + ckpt_base, S)
+                    tl.store(P_ckpt_ptr + ckpt_base, P)
+
+            v_off = t * stride_vec_t + base_vec
+            s_off = t * BH + bh
+
+            qt = tl.load(q_ptr + v_off).to(tl.float32)
+            kt = tl.load(k_ptr + v_off).to(tl.float32)
+            vt = tl.load(v_ptr + v_off).to(tl.float32)
+            lt = tl.load(lam_ptr + s_off).to(tl.float32)
+            wt = tl.load(wg_ptr + s_off).to(tl.float32)
+            gt = tl.load(gam_ptr + s_off).to(tl.float32)
+            tt = tl.load(tau_ptr + s_off).to(tl.float32)
+
+            p = tl.sum(S * kt[None, :], axis=1)
+            pk = tl.sum(P * kt[None, :], axis=1)
+            u = lt * pk + (1.0 - lt) * kt
+            alpha = tl.sum(kt * u, axis=0)
+            eta = wt / (1.0 + wt * alpha)
+
+            Pt = lt * P + (1.0 - lt) * eye
+            err = vt - gt * p
+            Sm = gt * S + (eta * err)[:, None] * u[None, :]
+            Pm = Pt - (eta * u)[:, None] * u[None, :]
+
+            qS = tl.sum(Sm * kt[None, :], axis=1)
+            z = tl.sum(Pm * kt[None, :], axis=1)
+            zeta = tl.sum(kt * z, axis=0)
+
+            S = Sm - (tt * qS)[:, None] * kt[None, :]
+            P = (
+                Pm
+                - tt * (z[:, None] * kt[None, :] + kt[:, None] * z[None, :])
+                + (tt * tt * zeta) * (kt[:, None] * kt[None, :])
+            )
+
+            ot = tl.sum(S * qt[None, :], axis=1)
+            tl.store(out_ptr + v_off, ot)
+
+            if RETURN_STATE:
+                tr_p = tl.sum(tl.sum(P * eye, axis=1), axis=0) * inv_d
+                n_s = tl.sqrt(tl.sum(tl.sum(S * S, axis=1), axis=0) * inv_d + 1e-6)
+                n_o = tl.sqrt(tl.sum(ot * ot, axis=0) * inv_d + 1e-6)
+                st_base = (t * BH + bh) * 3
+                tl.store(st_ptr + st_base + 0, tr_p)
+                tl.store(st_ptr + st_base + 1, n_s)
+                tl.store(st_ptr + st_base + 2, n_o)
+
+    @triton.jit
+    def _khl_v3_bwd_kernel(
+        q_ptr, k_ptr, v_ptr,
+        lam_ptr, wg_ptr, gam_ptr, tau_ptr,
+        S_ckpt_ptr, P_ckpt_ptr,
+        S_buf_ptr, P_buf_ptr,
+        do_ptr, dst_ptr,
+        dq_ptr, dk_ptr, dv_ptr,
+        dlam_ptr, dwg_ptr, dgam_ptr, dtau_ptr, ds0_ptr,
+        T, BH, N_CHUNKS,
+        D: tl.constexpr,
+        CHUNK_SIZE: tl.constexpr,
+        RETURN_STATE: tl.constexpr,
+    ):
+        bh = tl.program_id(0)
+        if bh >= BH:
+            return
+
+        offs = tl.arange(0, D)
+        mat_offs = offs[:, None] * D + offs[None, :]
+        eye = tl.where(offs[:, None] == offs[None, :], 1.0, 0.0).to(tl.float32)
+
+        dS = tl.zeros((D, D), dtype=tl.float32)
+        dP = tl.zeros((D, D), dtype=tl.float32)
+
+        inv_d = 1.0 / D
+        stride_vec_t = BH * D
+        base_vec = bh * D + offs
+        dd = D * D
+
+        for c_rev in range(0, N_CHUNKS):
+            c = N_CHUNKS - 1 - c_rev
+            t_start = c * CHUNK_SIZE
+
+            ckpt_base = (bh * N_CHUNKS + c) * dd + mat_offs
+            S = tl.load(S_ckpt_ptr + ckpt_base)
+            P = tl.load(P_ckpt_ptr + ckpt_base)
+
+            for j in range(0, CHUNK_SIZE):
+                t = t_start + j
+                if t < T:
+                    buf_base = (bh * CHUNK_SIZE + j) * dd + mat_offs
+                    tl.store(S_buf_ptr + buf_base, S)
+                    tl.store(P_buf_ptr + buf_base, P)
+
+                    v_off = t * stride_vec_t + base_vec
+                    s_off = t * BH + bh
+                    kt = tl.load(k_ptr + v_off).to(tl.float32)
+                    vt = tl.load(v_ptr + v_off).to(tl.float32)
+                    lt = tl.load(lam_ptr + s_off).to(tl.float32)
+                    wt = tl.load(wg_ptr + s_off).to(tl.float32)
+                    gt = tl.load(gam_ptr + s_off).to(tl.float32)
+                    tt = tl.load(tau_ptr + s_off).to(tl.float32)
+
+                    p = tl.sum(S * kt[None, :], axis=1)
+                    pk = tl.sum(P * kt[None, :], axis=1)
+                    u = lt * pk + (1.0 - lt) * kt
+                    alpha = tl.sum(kt * u, axis=0)
+                    eta = wt / (1.0 + wt * alpha)
+
+                    Pt = lt * P + (1.0 - lt) * eye
+                    err = vt - gt * p
+                    Sm = gt * S + (eta * err)[:, None] * u[None, :]
+                    Pm = Pt - (eta * u)[:, None] * u[None, :]
+
+                    qS = tl.sum(Sm * kt[None, :], axis=1)
+                    z = tl.sum(Pm * kt[None, :], axis=1)
+                    zeta = tl.sum(kt * z, axis=0)
+
+                    S = Sm - (tt * qS)[:, None] * kt[None, :]
+                    P = (
+                        Pm
+                        - tt * (z[:, None] * kt[None, :] + kt[:, None] * z[None, :])
+                        + (tt * tt * zeta) * (kt[:, None] * kt[None, :])
+                    )
+
+            for j_rev in range(0, CHUNK_SIZE):
+                j = CHUNK_SIZE - 1 - j_rev
+                t = t_start + j
+                if t < T:
+                    buf_base = (bh * CHUNK_SIZE + j) * dd + mat_offs
+                    S_in = tl.load(S_buf_ptr + buf_base)
+                    P_in = tl.load(P_buf_ptr + buf_base)
+
+                    v_off = t * stride_vec_t + base_vec
+                    s_off = t * BH + bh
+
+                    qt = tl.load(q_ptr + v_off).to(tl.float32)
+                    kt = tl.load(k_ptr + v_off).to(tl.float32)
+                    vt = tl.load(v_ptr + v_off).to(tl.float32)
+                    lt = tl.load(lam_ptr + s_off).to(tl.float32)
+                    wt = tl.load(wg_ptr + s_off).to(tl.float32)
+                    gt = tl.load(gam_ptr + s_off).to(tl.float32)
+                    tt = tl.load(tau_ptr + s_off).to(tl.float32)
+                    do_t = tl.load(do_ptr + v_off).to(tl.float32)
+
+                    p = tl.sum(S_in * kt[None, :], axis=1)
+                    pk = tl.sum(P_in * kt[None, :], axis=1)
+                    u = lt * pk + (1.0 - lt) * kt
+                    alpha = tl.sum(kt * u, axis=0)
+                    inv_den = 1.0 / (1.0 + wt * alpha)
+                    eta = wt * inv_den
+
+                    Pt = lt * P_in + (1.0 - lt) * eye
+                    err = vt - gt * p
+                    Sm = gt * S_in + (eta * err)[:, None] * u[None, :]
+                    Pm = Pt - (eta * u)[:, None] * u[None, :]
+
+                    qS = tl.sum(Sm * kt[None, :], axis=1)
+                    z = tl.sum(Pm * kt[None, :], axis=1)
+                    zeta = tl.sum(kt * z, axis=0)
+
+                    S_new = Sm - (tt * qS)[:, None] * kt[None, :]
+
+                    if RETURN_STATE:
+                        ot = tl.sum(S_new * qt[None, :], axis=1)
+                        n_s = tl.sqrt(tl.sum(tl.sum(S_new * S_new, axis=1), axis=0) * inv_d + 1e-6)
+                        n_o = tl.sqrt(tl.sum(ot * ot, axis=0) * inv_d + 1e-6)
+                        st_base = (t * BH + bh) * 3
+                        g_trp = tl.load(dst_ptr + st_base + 0).to(tl.float32)
+                        g_ns = tl.load(dst_ptr + st_base + 1).to(tl.float32)
+                        g_no = tl.load(dst_ptr + st_base + 2).to(tl.float32)
+                        do_tot = do_t + (g_no * inv_d / n_o) * ot
+                        dS = dS + (g_ns * inv_d / n_s) * S_new
+                        dP = dP + (g_trp * inv_d) * eye
+                    else:
+                        do_tot = do_t
+
+                    dq_t = tl.sum(S_new * do_tot[:, None], axis=0)
+                    dS = dS + do_tot[:, None] * qt[None, :]
+
+                    dSk = tl.sum(dS * kt[None, :], axis=1)
+                    dSTqS = tl.sum(dS * qS[:, None], axis=0)
+                    ak = tl.sum(dP * kt[None, :], axis=1)
+                    bk = tl.sum(dP * kt[:, None], axis=0)
+                    ckk = tl.sum(kt * ak, axis=0)
+                    az = tl.sum(dP * z[None, :], axis=1)
+                    bz = tl.sum(dP * z[:, None], axis=0)
+                    ak_bk = ak + bk
+                    az_bz = az + bz
+
+                    dqS = -tt * dSk
+                    dz = -tt * ak_bk
+                    dzeta = (tt * tt) * ckk
+                    dtau_t = -tl.sum(qS * dSk, axis=0) - tl.sum(z * ak_bk, axis=0) + 2.0 * tt * zeta * ckk
+                    dk_t = -tt * dSTqS - tt * az_bz + (tt * tt * zeta) * ak_bk
+
+                    dz = dz + dzeta * kt
+                    dk_t = dk_t + dzeta * z
+                    dPm = dP + dz[:, None] * kt[None, :]
+                    dk_t = dk_t + tl.sum(Pm * dz[:, None], axis=0)
+                    dSm = dS + dqS[:, None] * kt[None, :]
+                    dk_t = dk_t + tl.sum(Sm * dqS[:, None], axis=0)
+
+                    mSu = tl.sum(dSm * u[None, :], axis=1)
+                    mSe = tl.sum(dSm * err[:, None], axis=0)
+                    dgam_t = tl.sum(tl.sum(dSm * S_in, axis=1), axis=0)
+                    dS_prev = gt * dSm
+                    derr = eta * mSu
+                    dv_t = derr
+                    dp = -gt * derr
+                    dgam_t = dgam_t - tl.sum(p * derr, axis=0)
+
+                    mPu = tl.sum(dPm * u[None, :], axis=1)
+                    mPut = tl.sum(dPm * u[:, None], axis=0)
+                    deta = tl.sum(err * mSu, axis=0) - tl.sum(u * mPu, axis=0)
+                    du = eta * mSe - eta * (mPu + mPut)
+
+                    dP_prev = lt * dPm
+                    dlam_t = tl.sum(tl.sum(dPm * P_in, axis=1), axis=0) - tl.sum(tl.sum(dPm * eye, axis=1), axis=0)
+
+                    dwg_t = deta * (inv_den * inv_den)
+                    dalpha = -deta * (eta * eta)
+                    du = du + dalpha * kt
+                    dk_t = dk_t + dalpha * u
+
+                    dlam_t = dlam_t + tl.sum(du * (pk - kt), axis=0)
+                    dpk = lt * du
+                    dk_t = dk_t + (1.0 - lt) * du
+
+                    dP_prev = dP_prev + dpk[:, None] * kt[None, :]
+                    dk_t = dk_t + tl.sum(P_in * dpk[:, None], axis=0)
+
+                    dS_prev = dS_prev + dp[:, None] * kt[None, :]
+                    dk_t = dk_t + tl.sum(S_in * dp[:, None], axis=0)
+
+                    tl.store(dq_ptr + v_off, dq_t)
+                    tl.store(dk_ptr + v_off, dk_t)
+                    tl.store(dv_ptr + v_off, dv_t)
+                    tl.store(dlam_ptr + s_off, dlam_t)
+                    tl.store(dwg_ptr + s_off, dwg_t)
+                    tl.store(dgam_ptr + s_off, dgam_t)
+                    tl.store(dtau_ptr + s_off, dtau_t)
+
+                    dS = dS_prev
+                    dP = dP_prev
+
+        ds0_val = tl.sum(tl.sum(dS * eye, axis=1), axis=0)
+        tl.store(ds0_ptr + bh, ds0_val)
+
+
+class _KHLv3TritonFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, q, k, v, lam, wg, gam, tau, s0, return_state: bool):
+        t_len, bh, d = q.shape
+        chunk_size = 16
+        n_chunks = (t_len + chunk_size - 1) // chunk_size
+        save_ckpt = any(ctx.needs_input_grad[:8])
+
+        qf = q.float().contiguous()
+        kf = k.float().contiguous()
+        vf = v.float().contiguous()
+        lf = lam.float().squeeze(-1).contiguous()
+        wf = wg.float().squeeze(-1).contiguous()
+        gf = gam.float().squeeze(-1).contiguous()
+        tf = tau.float().squeeze(-1).contiguous()
+        s0f = s0.float().contiguous()
+
+        out = torch.empty((t_len, bh, d), device=q.device, dtype=torch.float32)
+        st = torch.empty((t_len, bh, 3), device=q.device, dtype=torch.float32) if return_state else torch.empty((1,), device=q.device, dtype=torch.float32)
+        if save_ckpt:
+            S_ckpt = torch.empty((bh, n_chunks, d, d), device=q.device, dtype=torch.float32)
+            P_ckpt = torch.empty((bh, n_chunks, d, d), device=q.device, dtype=torch.float32)
+        else:
+            S_ckpt = torch.empty((1,), device=q.device, dtype=torch.float32)
+            P_ckpt = torch.empty((1,), device=q.device, dtype=torch.float32)
+
+        num_warps = 2 if d <= 8 else 4
+        _khl_v3_fwd_kernel[(bh,)](
+            qf, kf, vf, lf, wf, gf, tf, s0f,
+            out, st, S_ckpt, P_ckpt,
+            t_len, bh, n_chunks,
+            D=d, CHUNK_SIZE=chunk_size, RETURN_STATE=return_state, SAVE_CKPT=save_ckpt,
+            num_warps=num_warps,
+        )
+
+        ctx.return_state = return_state
+        ctx.chunk_size = chunk_size
+        ctx.orig_dtypes = (q.dtype, k.dtype, v.dtype, lam.dtype, wg.dtype, gam.dtype, tau.dtype, s0.dtype)
+        if save_ckpt:
+            ctx.save_for_backward(qf, kf, vf, lf, wf, gf, tf, S_ckpt, P_ckpt)
+        return out.to(q.dtype), st.to(q.dtype)
+
+    @staticmethod
+    def backward(ctx, grad_o, grad_st):
+        qf, kf, vf, lf, wf, gf, tf, S_ckpt, P_ckpt = ctx.saved_tensors
+        t_len, bh, d = qf.shape
+        chunk_size = ctx.chunk_size
+        n_chunks = S_ckpt.shape[1]
+        has_gst = ctx.return_state and (grad_st is not None)
+
+        do_f = grad_o.float().contiguous() if grad_o is not None else torch.zeros_like(qf)
+        dst_f = grad_st.float().contiguous() if has_gst else torch.empty((1,), device=qf.device, dtype=torch.float32)
+
+        S_buf = torch.empty((bh, chunk_size, d, d), device=qf.device, dtype=torch.float32)
+        P_buf = torch.empty((bh, chunk_size, d, d), device=qf.device, dtype=torch.float32)
+
+        dq = torch.empty_like(qf)
+        dk = torch.empty_like(kf)
+        dv = torch.empty_like(vf)
+        dlam = torch.empty_like(lf)
+        dwg = torch.empty_like(wf)
+        dgam = torch.empty_like(gf)
+        dtau = torch.empty_like(tf)
+        ds0 = torch.empty((bh,), device=qf.device, dtype=torch.float32)
+
+        num_warps = 2 if d <= 8 else 4
+        _khl_v3_bwd_kernel[(bh,)](
+            qf, kf, vf, lf, wf, gf, tf,
+            S_ckpt, P_ckpt, S_buf, P_buf,
+            do_f, dst_f,
+            dq, dk, dv, dlam, dwg, dgam, dtau, ds0,
+            t_len, bh, n_chunks,
+            D=d, CHUNK_SIZE=chunk_size, RETURN_STATE=has_gst,
+            num_warps=num_warps,
+        )
+
+        dt_q, dt_k, dt_v, dt_l, dt_w, dt_g, dt_t, dt_s0 = ctx.orig_dtypes
+        return (
+            dq.to(dt_q), dk.to(dt_k), dv.to(dt_v),
+            dlam.unsqueeze(-1).to(dt_l), dwg.unsqueeze(-1).to(dt_w),
+            dgam.unsqueeze(-1).to(dt_g), dtau.unsqueeze(-1).to(dt_t),
+            ds0.to(dt_s0), None,
+        )
+
+
+def khl_v3_hph_scan(
+    q: torch.Tensor,    # [T, BH, d]
+    k: torch.Tensor,    # [T, BH, d]
+    v: torch.Tensor,    # [T, BH, d]
+    lam: torch.Tensor,  # [T, BH, 1]
+    wg: torch.Tensor,   # [T, BH, 1]
+    gam: torch.Tensor,  # [T, BH, 1]
+    tau: torch.Tensor,  # [T, BH, 1]
+    s0: torch.Tensor,   # [BH]
+    return_state: bool = False,
+):
+    """Exact KHL-v3 coupled (S, P) Kalman + Householder (H*P*H^T) recurrence.
+    Uses fused on-chip FP32 Triton forward + checkpointed backward kernels on CUDA (d in {8, 16, 32}),
+    falling back seamlessly to bit-exact PyTorch reference on CPU or unsupported dims.
+    """
+    t_len, bh, d = q.shape
+    if _shared_khl_v3_hph_scan is not None and USE_TRITON_KHL:
+        return _shared_khl_v3_hph_scan(q, k, v, lam, wg, gam, tau, s0, return_state)
+    if HAS_TRITON and USE_TRITON_KHL and q.is_cuda and d in (8, 16, 32) and t_len > 0:
+        o_stack, st_stack = _KHLv3TritonFn.apply(q, k, v, lam, wg, gam, tau, s0, return_state)
+        if return_state:
+            return o_stack, st_stack
+        return o_stack
+    return khl_v3_hph_scan_ref(q, k, v, lam, wg, gam, tau, s0, return_state=return_state)
+
+
+
 def khl_v4_diag_p_scan(
     phi_k: torch.Tensor,  # [T, BH, M]
     lam: torch.Tensor,    # [T, BH, 1]
@@ -514,6 +950,12 @@ def fwht_last(x: torch.Tensor) -> torch.Tensor:
 
 
 def wave_fwd(x: torch.Tensor) -> torch.Tensor:
+    # Sloane OA-2's wave map is the same orthogonal transform as Ruby's
+    # Hadamard mixer. Share the native kernel without changing the equations.
+    if _maybe_native_hadamard is not None:
+        native = _maybe_native_hadamard(x)
+        if native is not None:
+            return native
     d = x.shape[-1]
     p = d // 3
     y = fwht_last(x.view(*x.shape[:-1], 3, p))
@@ -536,8 +978,12 @@ class WaveProj(nn.Module):
 # ============================================================================
 def ortho_hadamard(x: torch.Tensor) -> torch.Tensor:
     """Zero-parameter symmetric orthogonal self-inverse Hadamard mixing (Q^T=Q, Q^2=I).
-    Uses exact FWHT when D is a power of 2 (256, 512, 1024), and exact Kronecker
-    (I_3 - 2/3 J_3) x FWHT_{D/3} when D = 3 * 2^k (e.g. 384, 768)."""
+    Use the optional native CUDA butterfly at Ruby widths, otherwise the exact
+    PyTorch FWHT reference implementation."""
+    if _maybe_native_hadamard is not None:
+        native = _maybe_native_hadamard(x)
+        if native is not None:
+            return native
     d = x.shape[-1]
     if d > 0 and (d & (d - 1)) == 0:
         return fwht_last(x)
@@ -576,6 +1022,8 @@ class HBCFFN(nn.Module):
     def _run_stage(self, x: torch.Tensor, wg: torch.Tensor, wu: torch.Tensor, wd: torch.Tensor) -> torch.Tensor:
         b, t, d = x.shape
         xg = x.view(b * t, self.n_groups, self.dg)
+        if _grouped_hbc_stage is not None:
+            return _grouped_hbc_stage(xg, wg, wu, wd).reshape(b, t, d)
         g = torch.einsum("ngd,grd->ngr", xg, wg)
         u = torch.einsum("ngd,grd->ngr", xg, wu)
         h = F.silu(g) * u
@@ -650,12 +1098,18 @@ class HBCSlabFFN(nn.Module):
         b, t, d = x.shape
         x0 = ortho_hadamard(x)
         xg1 = x0.view(b * t, self.n_groups, self.dg)
-        u1 = torch.einsum("ngr,gdr->ngd", F.silu(torch.einsum("ngd,grd->ngr", xg1, self.s1_wg))
-                          * torch.einsum("ngd,grd->ngr", xg1, self.s1_wu), self.s1_wd).reshape(b, t, d)
+        if _grouped_hbc_stage is not None:
+            u1 = _grouped_hbc_stage(xg1, self.s1_wg, self.s1_wu, self.s1_wd).reshape(b, t, d)
+        else:
+            u1 = torch.einsum("ngr,gdr->ngd", F.silu(torch.einsum("ngd,grd->ngr", xg1, self.s1_wg))
+                              * torch.einsum("ngd,grd->ngr", xg1, self.s1_wu), self.s1_wd).reshape(b, t, d)
         h1 = x + ortho_hadamard(u1)
         xg2 = h1.view(b * t, self.n_groups, self.dg)
-        u2 = torch.einsum("ngr,gdr->ngd", F.silu(torch.einsum("ngd,grd->ngr", xg2, self.s2_wg))
-                          * torch.einsum("ngd,grd->ngr", xg2, self.s2_wu), self.s2_wd).reshape(b, t, d)
+        if _grouped_hbc_stage is not None:
+            u2 = _grouped_hbc_stage(xg2, self.s2_wg, self.s2_wu, self.s2_wd).reshape(b, t, d)
+        else:
+            u2 = torch.einsum("ngr,gdr->ngd", F.silu(torch.einsum("ngd,grd->ngr", xg2, self.s2_wg))
+                              * torch.einsum("ngd,grd->ngr", xg2, self.s2_wu), self.s2_wd).reshape(b, t, d)
         return u1 + ortho_hadamard(u2)
 
     @torch.no_grad()
@@ -697,18 +1151,26 @@ class HBCSlabFFN(nn.Module):
         one_hot = F.one_hot(tk_idx, num_classes=self.n_chunks).float().sum(dim=1) / float(self.top_k)
         aux_balance = float(self.n_chunks) * (probs_full.mean(dim=0) * one_hot.mean(dim=0)).sum()
 
-        # Execute ONLY active cold slabs (grouped by slab for zero wasted FLOPs)
-        c_hat = x_flat.new_zeros(n, self.top_k, d)
-        for m in range(self.n_chunks):
-            mask = (tk_idx == m)
-            if not mask.any():
-                continue
-            tok_i, slot_j = mask.nonzero(as_tuple=True)
-            xm = x_flat[tok_i]                                          # [cnt, D]
-            gm = F.linear(xm, self.c_wg[m])
-            um = F.linear(xm, self.c_wu[m])
-            cm = F.linear(F.silu(gm) * um, self.c_wd[m])
-            c_hat[tok_i, slot_j] = ortho_hadamard(cm)
+        # Route-native sparse execution: one GPU program per (token, top-k
+        # route). This removes per-expert mask.any()/nonzero() synchronization.
+        c_hat = _maybe_cold_slab_dispatch(
+            x_flat, self.c_wg, self.c_wu, self.c_wd, tk_idx
+        ) if _maybe_cold_slab_dispatch is not None else None
+        if c_hat is not None:
+            c_hat = ortho_hadamard(c_hat)
+        else:
+            # Exact PyTorch reference fallback for CPU / missing Triton.
+            c_hat = x_flat.new_zeros(n, self.top_k, d)
+            for m in range(self.n_chunks):
+                mask = (tk_idx == m)
+                if not mask.any():
+                    continue
+                tok_i, slot_j = mask.nonzero(as_tuple=True)
+                xm = x_flat[tok_i]
+                gm = F.linear(xm, self.c_wg[m])
+                um = F.linear(xm, self.c_wu[m])
+                cm = F.linear(F.silu(gm) * um, self.c_wd[m])
+                c_hat[tok_i, slot_j] = ortho_hadamard(cm)
 
         # Unified State-Conditioned Cross-Coordinator + pairwise slab cross-talk
         w_c = tk_p.unsqueeze(-1) * c_hat                                # [N, k, D]
@@ -1883,12 +2345,23 @@ class ClaireRFLMBlock(nn.Module):
             v = torch.tanh(self.Wv(xc))
             p = (g * sa).float()
             a = (1.0 - p).clamp(min=1e-6)
-            logA = torch.cumsum(torch.log(a), dim=1)                 # (B,C,K)
-            A = torch.exp(logA)
-            W = torch.exp(logA.unsqueeze(2) - logA.unsqueeze(1)) * msk[None, :, :, None]
             pv = p.unsqueeze(-1) * v.float().unsqueeze(2)            # (B,C,K,m)
-            Bterm = torch.einsum('btsk,bski->btki', W, pv)
-            M_seq = A.unsqueeze(-1) * M.float().unsqueeze(1) + Bterm # (B,C,K,m)
+            if (
+                _affine_scan is not None and xc.is_cuda
+                and os.getenv("HARBORIA_TRITON_RECURRENCES", "0") == "1"
+            ):
+                # Exact recurrence M_t[k,:] = a_t[k] * M_{t-1}[k,:] + p_t[k] * v_t[:].
+                M_seq = _affine_scan(
+                    a.contiguous(), pv.reshape(B, Cc, self.K * self.m).contiguous(),
+                    M.float().reshape(B, self.K * self.m).contiguous(),
+                    repeat_a=self.m,
+                ).reshape(B, Cc, self.K, self.m)
+            else:
+                logA = torch.cumsum(torch.log(a), dim=1)                 # (B,C,K)
+                A = torch.exp(logA)
+                W = torch.exp(logA.unsqueeze(2) - logA.unsqueeze(1)) * msk[None, :, :, None]
+                Bterm = torch.einsum('btsk,bski->btki', W, pv)
+                M_seq = A.unsqueeze(-1) * M.float().unsqueeze(1) + Bterm # (B,C,K,m)
             M = M_seq[:, -1].to(x.dtype)
             # --- content-addressed read over K registers ---
             q = self.Wq(xc).float()
@@ -1899,10 +2372,20 @@ class ClaireRFLMBlock(nn.Module):
             ah = torch.sigmoid(self.Wha(xc) + self.Whar(r)).float()
             c = torch.tanh(self.Whc(xc) + self.Whcr(r)).float()
             b = (1.0 - ah) * c
-            logAh = torch.cumsum(torch.log(ah.clamp(min=1e-6)), dim=1)
-            Ah = torch.exp(logAh)
-            Wh = torch.exp(logAh.unsqueeze(2) - logAh.unsqueeze(1)) * msk[None, :, :, None]
-            h_seq = Ah * h.float().unsqueeze(1) + torch.einsum('btsh,bsh->bth', Wh, b)
+            if (
+                _affine_scan is not None and xc.is_cuda
+                and os.getenv("HARBORIA_TRITON_RECURRENCES", "0") == "1"
+            ):
+                # Exact diagonal recurrence h_t = ah_t * h_{t-1} + (1-ah_t)*c_t.
+                h_seq = _affine_scan(
+                    ah.clamp(min=1e-6).contiguous(), b.contiguous(),
+                    h.float().contiguous(), repeat_a=1
+                )
+            else:
+                logAh = torch.cumsum(torch.log(ah.clamp(min=1e-6)), dim=1)
+                Ah = torch.exp(logAh)
+                Wh = torch.exp(logAh.unsqueeze(2) - logAh.unsqueeze(1)) * msk[None, :, :, None]
+                h_seq = Ah * h.float().unsqueeze(1) + torch.einsum('btsh,bsh->bth', Wh, b)
             h = h_seq[:, -1].to(x.dtype)
             h_seq = h_seq.to(x.dtype)
             # --- FFN on z = [x; r; h] with residual ---
@@ -2225,6 +2708,49 @@ def verify_all_models():
         f"FFN/L ComboA={ffn_combo:,} HBC={ffn_hbc:,} ({hbc_ratio*100:.1f}%) Slab={ffn_slab:,} PASS"
     )
 
+    # 10. Fused Triton KHL-v3 forward + exact checkpointed backward parity on CUDA (T=37 tests partial chunks!)
+    if torch.cuda.is_available() and HAS_TRITON and USE_TRITON_KHL:
+        dev = torch.device("cuda")
+        Tt, BHt, dt = 37, 8, 16
+        max_fwd, max_bwd = 0.0, 0.0
+        for rs in (False, True):
+            qt_b = F.normalize(torch.randn(Tt, BHt, dt, device=dev), dim=-1)
+            kt_b = F.normalize(torch.randn(Tt, BHt, dt, device=dev), dim=-1)
+            vt_b = torch.randn(Tt, BHt, dt, device=dev) * 0.5
+            lt_b = torch.sigmoid(torch.randn(Tt, BHt, 1, device=dev) + 2.5)
+            wt_b = torch.sigmoid(torch.randn(Tt, BHt, 1, device=dev))
+            gt_b = torch.sigmoid(torch.randn(Tt, BHt, 1, device=dev) + 3.0)
+            tt_b = 2.0 * torch.sigmoid(torch.randn(Tt, BHt, 1, device=dev))
+            s0_b = torch.full((BHt,), 0.2, device=dev)
+            do_b = torch.randn(Tt, BHt, dt, device=dev) * 0.2
+            dst_b = torch.randn(Tt, BHt, 3, device=dev) * 0.2
+
+            in_ref = [t.clone().detach().requires_grad_(True) for t in (qt_b, kt_b, vt_b, lt_b, wt_b, gt_b, tt_b, s0_b)]
+            in_tri = [t.clone().detach().requires_grad_(True) for t in (qt_b, kt_b, vt_b, lt_b, wt_b, gt_b, tt_b, s0_b)]
+            with torch.enable_grad():
+                out_ref = khl_v3_hph_scan_ref(*in_ref, return_state=rs)
+                out_tri = khl_v3_hph_scan(*in_tri, return_state=rs)
+                if rs:
+                    o_r, st_r = out_ref
+                    o_t, st_t = out_tri
+                    max_fwd = max(max_fwd, (o_r - o_t).abs().max().item(), (st_r - st_t).abs().max().item())
+                    ((o_r * do_b).sum() + (st_r * dst_b).sum()).backward()
+                    ((o_t * do_b).sum() + (st_t * dst_b).sum()).backward()
+                else:
+                    max_fwd = max(max_fwd, (out_ref - out_tri).abs().max().item())
+                    (out_ref * do_b).sum().backward()
+                    (out_tri * do_b).sum().backward()
+            for r_t, t_t in zip(in_ref, in_tri):
+                max_bwd = max(max_bwd, (r_t.grad - t_t.grad).abs().max().item())
+        print(
+            f"  [Check 10] Triton KHL-v3 CUDA fwd/bwd (T=37)  : "
+            f"fwd_diff={max_fwd:.3e} bwd_diff={max_bwd:.3e} {'PASS' if (max_fwd < 1e-5 and max_bwd < 5e-5) else 'FAIL'}"
+        )
+        assert max_fwd < 1e-5 and max_bwd < 5e-5
+    else:
+        print(f"  [Check 10] Triton KHL-v3 CUDA fwd/bwd         : SKIPPED (cuda={torch.cuda.is_available()}, triton={HAS_TRITON})")
+
+
     # 9. All models: params, exact formula == live allocated State(1x/4x/4K), step-1 CE ~ 5.545, finite grads
     print(f"\n  {'Key':<17} | {'Display Name':<22} | {'Group':<10} | {'Params':>10} | {'St(1x)':>8} | {'St(4x)':>9} | {'St(4K)':>9} | {'Alloc':>5} | {'CE1':>5} | {'Grad':>4}")
     print("  " + "-" * 124)
@@ -2257,6 +2783,46 @@ def verify_all_models():
         acc = m.state_accounting(1024)
         print(f"    {k:<17} ({acc['scaling']:>4}, {acc['total_kb']:>8.1f} KB @4x): {acc['formula']}")
     print(f"\n[ALL {len(MODEL_SPECS)} MODELS, 8 KERNEL CHECKS & LIVE STATE ALLOCATION ACCOUNTING PASSED]")
+
+
+def verify_active_10m_models():
+    """Verify active independent lines only: RoPE, Sloane, Ruby and Claire."""
+    print("=== Active 10M verification (RoPE + Sloane + Ruby + Claire; Debby standalone paths excluded) ===")
+    torch.manual_seed(0)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    keys = ("rope_99m", "sloane_v04b_nb", "sloane_v04b",
+            "ruby_v1_hbc", "ruby_v1_hbc_slab", "rf_lm")
+    toks = torch.randint(0, 256, (2, 16), device=device)
+    tgts = torch.randint(0, 256, (2, 16), device=device)
+    for key in keys:
+        disp, _, _, model = build_variant(key)
+        model = model.to(device)
+        model.train()
+        with torch.enable_grad():
+            logits, aux = model(toks)
+            loss = F.cross_entropy(logits.reshape(-1, 256), tgts.reshape(-1)) + 0.01 * aux
+            loss.backward()
+        grads_ok = all(
+            torch.isfinite(p.grad).all().item()
+            for p in model.parameters() if p.grad is not None
+        )
+        assert grads_ok, f"Non-finite gradient in {key}"
+        n_params = sum(p.numel() for p in model.parameters())
+        print(f"[Active 10M Verify] {key}: params={n_params:,} loss={loss.item():.4f} finite_grads=PASS")
+        del model
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    # Mathematical transform checks cover the 10M width and input-dtype path.
+    for dtype in (torch.float32, torch.float16):
+        x = torch.randn(2, 3, 384, dtype=dtype, device=("cuda" if torch.cuda.is_available() else "cpu"))
+        y = ortho_hadamard(x)
+        z = ortho_hadamard(y)
+        tol = 5e-4 if dtype == torch.float16 else 2e-5
+        err = (z.float() - x.float()).abs().max().item()
+        print(f"[Ruby Verify] ortho_hadamard dtype={dtype}: inverse_error={err:.3e}")
+        assert err < tol, f"Hadamard inverse failed for {dtype}: {err}"
+    print("[Active 10M Verify] PASS (Sloane, Ruby and Claire included; standalone Debby models not built)")
 
 
 # ============================================================================
@@ -2625,6 +3191,15 @@ def make_optimizer(model: nn.Module, lr: float, weight_decay: float = 0.05) -> t
     )
 
 
+def sha256_file(path: str) -> str:
+    """Stream a file SHA-256 for reproducible run/resume provenance."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 # ============================================================================
 # TRAINING LOOP (WARMUP + COSINE + FULL LEARNING CURVES + 6-AREA AUDIT)
 # ============================================================================
@@ -2669,6 +3244,8 @@ def run_one(
     step1_ce = 0.0
     last_tr_bpb = 0.0
     best_val_bpb = 99.0
+    best_val_step = 0
+    best_state_dict = None
     curve: List[dict] = []
 
     while True:
@@ -2714,7 +3291,13 @@ def run_one(
                 raw_model, va_data, 0, t_train, min(16, n_val_win), max(1, batch_size // 2), device,
                 max_prefix=t_train * 8, use_amp=use_amp,
             )
-            best_val_bpb = min(best_val_bpb, va_bpb)
+            if va_bpb < best_val_bpb:
+                best_val_bpb = va_bpb
+                best_val_step = step
+                best_state_dict = {
+                    param_name: tensor.detach().cpu().clone()
+                    for param_name, tensor in raw_model.state_dict().items()
+                }
             curve.append({
                 "step": step, "secs": round(now - t_start, 2), "tokens": toks_seen,
                 "lr": round(cur_lr, 6), "tr_bpb": round(last_tr_bpb, 4), "val_bpb": round(va_bpb, 4),
@@ -2801,6 +3384,7 @@ def run_one(
         "steps": step, "tokens": toks_seen, "train_secs": round(train_secs, 2), "tps": round(tps, 1),
         "step1_ce": round(step1_ce, 4), "final_tr_bpb": round(last_tr_bpb, 4),
         "best_val_bpb": round(best_val_bpb, 4),
+        "best_val_step": best_val_step,
         "gen_gap": round(wt2_bpb[t_train] - last_tr_bpb, 4),
         "curve": curve,
         "eval_audit": {
@@ -2827,7 +3411,7 @@ def run_one(
         "infer_ms_tok_4x": round(lat_4x, 4),
         "gen_quality": gen_metrics,
     }
-    return raw_model, record, transcripts
+    return raw_model, record, transcripts, best_state_dict
 
 
 def select_models(spec: str):
@@ -2838,6 +3422,19 @@ def select_models(spec: str):
         return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "ruby10m":
         keep = {"rope_99m", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
+        return [s for s in MODEL_SPECS if s[0] in keep]
+    if spec == "ruby_native10m":
+        # Backward-compatible Ruby-only subset.
+        keep = {"rope_99m", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
+        return [s for s in MODEL_SPECS if s[0] in keep]
+    if spec == "foundation10m":
+        # Active independent research lines; never pull standalone Debby candidates into this run.
+        keep = {
+            "rope_99m",
+            "sloane_v04b_nb", "sloane_v04b",
+            "ruby_v1_hbc", "ruby_v1_hbc_slab",
+            "rf_lm",
+        }
         return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "debby":
         return [s for s in MODEL_SPECS if s[2] in ("anchor", "individual", "combined")]
@@ -3056,6 +3653,149 @@ def run_lr_fairness_sweep(
     return best_rope_lr, best_hb_lr, report
 
 
+RUBY_MODEL_LR_SWEEP_GRID = [3.0e-4, 5.0e-4, 7.5e-4, 1.0e-3, 1.5e-3, 2.0e-3, 3.0e-3]
+
+
+def run_ruby_model_lr_sweep(chosen, args, tr_data, va_data, device, data_fingerprint=None) -> Dict[str, float]:
+    """Independently tune only the two Ruby FFN variants on held-out seed 99."""
+    ruby_keys = [item[0] for item in chosen if item[0] in ("ruby_v1_hbc", "ruby_v1_hbc_slab")]
+    if not ruby_keys:
+        return {}
+    cache_path = os.path.join(args.save_dir, "ruby_model_lr_sweep_seed99.json")
+    signature = {
+        "seed": LR_SWEEP_SEED,
+        "protocol": "ruby-model-lr-sweep-v2",
+        "steps": int(args.lr_sweep_steps),
+        "batch": int(args.batch),
+        "t_train": int(args.t_train),
+        "chunk": int(args.chunk),
+        "n_val_win": int(args.n_val_win),
+        "warmup_frac": float(args.warmup_frac),
+        "amp": not args.no_amp,
+        "device": torch.cuda.get_device_name(0) if (device.type == "cuda") else "cpu",
+        "train_len": int(len(tr_data)),
+        "valid_len": int(len(va_data)),
+        "data_fingerprint": data_fingerprint or {},
+        "native_cuda": os.getenv("HARBORIA_NATIVE_CUDA", "0") == "1" and device.type == "cuda",
+        "torch_version": str(torch.__version__),
+        "cuda_version": str(torch.version.cuda) if torch.version.cuda else None,
+        "models": ruby_keys,
+        "grid": RUBY_MODEL_LR_SWEEP_GRID,
+    }
+    if args.resume and os.path.exists(cache_path):
+        with open(cache_path, encoding="utf-8") as handle:
+            cached = json.load(handle)
+        if cached.get("signature") == signature:
+            print("[Ruby LR Sweep] Reusing seed-99 per-model LR results.", flush=True)
+            return {k: float(v) for k, v in cached["selected_lrs"].items()}
+
+    report = {"signature": signature, "results": {}, "selected_lrs": {}}
+    for model_key in ruby_keys:
+        best_lr, best_val = None, float("inf")
+        report["results"][model_key] = {}
+        print(f"\n[Ruby LR Sweep] Tuning {model_key} independently on seed={LR_SWEEP_SEED}", flush=True)
+        for lr in RUBY_MODEL_LR_SWEEP_GRID:
+            val_bpb = _eval_lr_candidate(
+                model_key, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
+                args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
+            )
+            if not math.isfinite(val_bpb):
+                val_bpb = 99.0
+            report["results"][model_key][f"{lr:.2e}"] = round(val_bpb, 5)
+            print(f"[Ruby LR Sweep] {model_key} lr={lr:.2e} -> val_bpb={val_bpb:.5f}", flush=True)
+            if val_bpb < best_val:
+                best_lr, best_val = lr, val_bpb
+        if best_lr is None or best_val >= 99.0:
+            raise RuntimeError(f"All LR candidates failed for {model_key}; inspect sweep logs before training.")
+        report["selected_lrs"][model_key] = float(best_lr)
+        print(f"[Ruby LR Sweep] SELECTED {model_key}: lr={best_lr:.2e} (val_bpb={best_val:.5f})", flush=True)
+
+    with open(cache_path, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)
+    print(f"[Ruby LR Sweep] Saved independent results: {cache_path}", flush=True)
+    return report["selected_lrs"]
+
+
+SLOANE_LR_SWEEP_GRID = [2.5e-4, 5.0e-4, 7.5e-4, 1.0e-3, 1.5e-3]
+CLAIRE_LR_SWEEP_GRID = [2.5e-4, 5.0e-4, 7.5e-4, 1.0e-3, 1.5e-3]
+
+
+def run_architecture_lr_sweep(chosen, args, tr_data, va_data, device, data_fingerprint=None) -> Dict[str, float]:
+    """Tune every selected active architecture independently on the held-out tuning seed."""
+    cache_path = os.path.join(args.save_dir, "active_architecture_lr_sweep_seed99.json")
+    grids = {}
+    for item in chosen:
+        key = item[0]
+        if key in ("rope", "rope_8m", "rope_99m"):
+            grids[key] = ROPE_LR_SWEEP_GRID
+        elif key.startswith("sloane_"):
+            grids[key] = SLOANE_LR_SWEEP_GRID
+        elif key in ("ruby_v1_hbc", "ruby_v1_hbc_slab"):
+            grids[key] = RUBY_MODEL_LR_SWEEP_GRID
+        elif key == "rf_lm":
+            grids[key] = CLAIRE_LR_SWEEP_GRID
+        else:
+            grids[key] = KHL_LR_SWEEP_GRID
+
+    signature = {
+        "schema": "active-architecture-lr-sweep-v1",
+        "seed": LR_SWEEP_SEED,
+        "steps": int(args.lr_sweep_steps),
+        "batch": int(args.batch),
+        "t_train": int(args.t_train),
+        "chunk": int(args.chunk),
+        "n_val_win": int(args.n_val_win),
+        "warmup_frac": float(args.warmup_frac),
+        "amp": not args.no_amp,
+        "device": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
+        "torch_version": str(torch.__version__),
+        "cuda_version": str(torch.version.cuda) if torch.version.cuda else None,
+        "train_len": int(len(tr_data)),
+        "valid_len": int(len(va_data)),
+        "data_fingerprint": data_fingerprint or {},
+        "native_cuda": os.getenv("HARBORIA_NATIVE_CUDA", "0") == "1" and device.type == "cuda",
+        "triton_hbc": os.getenv("HARBORIA_TRITON_HBC", "0") == "1" and device.type == "cuda",
+        "triton_slab": os.getenv("HARBORIA_TRITON_SLAB", "0") == "1" and device.type == "cuda",
+        "triton_recurrences": os.getenv("HARBORIA_TRITON_RECURRENCES", "0") == "1" and device.type == "cuda",
+        "triton_khl": bool(HAS_TRITON and USE_TRITON_KHL and os.getenv("HARBORIA_TRITON_KHL", "1") == "1" and device.type == "cuda"),
+        "models": [item[0] for item in chosen],
+        "grids": grids,
+    }
+    if args.resume and os.path.exists(cache_path):
+        with open(cache_path, encoding="utf-8") as handle:
+            cached = json.load(handle)
+        if cached.get("signature") == signature:
+            print("[Active LR Sweep] Reusing matching seed-99 per-architecture cache.", flush=True)
+            return {k: float(v) for k, v in cached["selected_lrs"].items()}
+
+    report = {"signature": signature, "results": {}, "selected_lrs": {}}
+    for item in chosen:
+        key = item[0]
+        best_lr, best_val = None, float("inf")
+        report["results"][key] = {}
+        print(f"\n[Active LR Sweep] Tuning {key} independently on seed={LR_SWEEP_SEED}", flush=True)
+        for lr in grids[key]:
+            val_bpb = _eval_lr_candidate(
+                key, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
+                args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
+            )
+            if not math.isfinite(val_bpb):
+                val_bpb = 99.0
+            report["results"][key][f"{lr:.2e}"] = round(val_bpb, 5)
+            print(f"[Active LR Sweep] {key} lr={lr:.2e} -> val_bpb={val_bpb:.5f}", flush=True)
+            if val_bpb < best_val:
+                best_lr, best_val = lr, val_bpb
+        if best_lr is None or best_val >= 99.0:
+            raise RuntimeError(f"All LR candidates failed for {key}; inspect the tuning report before training.")
+        report["selected_lrs"][key] = float(best_lr)
+        print(f"[Active LR Sweep] SELECTED {key}: lr={best_lr:.2e} (val_bpb={best_val:.5f})", flush=True)
+
+    with open(cache_path, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)
+    print(f"[Active LR Sweep] Saved per-architecture results: {cache_path}", flush=True)
+    return report["selected_lrs"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", type=str, default="all",
@@ -3076,11 +3816,17 @@ def main():
     ap.add_argument("--lr_sweep", action="store_true",
                     help="Run short pre-flight LR fairness tune on independent seed=99 over RoPE {2.5e-4,5e-4,1e-3,2e-3} and KHL {5e-4,1e-3,1.5e-3} and auto-select each family's best LR")
     ap.add_argument("--lr_sweep_steps", type=int, default=200,
-                    help="Steps per LR candidate during --lr_sweep pre-flight tuning (default 200)")
+                    help="Steps per LR candidate during LR pre-flight tuning (default 200)")
+    ap.add_argument("--ruby_lr_sweep", action="store_true",
+                    help="Independently tune ruby_v1_hbc and ruby_v1_hbc_slab on seed 99")
+    ap.add_argument("--model_lr_sweep", action="store_true",
+                    help="Independently tune every selected model family (RoPE, Sloane, Ruby, Claire) on seed 99")
     ap.add_argument("--chunk", type=int, default=32)
     ap.add_argument("--no_amp", action="store_true")
+    ap.add_argument("--no_triton", action="store_true", help="Disable fused Triton KHL-v3 CUDA kernel")
     ap.add_argument("--compile", action="store_true", help="Enable torch.compile on CUDA")
-    ap.add_argument("--resume", action="store_true", help="Skip already-finished (model, seed) JSON logs")
+    ap.add_argument("--resume", action="store_true",
+                    help="Skip only completed model/seed runs whose full config, dataset hashes and checkpoint artifacts match")
     ap.add_argument("--skip_ood", action="store_true", help="Skip downloading Project Gutenberg OOD books")
     ap.add_argument("--skip_gen_audit", action="store_true", help="Skip Area 6 held-out generation quality audit")
     ap.add_argument("--gen_all_seeds", action="store_true", help="Run Area 6 generation audit on every seed (default: final seed)")
@@ -3089,8 +3835,17 @@ def main():
     ap.add_argument("--save_dir", type=str, default="harboria_debby_10m_runs")
     ap.add_argument("--gen_len", type=int, default=400, help="Bytes generated per prompt in Area 6 audit")
     ap.add_argument("--verify", action="store_true", help="Run exact math, param & state allocation verification")
+    ap.add_argument("--verify_ruby", action="store_true", help="Legacy alias for active 10M model checks")
+    ap.add_argument("--verify_active", action="store_true", help="Verify RoPE + Sloane + Ruby + Claire; exclude standalone Debby models")
     args = ap.parse_args()
 
+    global USE_TRITON_KHL
+    if args.no_triton:
+        USE_TRITON_KHL = False
+
+    if args.verify_ruby or args.verify_active:
+        verify_active_10m_models()
+        return
     if args.verify:
         verify_all_models()
         return
@@ -3102,19 +3857,34 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"=== Harboria Labs: Publishable {len(MODEL_SPECS)}-Model 10M Investigation Suite ({args.mode}, {device}) ===")
     if device.type == "cuda":
-        print(f"GPU: {torch.cuda.get_device_name(0)} | AMP={'OFF' if args.no_amp else 'ON'} | compile={args.compile}")
+        triton_on = HAS_TRITON and USE_TRITON_KHL
+        print(f"GPU: {torch.cuda.get_device_name(0)} | AMP={'OFF' if args.no_amp else 'ON'} | compile={args.compile} | Triton-KHL={'ON' if triton_on else 'OFF'}")
 
     tr_path, va_path = (args.train_file, args.val_file) if (args.train_file and args.val_file) else download_wikitext2()
     tr_data, va_data = load_byte_corpus(tr_path, va_path)
+    data_fingerprint = {
+        "train_sha256": sha256_file(tr_path),
+        "valid_sha256": sha256_file(va_path),
+    }
     ood_data = None if args.skip_ood else download_ood_books()
     vocab_set = build_english_vocab(tr_data)
     gen_prompts = extract_heldout_prompts(va_data, n_heldout=4, prompt_len=min(128, max(32, args.t_train // 2)))
     print(f"[Audit] English vocab={len(vocab_set):,} words | Held-out + open gen prompts={len(gen_prompts)} | Seeds={args.seeds}")
 
     chosen = select_models(args.models)
-    if args.lr_sweep:
+    architecture_lrs = run_architecture_lr_sweep(
+        chosen, args, tr_data, va_data, device, data_fingerprint=data_fingerprint
+    ) if args.model_lr_sweep else {}
+    if args.lr_sweep and not architecture_lrs:
         args.rope_lr, args.hb_lr, _ = run_lr_fairness_sweep(chosen, args, tr_data, va_data, device)
-    print(f"[LR Config] RoPE family lr={args.rope_lr:.2e} | KHL/Harboria family lr={args.hb_lr:.2e}")
+    ruby_model_lrs = run_ruby_model_lr_sweep(
+        chosen, args, tr_data, va_data, device, data_fingerprint=data_fingerprint
+    ) if (args.ruby_lr_sweep and not architecture_lrs) else {}
+    print(
+        f"[LR Config] architecture-specific={architecture_lrs} | "
+        f"RoPE fallback={args.rope_lr:.2e} | shared fallback={args.hb_lr:.2e} | Ruby fallback={ruby_model_lrs}",
+        flush=True,
+    )
     seeds = DEFAULT_SEEDS[: args.seeds] if args.seeds <= len(DEFAULT_SEEDS) else [42 + 100 * i for i in range(args.seeds)]
     all_records: Dict[str, List[dict]] = {s[0]: [] for s in chosen}
 
@@ -3123,16 +3893,55 @@ def main():
         for k, disp, grp, _, _, _, lrk in chosen:
             rec_path = os.path.join(runs_dir, f"{k}_s{seed}.json")
             ckpt_path = os.path.join(args.save_dir, f"{k}.pt")
-            if args.resume and os.path.exists(rec_path):
-                with open(rec_path) as f:
-                    rec = json.load(f)
-                all_records[k].append(rec)
-                print(f"  [RESUME SKIP] {disp:<21} s={seed} | T={args.t_train} vBPB={rec['wt2_bpb'][str(args.t_train)]:.3f}")
-                continue
-            lr = args.rope_lr if lrk == "rope" else args.hb_lr
-            builder = lambda kk=k: build_variant(kk, chunk=args.chunk)[3]
+            best_ckpt_path = os.path.join(args.save_dir, f"{k}_best_s{seed}.pt")
+            lr = architecture_lrs.get(
+                k, args.rope_lr if lrk == "rope" else ruby_model_lrs.get(k, args.hb_lr)
+            )
             do_gen = (not args.skip_gen_audit) and (args.gen_all_seeds or seed == seeds[-1])
-            model, rec, transcripts = run_one(
+            run_config = {
+                "schema": "harboria-ruby-run-config-v1",
+                "model": k,
+                "seed": int(seed),
+                "mode": args.mode,
+                "budget_sec": float(args.budget_sec) if args.mode == "same_time" else None,
+                "steps": int(args.steps) if args.mode == "same_data" else None,
+                "eval_every": int(args.eval_every),
+                "warmup_frac": float(args.warmup_frac),
+                "batch": int(args.batch),
+                "t_train": int(args.t_train),
+                "lr": float(lr),
+                "amp": not args.no_amp,
+                "compile": bool(args.compile),
+                "triton_khl": bool(HAS_TRITON and USE_TRITON_KHL and os.getenv("HARBORIA_TRITON_KHL", "1") == "1" and device.type == "cuda"),
+                "triton_hbc": os.getenv("HARBORIA_TRITON_HBC", "0") == "1" and device.type == "cuda",
+                "triton_slab": os.getenv("HARBORIA_TRITON_SLAB", "0") == "1" and device.type == "cuda",
+                "triton_recurrences": os.getenv("HARBORIA_TRITON_RECURRENCES", "0") == "1" and device.type == "cuda",
+                "compute_backend_schema": "harboria-compute-v2",
+                "chunk": int(args.chunk),
+                "n_val_win": int(args.n_val_win),
+                "gen_len": int(args.gen_len),
+                "run_gen_audit": bool(do_gen),
+                "skip_ood": bool(args.skip_ood),
+                "ood_bytes": int(len(ood_data)) if ood_data is not None else 0,
+                "device": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
+                "native_cuda": os.getenv("HARBORIA_NATIVE_CUDA", "0") == "1" and device.type == "cuda",
+                "torch_version": str(torch.__version__),
+                "cuda_version": str(torch.version.cuda) if torch.version.cuda else None,
+                **data_fingerprint,
+            }
+            if args.resume and os.path.exists(rec_path):
+                with open(rec_path, encoding="utf-8") as f:
+                    rec = json.load(f)
+                artifacts_ok = os.path.exists(best_ckpt_path)
+                if do_gen:
+                    artifacts_ok = artifacts_ok and os.path.exists(os.path.join(gen_dir, f"{k}_s{seed}.txt"))
+                if rec.get("run_config") == run_config and artifacts_ok:
+                    all_records[k].append(rec)
+                    print(f"  [RESUME SKIP] {disp:<21} s={seed} | matching config | vBPB={rec['wt2_bpb'][str(args.t_train)]:.3f}")
+                    continue
+                print(f"  [RESUME RE-RUN] {disp:<21} s={seed} | saved run configuration/artifacts do not match")
+            builder = lambda kk=k: build_variant(kk, chunk=args.chunk)[3]
+            model, rec, transcripts, best_state_dict = run_one(
                 k, disp, builder, tr_data, va_data, ood_data, vocab_set, gen_prompts,
                 args.mode, args.budget_sec, args.steps, args.eval_every, args.warmup_frac,
                 args.batch, args.t_train, lr, seed, device,
@@ -3141,8 +3950,16 @@ def main():
             )
             rec["group"] = grp
             rec["lr"] = lr
+            rec["run_config"] = run_config
             with open(rec_path, "w") as f:
                 json.dump(rec, f, indent=2)
+            if best_state_dict is not None:
+                torch.save(
+                    {"state_dict": best_state_dict, "model": k, "seed": seed,
+                     "best_step": rec["best_val_step"], "best_val_bpb": rec["best_val_bpb"],
+                     "lr": lr, "selection_split": "validation"},
+                    os.path.join(args.save_dir, f"{k}_best_s{seed}.pt"),
+                )
             if transcripts:
                 with open(os.path.join(gen_dir, f"{k}_s{seed}.txt"), "w", encoding="utf-8") as gf:
                     gf.write(f"=== {disp} ({k}) | seed={seed} | metrics={rec['gen_quality']} ===\n\n")
