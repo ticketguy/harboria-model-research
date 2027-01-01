@@ -355,12 +355,16 @@ def affine_scan(a: torch.Tensor, b: torch.Tensor, initial: torch.Tensor,
     """
     if b.ndim != 3 or a.ndim != 3 or initial.ndim != 2:
         raise ValueError("affine_scan expects a=[B,T,A], b=[B,T,N], initial=[B,N]")
+    batch, t, lanes = b.shape
+    if a.shape[:2] != (batch, t):
+        raise ValueError("affine_scan a and b batch/time dimensions must match")
+    if repeat_a < 1 or a.shape[-1] * repeat_a != lanes:
+        raise ValueError("repeat_a must expand the affine coefficients to the b lane count")
+    if initial.shape != (batch, lanes):
+        raise ValueError("affine_scan initial state must have shape [B,N]")
     if _enabled(b):
         return _AffineScan.apply(a.contiguous(), b.contiguous(), initial.contiguous(), int(repeat_a))
-    batch, t, lanes = b.shape
     a_expanded = a.repeat_interleave(repeat_a, dim=-1)
-    if a_expanded.shape[-1] != lanes:
-        raise ValueError("repeat_a does not expand a to the b lane count")
     state = initial
     outputs = []
     for step in range(t):
