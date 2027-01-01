@@ -962,6 +962,11 @@ def run_ruby_lr_sweep_100m(
         "ckpt_chunk": args.ckpt_chunk,
         "amp": bool(use_amp),
         "device": torch.cuda.get_device_name(0) if (device.type == "cuda") else "cpu",
+        "native_cuda": os.getenv("HARBORIA_NATIVE_CUDA", "0") == "1" and device.type == "cuda",
+        "triton_hbc": os.getenv("HARBORIA_TRITON_HBC", "0") == "1" and device.type == "cuda",
+        "triton_slab": os.getenv("HARBORIA_TRITON_SLAB", "0") == "1" and device.type == "cuda",
+        "triton_recurrences": os.getenv("HARBORIA_TRITON_RECURRENCES", "0") == "1" and device.type == "cuda",
+        "triton_khl": os.getenv("HARBORIA_TRITON_KHL", "1") == "1" and device.type == "cuda",
         "torch_version": str(torch.__version__),
         "cuda_version": str(torch.version.cuda) if torch.version.cuda else None,
         "train_len": len(tr_data),
@@ -1141,7 +1146,12 @@ def main():
     ap.add_argument("--val_file", type=str, default="")
     ap.add_argument("--save_dir", type=str, default="ruby_100m_runs")
     ap.add_argument("--no_amp", action="store_true")
+    ap.add_argument("--no_triton_khl", action="store_true",
+                    help="Use the reference PyTorch KHL recurrence instead of the shared Triton kernel")
     args = ap.parse_args()
+
+    if args.no_triton_khl:
+        os.environ["HARBORIA_TRITON_KHL"] = "0"
 
     if args.verify_ruby:
         verify_ruby_100m()
