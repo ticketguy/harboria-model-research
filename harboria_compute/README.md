@@ -32,11 +32,24 @@ path remains active.
 ## Verification
 
 ```bash
-pytest -q harboria_compute/tests
+python -m pytest -q harboria_compute/tests
 ```
 
 The native tests require a CUDA device and compile the extension on first use.
 The grouped-stage tests can run on CPU or CUDA.
+
+## T4 operator benchmark
+
+After the parity tests pass, measure the native Hadamard and grouped HBC stage:
+
+```bash
+HARBORIA_NATIVE_CUDA=1 python -m harboria_compute.bench_ruby_ops --d 384
+HARBORIA_NATIVE_CUDA=1 python -m harboria_compute.bench_ruby_ops --d 768
+```
+
+The benchmark reports operator-only forward and forward/backward timings. It
+does not measure or predict end-to-end training throughput. Run it on the
+actual target GPU and preserve the output with the experiment artifacts.
 
 ## Research gate
 
