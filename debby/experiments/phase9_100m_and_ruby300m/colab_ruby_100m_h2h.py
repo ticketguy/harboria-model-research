@@ -1000,9 +1000,68 @@ def verify_100m_suite():
     print("\nALL 100M CHECKS PASSED (4/4 models, checkpointed FP32 KHL-v3, Geo-AdamW, Q2-Sieve v1).")
 
 
+def verify_ruby_100m():
+    """Verify the two Ruby variants only; do not instantiate Combo A or standalone Debby."""
+    print("=== Ruby-only 100M verification (HBC 50% + HBC-Slab) ===")
+    torch.manual_seed(0)
+    for key in ("ruby_v1_hbc", "ruby_v1_hbc_slab"):
+        spec = SPECS_100M[key]
+        full = Ruby100MLM(spec, ckpt_chunk=16)
+        n_params = sum(p.numel() for p in full.parameters())
+        state_1k = full.state_bytes_fp32(1024)
+        state_16k = full.state_bytes_fp32(16384)
+        del full
+
+        mini_spec = Model100MSpec(**{
+            **asdict(spec),
+            "vocab": 512,
+            "d_model": 96,
+            "n_layers": 2,
+            "n_heads": 6,
+            "d_ff": 192,
+            "r_group": 44,
+            "r_chunk": 20,
+        })
+        model = Ruby100MLM(mini_spec, ckpt_chunk=8)
+        model.train()
+        optimizer = make_geo_optimizer(model, lr=6e-4)
+        inp = torch.randint(0, 512, (2, 20))
+        targets = torch.randint(0, 512, (2, 20))
+        logits, aux, _ = model(inp, return_hidden=True)
+        loss = F.cross_entropy(logits.reshape(-1, 512), targets.reshape(-1))
+        if spec.ffn_type == "hbc_slab":
+            loss = loss + 0.01 * aux
+        loss.backward()
+        grads_ok = all(
+            torch.isfinite(p.grad).all().item()
+            for p in model.parameters() if p.grad is not None
+        )
+        assert grads_ok, f"Non-finite gradients in {key}"
+        optimizer.step()
+        print(
+            f"[Ruby Verify] {key}: params={n_params:,} "
+            f"state@1K={state_1k / 1048576:.2f}MB "
+            f"state@16K={state_16k / 1048576:.2f}MB "
+            f"mini_loss={loss.item():.4f} finite_grads=PASS"
+        )
+        del model, optimizer
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    for d in (384, 768):
+        x = torch.randn(2, 4, d)
+        err = (ortho_hadamard(ortho_hadamard(x)) - x).abs().max().item()
+        assert err < 1e-5, f"Hadamard self-inverse error {err} at D={d}"
+        print(f"[Ruby Verify] Hadamard D={d}: inverse_error={err:.3e}")
+    print("[Ruby Verify] PASS (Ruby variants only; Combo A/Debby was not built)")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Harboria Labs REAL 100M Head-to-Head Suite")
-    ap.add_argument("--verify", action="store_true")
+    ap.add_argument("--verify", action="store_true",
+                    help="Run the complete four-model suite verification")
+    ap.add_argument("--verify_ruby", action="store_true",
+                    help="Run only Ruby HBC and HBC-Slab verification")
     ap.add_argument("--models", type=str, default="all", help="all | rope_100m,combo_a_100m,ruby_v1_hbc,ruby_v1_hbc_slab")
     ap.add_argument("--mode", choices=["same_time", "same_data"], default="same_time")
     ap.add_argument("--budget_sec", type=float, default=600.0)
@@ -1031,6 +1090,9 @@ def main():
     ap.add_argument("--no_amp", action="store_true")
     args = ap.parse_args()
 
+    if args.verify_ruby:
+        verify_ruby_100m()
+        return
     if args.verify:
         verify_100m_suite()
         return
