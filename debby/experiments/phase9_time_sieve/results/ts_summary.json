@@ -1,0 +1,219 @@
+{
+  "total_sec": 391.85,
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "steps": 500,
+  "gen_len": 64,
+  "n_prompts": 12,
+  "model_meta": {
+    "ruby_hbc_slab_cd15": {
+      "base_stored": 829548,
+      "base_active": 663660,
+      "hot_ffn": 87387,
+      "cold_ffn_stored": 221184,
+      "cold_ffn_active": 55296,
+      "mtp_par_params": 98312,
+      "mtp_step_params": 98316
+    },
+    "ruby_hbc_slab_ts": {
+      "base_stored": 829548,
+      "base_active": 663660,
+      "hot_ffn": 87387,
+      "cold_ffn_stored": 221184,
+      "cold_ffn_active": 55296,
+      "mtp_par_params": 98312,
+      "mtp_step_params": 98316
+    },
+    "ruby_hbc_ts": {
+      "base_stored": 669201,
+      "base_active": 669201,
+      "hot_ffn": 148224,
+      "cold_ffn_stored": 0,
+      "cold_ffn_active": 0,
+      "mtp_par_params": 98312,
+      "mtp_step_params": 98316
+    }
+  },
+  "q2_audit": {
+    "ruby_hbc_slab_cd15": {
+      "q2_top1_match_pct": 100.0,
+      "q2_bw_red_pct": 89.84375
+    },
+    "ruby_hbc_slab_ts": {
+      "q2_top1_match_pct": 100.0,
+      "q2_bw_red_pct": 89.84375
+    },
+    "ruby_hbc_ts": {
+      "q2_top1_match_pct": 100.0,
+      "q2_bw_red_pct": 89.84375
+    }
+  },
+  "stochastic_t08": {
+    "temp": 0.8,
+    "e_tok_per_pass": 1.6744186046511629,
+    "mean_accept_prob": 0.41459126381720685,
+    "spec_mean_nll": 3.4798599044828507,
+    "b1_mean_nll": 3.5902052070692463
+  },
+  "summary_means": {
+    "ruby_hbc_ts": {
+      "T0_ngram": {
+        "e_tok_per_pass": 2.0181999999999998,
+        "e_tok_sd": 0.24250729885923014,
+        "accept_rate": 0.5189666666666667,
+        "mean_width": 1.0
+      },
+      "T1B_mtp_parallel": {
+        "e_tok_per_pass": 1.7936666666666667,
+        "e_tok_sd": 0.13444360651713166,
+        "accept_rate": 0.1984,
+        "mean_width": 1.0
+      },
+      "T1C_mtp_stepper": {
+        "e_tok_per_pass": 1.8346333333333333,
+        "e_tok_sd": 0.1570815181150645,
+        "accept_rate": 0.20866666666666667,
+        "mean_width": 1.0
+      },
+      "T1C_mtp_stepper_q2": {
+        "e_tok_per_pass": 1.8346333333333333,
+        "e_tok_sd": 0.1570815181150645,
+        "accept_rate": 0.20866666666666667,
+        "mean_width": 1.0
+      },
+      "T1D_hybrid_w1": {
+        "e_tok_per_pass": 2.4219333333333335,
+        "e_tok_sd": 0.23375500707649727,
+        "accept_rate": 0.3555,
+        "mean_width": 1.0
+      },
+      "T1E_hybrid_beam2": {
+        "e_tok_per_pass": 2.6145666666666667,
+        "e_tok_sd": 0.23687529067704233,
+        "accept_rate": 0.4036666666666667,
+        "mean_width": 2.0
+      },
+      "T1F_hybrid_beam4": {
+        "e_tok_per_pass": 2.7798,
+        "e_tok_sd": 0.27625066515757013,
+        "accept_rate": 0.44493333333333335,
+        "mean_width": 4.0
+      }
+    },
+    "ruby_hbc_slab_ts": {
+      "T0_ngram": {
+        "e_tok_per_pass": 2.1548,
+        "e_tok_sd": 0.4845512150433638,
+        "accept_rate": 0.5575333333333333,
+        "mean_width": 1.0
+      },
+      "T1A_hot_core": {
+        "e_tok_per_pass": 2.878966666666667,
+        "e_tok_sd": 0.6488220197660783,
+        "accept_rate": 0.46973333333333334,
+        "mean_width": 1.0
+      },
+      "T1B_mtp_parallel": {
+        "e_tok_per_pass": 1.9075666666666666,
+        "e_tok_sd": 0.4133993509106338,
+        "accept_rate": 0.22686666666666666,
+        "mean_width": 1.0
+      },
+      "T1C_mtp_stepper": {
+        "e_tok_per_pass": 1.9634,
+        "e_tok_sd": 0.44845136860087736,
+        "accept_rate": 0.24086666666666665,
+        "mean_width": 1.0
+      },
+      "T1C_mtp_stepper_q2": {
+        "e_tok_per_pass": 1.9634,
+        "e_tok_sd": 0.44845136860087736,
+        "accept_rate": 0.24086666666666665,
+        "mean_width": 1.0
+      },
+      "T1D_hybrid_w1": {
+        "e_tok_per_pass": 2.5806,
+        "e_tok_sd": 0.60571302611055,
+        "accept_rate": 0.39516666666666667,
+        "mean_width": 1.0
+      },
+      "T1E_hybrid_beam2": {
+        "e_tok_per_pass": 2.7303333333333337,
+        "e_tok_sd": 0.6225954250822386,
+        "accept_rate": 0.43260000000000004,
+        "mean_width": 2.0
+      },
+      "T1F_hybrid_beam4": {
+        "e_tok_per_pass": 2.7902666666666662,
+        "e_tok_sd": 0.6459665187402002,
+        "accept_rate": 0.44756666666666667,
+        "mean_width": 4.0
+      },
+      "T1G_hot_plus_ngram": {
+        "e_tok_per_pass": 3.2492,
+        "e_tok_sd": 0.6106758796612162,
+        "accept_rate": 0.5623333333333334,
+        "mean_width": 1.0
+      }
+    },
+    "ruby_hbc_slab_cd15": {
+      "T0_ngram": {
+        "e_tok_per_pass": 2.16045,
+        "e_tok_sd": 0.2344058979633406,
+        "accept_rate": 0.6277,
+        "mean_width": 1.0
+      },
+      "T1A_hot_core": {
+        "e_tok_per_pass": 3.9091,
+        "e_tok_sd": 0.12855201281971432,
+        "accept_rate": 0.72725,
+        "mean_width": 1.0
+      },
+      "T1B_mtp_parallel": {
+        "e_tok_per_pass": 2.1169,
+        "e_tok_sd": 0.34733085091883203,
+        "accept_rate": 0.2792,
+        "mean_width": 1.0
+      },
+      "T1C_mtp_stepper": {
+        "e_tok_per_pass": 2.2064,
+        "e_tok_sd": 0.4673975823643081,
+        "accept_rate": 0.3016,
+        "mean_width": 1.0
+      },
+      "T1C_mtp_stepper_q2": {
+        "e_tok_per_pass": 2.2064,
+        "e_tok_sd": 0.4673975823643081,
+        "accept_rate": 0.3016,
+        "mean_width": 1.0
+      },
+      "T1D_hybrid_w1": {
+        "e_tok_per_pass": 2.6576500000000003,
+        "e_tok_sd": 0.35362410127139254,
+        "accept_rate": 0.4144,
+        "mean_width": 1.0
+      },
+      "T1E_hybrid_beam2": {
+        "e_tok_per_pass": 2.8428500000000003,
+        "e_tok_sd": 0.3080864245629789,
+        "accept_rate": 0.4607,
+        "mean_width": 2.0
+      },
+      "T1F_hybrid_beam4": {
+        "e_tok_per_pass": 2.9089,
+        "e_tok_sd": 0.32244069222106564,
+        "accept_rate": 0.4772,
+        "mean_width": 4.0
+      },
+      "T1G_hot_plus_ngram": {
+        "e_tok_per_pass": 3.72145,
+        "e_tok_sd": 0.21983949827089774,
+        "accept_rate": 0.68035,
+        "mean_width": 1.0
+      }
+    }
+  }
+}
