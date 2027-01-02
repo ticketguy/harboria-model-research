@@ -2661,39 +2661,46 @@ class ClaireRFLMBlock(nn.Module):
 
     def forward(self, x, M, h, mask, chunk):
         B, T, _ = x.shape
+        in_dtype = x.dtype
         outs = []
         for c0 in range(0, T, chunk):
             xc = x[:, c0:c0 + chunk]
             Cc = xc.shape[1]
-            msk = mask[:Cc, :Cc].float()
-            # --- register file write + parallel scan (fp32 for stability under AMP) ---
-            sa = F.softmax(self.Wa(xc), dim=-1)
-            g = torch.sigmoid(self.Wg(xc))
-            v = torch.tanh(self.Wv(xc))
-            p = (g * sa).float()
-            a = (1.0 - p).clamp(min=1e-6)
-            logA = torch.cumsum(torch.log(a), dim=1)                 # (B,C,K)
-            A = torch.exp(logA)
-            W = torch.exp(logA.unsqueeze(2) - logA.unsqueeze(1)) * msk[None, :, :, None]
-            pv = p.unsqueeze(-1) * v.float().unsqueeze(2)            # (B,C,K,m)
-            Bterm = torch.einsum('btsk,bski->btki', W, pv)
-            M_seq = A.unsqueeze(-1) * M.float().unsqueeze(1) + Bterm # (B,C,K,m)
-            M = M_seq[:, -1].to(x.dtype)
-            # --- content-addressed read over K registers ---
-            q = self.Wq(xc).float()
-            sc = torch.einsum('bcm,bckm->bck', q, M_seq) / math.sqrt(self.m)
-            alpha = F.softmax(sc, dim=-1)
-            r = torch.einsum('bck,bckm->bcm', alpha, M_seq).to(x.dtype)
-            # --- diagonal gated working register: parallel scan ---
-            ah = torch.sigmoid(self.Wha(xc) + self.Whar(r)).float()
-            c = torch.tanh(self.Whc(xc) + self.Whcr(r)).float()
-            b = (1.0 - ah) * c
-            logAh = torch.cumsum(torch.log(ah.clamp(min=1e-6)), dim=1)
-            Ah = torch.exp(logAh)
-            Wh = torch.exp(logAh.unsqueeze(2) - logAh.unsqueeze(1)) * msk[None, :, :, None]
-            h_seq = Ah * h.float().unsqueeze(1) + torch.einsum('btsh,bsh->bth', Wh, b)
-            h = h_seq[:, -1].to(x.dtype)
-            h_seq = h_seq.to(x.dtype)
+            msk_bool = mask[:Cc, :Cc]
+            msk = msk_bool.float()
+            # --- register file write + parallel scan (strict FP32, autocast OFF to prevent T4 FP16 exp overflow) ---
+            with torch.amp.autocast(device_type=x.device.type, enabled=False):
+                xc_f = xc.float()
+                sa = F.softmax(self.Wa(xc_f), dim=-1)
+                g = torch.sigmoid(self.Wg(xc_f))
+                v = torch.tanh(self.Wv(xc_f))
+                p = g * sa
+                a = (1.0 - p).clamp(min=1e-6)
+                logA = torch.cumsum(torch.log(a), dim=1)                 # (B,C,K)
+                A = torch.exp(logA)
+                diff_a = (logA.unsqueeze(2) - logA.unsqueeze(1)).masked_fill(~msk_bool[None, :, :, None], -1e9)
+                W = torch.exp(diff_a) * msk[None, :, :, None]
+                pv = p.unsqueeze(-1) * v.unsqueeze(2)                    # (B,C,K,m)
+                Bterm = torch.einsum('btsk,bski->btki', W, pv)
+                M_seq = A.unsqueeze(-1) * M.float().unsqueeze(1) + Bterm # (B,C,K,m)
+                M = M_seq[:, -1].to(in_dtype)
+                # --- content-addressed read over K registers ---
+                q = self.Wq(xc_f)
+                sc = torch.einsum('bcm,bckm->bck', q, M_seq) / math.sqrt(self.m)
+                alpha = F.softmax(sc, dim=-1)
+                r_f = torch.einsum('bck,bckm->bcm', alpha, M_seq)
+                r = r_f.to(in_dtype)
+                # --- diagonal gated working register: parallel scan (strict FP32) ---
+                ah = torch.sigmoid(self.Wha(xc_f) + self.Whar(r_f))
+                c = torch.tanh(self.Whc(xc_f) + self.Whcr(r_f))
+                b = (1.0 - ah) * c
+                logAh = torch.cumsum(torch.log(ah.clamp(min=1e-6)), dim=1)
+                Ah = torch.exp(logAh)
+                diff_h = (logAh.unsqueeze(2) - logAh.unsqueeze(1)).masked_fill(~msk_bool[None, :, :, None], -1e9)
+                Wh = torch.exp(diff_h) * msk[None, :, :, None]
+                h_seq = Ah * h.float().unsqueeze(1) + torch.einsum('btsh,bsh->bth', Wh, b)
+                h = h_seq[:, -1].to(in_dtype)
+                h_seq = h_seq.to(in_dtype)
             # --- FFN on z = [x; r; h] with residual ---
             z = torch.cat([xc, r, h_seq], dim=-1)
             f = torch.tanh(self.Wf1(z))
@@ -3077,7 +3084,7 @@ def verify_all_models():
                 max_bwd = max(max_bwd, (r_t.grad - t_t.grad).abs().max().item())
         assert max_fwd < 1e-5 and max_bwd < 5e-5, f"Triton KHL-v3 fail: fwd={max_fwd} bwd={max_bwd}"
 
-        # 10b. Triton RSLN fwd/bwd parity
+        # 10b. Triton RSLN fwd/bwd parity (relative grad tol; RSLN dx_max ~ 200 at eps=1e-7!)
         xr_c = torch.randn(4, 16, 384, device=dev) * 0.02
         gr_c = torch.randn_like(xr_c)
         xr_r, g_r, c_r = xr_c.clone().requires_grad_(True), torch.tensor(0.85, device=dev, requires_grad=True), torch.tensor(-6.0, device=dev, requires_grad=True)
@@ -3085,9 +3092,12 @@ def verify_all_models():
         with torch.enable_grad():
             yr_r = rsln_ref(xr_r, g_r, c_r, 1e-7); (yr_r * gr_c).sum().backward()
             yr_t = _RSLNTritonFn.apply(xr_t, g_t, c_t, 1e-7); (yr_t * gr_c).sum().backward()
-        rsln_d = max((yr_r - yr_t).abs().max().item(), (xr_r.grad - xr_t.grad).abs().max().item(),
-                     (g_r.grad - g_t.grad).abs().item(), (c_r.grad - c_t.grad).abs().item())
-        assert rsln_d < 5e-5, f"Triton RSLN fail: {rsln_d}"
+        yr_d = (yr_r - yr_t).abs().max().item()
+        dx_rel = (xr_r.grad - xr_t.grad).abs().max().item() / max(1.0, xr_r.grad.abs().max().item())
+        dg_rel = (g_r.grad - g_t.grad).abs().item() / max(1.0, g_r.grad.abs().item())
+        dc_rel = (c_r.grad - c_t.grad).abs().item() / max(1.0, c_r.grad.abs().item())
+        rsln_d = max(yr_d, dx_rel, dg_rel, dc_rel)
+        assert rsln_d < 2e-5, f"Triton RSLN fail: y={yr_d:.2e} dx_rel={dx_rel:.2e} dg_rel={dg_rel:.2e} dc_rel={dc_rel:.2e}"
 
         # 10c. Triton causal_ema_prev fwd/bwd parity
         xe_c = torch.randn(3, 37, 128, device=dev)
@@ -3097,8 +3107,11 @@ def verify_all_models():
         with torch.enable_grad():
             ye_r = causal_ema_prev_ref(xe_r, rh_r); (ye_r * ge_c).sum().backward()
             ye_t = causal_ema_prev(xe_t, rh_t); (ye_t * ge_c).sum().backward()
-        ema_d = max((ye_r - ye_t).abs().max().item(), (xe_r.grad - xe_t.grad).abs().max().item(), (rh_r.grad - rh_t.grad).abs().item())
-        assert ema_d < 5e-5, f"Triton EMA fail: {ema_d}"
+        ema_y = (ye_r - ye_t).abs().max().item()
+        ema_dx = (xe_r.grad - xe_t.grad).abs().max().item() / max(1.0, xe_r.grad.abs().max().item())
+        ema_dr = (rh_r.grad - rh_t.grad).abs().item() / max(1.0, rh_r.grad.abs().item())
+        ema_d = max(ema_y, ema_dx, ema_dr)
+        assert ema_d < 5e-5, f"Triton EMA fail: y={ema_y:.2e} dx_rel={ema_dx:.2e} dr_rel={ema_dr:.2e}"
 
         # 10d. Triton Laplace1DBank fwd/bwd parity
         lap_m = Laplace1DBank(128).to(dev)
@@ -3109,17 +3122,31 @@ def verify_all_models():
             lap_m.zero_grad(); yl_r = lap_m.forward_ref(xl_r); (yl_r * gl_c).sum().backward()
             ga_r, gw_r, gm_r = lap_m.a_raw.grad.clone(), lap_m.w.grad.clone(), lap_m.mix.grad.clone()
             lap_m.zero_grad(); yl_t = lap_m(xl_t); (yl_t * gl_c).sum().backward()
-        lap_d = max((yl_r - yl_t).abs().max().item(), (xl_r.grad - xl_t.grad).abs().max().item(),
-                    (ga_r - lap_m.a_raw.grad).abs().max().item(), (gw_r - lap_m.w.grad).abs().max().item(),
-                    (gm_r - lap_m.mix.grad).abs().max().item())
-        assert lap_d < 1e-4, f"Triton Laplace1D fail: {lap_d}"
+        lap_y = (yl_r - yl_t).abs().max().item()
+        lap_dx = (xl_r.grad - xl_t.grad).abs().max().item() / max(1.0, xl_r.grad.abs().max().item())
+        lap_ga = (ga_r - lap_m.a_raw.grad).abs().max().item() / max(1.0, ga_r.abs().max().item())
+        lap_gw = (gw_r - lap_m.w.grad).abs().max().item() / max(1.0, gw_r.abs().max().item())
+        lap_gm = (gm_r - lap_m.mix.grad).abs().max().item() / max(1.0, gm_r.abs().max().item())
+        lap_d = max(lap_y, lap_dx, lap_ga, lap_gw, lap_gm)
+        assert lap_d < 1e-4, f"Triton Laplace1D fail: y={lap_y:.2e} dx_rel={lap_dx:.2e} ga={lap_ga:.2e} gw={lap_gw:.2e} gm={lap_gm:.2e}"
 
         print(
             f"  [Check 10] Triton CUDA (KHL/RSLN/EMA/Lap)     : "
-            f"khl=({max_fwd:.2e},{max_bwd:.2e}) rsln={rsln_d:.2e} ema={ema_d:.2e} lap={lap_d:.2e} PASS"
+            f"khl=({max_fwd:.2e},{max_bwd:.2e}) rsln_rel={rsln_d:.2e} ema_rel={ema_d:.2e} lap_rel={lap_d:.2e} PASS"
         )
     else:
         print(f"  [Check 10] Triton CUDA (KHL/RSLN/EMA/Lap)     : SKIPPED (cuda={torch.cuda.is_available()}, triton={HAS_TRITON})")
+
+    # 10e. Claire RF-LM T=256 chunk=32 finiteness & gradient check (guards T4 FP16 exp overflow)
+    with torch.enable_grad():
+        _, _, _, rf_m = build_variant("rf_lm", chunk=32)
+        rf_x = torch.randint(0, 256, (2, 256))
+        rf_y = torch.randint(0, 256, (2, 256))
+        rf_lg, _ = rf_m(rf_x)
+        assert torch.isfinite(rf_lg).all().item(), "rf_lm T=256 produced non-finite logits!"
+        F.cross_entropy(rf_lg.reshape(-1, 256), rf_y.reshape(-1)).backward()
+        assert all(torch.isfinite(p.grad).all().item() for p in rf_m.parameters() if p.grad is not None), "rf_lm T=256 non-finite grad!"
+    print("  [Check 10e] Claire RF-LM (T=256, chunk=32)    : FP32 masked-exp finiteness & grads PASS")
 
 
     # 9. All models: params, exact formula == live allocated State(1x/4x/4K), step-1 CE ~ 5.545, finite grads
@@ -4024,42 +4051,80 @@ def run_model_lr_sweep(
         "data_fingerprint": data_fingerprint or {},
     }
     cache_path = os.path.join(args.save_dir, "model_lr_sweep_seed99.json")
+    os.makedirs(args.save_dir, exist_ok=True)
+    report = {"signature": signature, "results": {}, "selected_lrs": {}}
     if args.resume and os.path.exists(cache_path):
-        with open(cache_path, encoding="utf-8") as f:
-            cached = json.load(f)
-        if cached.get("signature") == signature:
-            print(f"[Model LR Sweep RESUME] Reusing matching seed={LR_SWEEP_SEED} cache: {cached['selected_lrs']}", flush=True)
-            return {k: float(v) for k, v in cached["selected_lrs"].items()}
+        try:
+            with open(cache_path, encoding="utf-8") as f:
+                cached = json.load(f)
+            if cached.get("signature") == signature:
+                for ck, cv in (cached.get("results") or {}).items():
+                    if isinstance(cv, dict):
+                        report["results"][ck] = dict(cv)
+                for ck, clr in (cached.get("selected_lrs") or {}).items():
+                    cvals = report["results"].get(ck, {})
+                    if (
+                        isinstance(clr, (int, float))
+                        and math.isfinite(float(clr))
+                        and cvals
+                        and min(float(x) for x in cvals.values()) < 99.0
+                    ):
+                        report["selected_lrs"][ck] = float(clr)
+                if report["selected_lrs"]:
+                    print(
+                        f"[Model LR Sweep RESUME] Reusing {len(report['selected_lrs'])}/{len(chosen)} completed model sweeps "
+                        f"(seed={LR_SWEEP_SEED}): {report['selected_lrs']}",
+                        flush=True,
+                    )
+                if all(item[0] in report["selected_lrs"] for item in chosen):
+                    return {item[0]: float(report["selected_lrs"][item[0]]) for item in chosen}
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"[Model LR Sweep RESUME] Ignoring unreadable cache ({exc}); starting fresh.", flush=True)
+
+    def _save_sweep_cache():
+        tmp_path = cache_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+        os.replace(tmp_path, cache_path)
 
     print(
         f"\n==================== INDEPENDENT PER-MODEL LR SWEEP (seed={LR_SWEEP_SEED}, steps={args.lr_sweep_steps}) ====================",
         flush=True,
     )
-    report = {"signature": signature, "results": {}, "selected_lrs": {}}
     for item in chosen:
         k, disp = item[0], item[1]
+        if k in report["selected_lrs"]:
+            print(f"\n[LR-Sweep] Skipping {disp} ({k}) — already tuned: lr={report['selected_lrs'][k]:.2e}", flush=True)
+            continue
         best_lr, best_val = None, float("inf")
+        prev_res = report["results"].get(k, {}) if args.resume else {}
         report["results"][k] = {}
         print(f"\n[LR-Sweep] Tuning {disp} ({k}) on {len(grids[k])} LRs: {grids[k]}", flush=True)
         for lr in grids[k]:
-            v = _eval_lr_candidate(
-                k, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
-                args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
-            )
-            if not math.isfinite(v):
-                v = 99.0
-            report["results"][k][f"{lr:.2e}"] = round(v, 5)
-            print(f"  [LR-Sweep {k:<16}] lr={lr:.2e} -> val_bpb={v:.5f}", flush=True)
+            lr_key = f"{lr:.2e}"
+            if lr_key in prev_res and math.isfinite(float(prev_res[lr_key])) and float(prev_res[lr_key]) < 99.0:
+                v = float(prev_res[lr_key])
+                print(f"  [LR-Sweep {k:<16}] lr={lr:.2e} -> val_bpb={v:.5f} (cached)", flush=True)
+            else:
+                v = _eval_lr_candidate(
+                    k, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
+                    args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
+                )
+                if not math.isfinite(v):
+                    v = 99.0
+                print(f"  [LR-Sweep {k:<16}] lr={lr:.2e} -> val_bpb={v:.5f}", flush=True)
+            report["results"][k][lr_key] = round(v, 5)
+            _save_sweep_cache()
             if v < best_val:
                 best_val = v
                 best_lr = lr
         if best_lr is None or best_val >= 99.0:
             raise RuntimeError(f"All LR candidates failed/diverged for {k}; inspect before training.")
         report["selected_lrs"][k] = float(best_lr)
+        _save_sweep_cache()
         print(f"  ==> SELECTED {k}: lr={best_lr:.2e} (val_bpb={best_val:.5f})", flush=True)
 
-    with open(cache_path, "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2)
+    _save_sweep_cache()
     print(f"\n[Model LR Sweep] Saved per-model results -> {cache_path}\n", flush=True)
     return report["selected_lrs"]
 
