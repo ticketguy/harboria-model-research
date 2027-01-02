@@ -7,6 +7,30 @@ This directory contains zero-dependency C11 benchmarks, model implementations, a
 
 ---
 
+## Latest: Full-Stack Architecture Map & `Sloane v0.5` (+ Custom Triton Kernels)
+
+- **Full-Stack Review & Continual Learning Plan:** [`02_full_stack_architecture_map_and_cl_plan.md`](./02_full_stack_architecture_map_and_cl_plan.md) (answers all 7 deliverables of [`01_architecture_review_and_continual_learning.md`](./01_architecture_review_and_continual_learning.md)).
+- **Shared 10M T4 GPU Suite:** [`../debby/experiments/phase8_10m/colab_harboria_debby_fair_10m.ipynb`](../debby/experiments/phase8_10m/colab_harboria_debby_fair_10m.ipynb)
+
+### 5-Seed 300s T4 GPU Benchmark Summary (WikiText-2 Raw Bytes, `T_train=256`)
+
+| Model | Params | `tok/s` (300s) | `T=256` vBPB | `T=1024` vBPB | `T=2048` vBPB | State (`4x`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `RoPE-TF (9.90M SwiG)` | `9.91M` | `25,227` | `1.641 ± 0.008` | `4.084` (fails) | `4.574` (fails) | `21.5 MB` |
+| `Debby: KHLv3+RSLN+P4*` (Triton) | `9.72M` | `18,258` | `1.644 ± 0.017` | `1.616` | `1.616` | `357 KB` |
+| `Ruby-v1 (HBC 9.7M)*` | `9.72M` | `14,224` | `1.677 ± 0.011` | `1.650` | `1.650` | `357 KB` |
+| **`Sloane v0.4b (+B)`** (No Triton) | `7.98M` | `9,388` | `1.932 ± 0.010` | `1.912` | `1.912` | `237 KB` |
+| `Claire: RF-LM (10M)` | `10.00M` | `8,439` | `2.300 ± 0.014` | `2.286` | `2.287` | `175 KB` |
+
+### What `Sloane v0.5` Fixes (`sloane_v05` & `sloane_v05_b` in the Shared Suite)
+1. **Custom Triton GPU Kernels:** Fused on-chip FP32 `16×16` Householder-Delta (`_sloane_hdelta_fwd_kernel` / `_bwd_kernel`) and 2-layer `Local-Givens` (`_sloane_givens_layer_fwd_kernel` / `_bwd_kernel`) with exact CPU fallback.
+2. **Parameter-Matched (`~9.75M`):** Automatic `solve_dff` sizing so `Sloane v0.5` competes at equal parameter count against `RoPE-TF (9.90M)` and `Debby KHLv3 (9.72M)`.
+3. **`OA-3` (`WaveLowRankProj`, `rank=48`):** Keeps Sloane's orthogonal `WaveProj` backbone and adds a compact low-rank residual so keys and queries adapt cleanly on raw bytes.
+4. **`Givens-CRF v2`:** Keeps exact norm-preserving 2-layer `Local-Givens` mixing and upgrades the sparse dictionary to **SiLU-gated 50%-active resonant atoms**.
+5. **Clean Organ-B Ablation:** Adds both `sloane_v05` (`No B`) and `sloane_v05_b` (`+B`) while keeping `sloane_v04b` untouched as an anchor.
+
+---
+
 ## Directory Contents (`sloane/experiments/`)
 
 | File | Gate / Milestone | What It Tests |

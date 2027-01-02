@@ -1509,6 +1509,476 @@ class HBCSlabFFN(nn.Module):
         return y, aux_balance
 
 
+
+# ============================================================================
+# SLOANE v0.5 TRITON CUDA KERNELS (Contractive Householder-Delta + Local-Givens)
+# ============================================================================
+def _sloane_hdelta_wy_ref(
+    kf: torch.Tensor,   # [B, H, T, dh] fp32
+    vf: torch.Tensor,   # [B, H, T, dh] fp32
+    qf: torch.Tensor,   # [B, H, T, dh] fp32
+    alf: torch.Tensor,  # [B, H, T] fp32
+    bef: torch.Tensor,  # [B, H, T] fp32
+    gaf: torch.Tensor,  # [B, H, T] fp32
+    chunk: int = 32,
+) -> torch.Tensor:
+    b, h, t, dh = kf.shape
+    s = torch.zeros(b, h, dh, dh, device=kf.device, dtype=torch.float32)
+    ys = []
+    for cs in range(0, t, chunk):
+        ce = min(t, cs + chunk)
+        cl = ce - cs
+        kc, vc, qc = kf[:, :, cs:ce, :], vf[:, :, cs:ce, :], qf[:, :, cs:ce, :]
+        alc = alf[:, :, cs:ce].clamp(1e-6, 1.0 - 1e-6)
+        bec, gac = bef[:, :, cs:ce], gaf[:, :, cs:ce]
+        g_cum = torch.cumsum(torch.log(alc), dim=-1)
+        g_diff = g_cum.unsqueeze(-1) - g_cum.unsqueeze(-2)
+        strict_mask = torch.tril(torch.ones(cl, cl, device=kf.device, dtype=torch.bool), diagonal=-1)
+        incl_mask = torch.tril(torch.ones(cl, cl, device=kf.device, dtype=torch.bool), diagonal=0)
+        dec_strict = torch.exp(g_diff.masked_fill(~strict_mask, -1e9)) * strict_mask
+        dec_incl = torch.exp(g_diff.masked_fill(~incl_mask, -1e9)) * incl_mask
+        eg = torch.exp(g_cum)
+
+        kkt = torch.matmul(kc, kc.transpose(-1, -2))
+        Lmat = (bec.unsqueeze(-1) * dec_strict) * kkt
+        eye = torch.eye(cl, device=kf.device, dtype=torch.float32)
+        sk = torch.matmul(kc, s.transpose(-1, -2))
+        Rmat = gac.unsqueeze(-1) * vc - (bec * eg).unsqueeze(-1) * sk
+        M = torch.linalg.solve_triangular(eye + Lmat, Rmat, upper=False, unitriangular=True)
+
+        sq = torch.matmul(qc, s.transpose(-1, -2))
+        qkt = torch.matmul(qc, kc.transpose(-1, -2))
+        yc = eg.unsqueeze(-1) * sq + torch.matmul(qkt * dec_incl, M)
+        ys.append(yc)
+
+        g_last = g_cum[:, :, -1:]
+        e_last = torch.exp(g_last)
+        m_scale = torch.exp((g_last - g_cum).clamp(max=0.0))
+        s = e_last.unsqueeze(-1) * s + torch.matmul((M * m_scale.unsqueeze(-1)).transpose(-1, -2), kc)
+    return torch.cat(ys, dim=2)
+
+
+def sloane_givens2_ref(
+    x: torch.Tensor,
+    theta0: torch.Tensor,
+    gu: torch.Tensor,
+    gv: torch.Tensor,
+    gsc: torch.Tensor,
+) -> torch.Tensor:
+    h = x
+    half = x.shape[-1] // 2
+    for gl in range(2):
+        u, v = (h[..., 0::2], h[..., 1::2]) if gl == 0 else (h[..., :half], h[..., half:])
+        th = theta0[gl] + torch.tanh(gu[gl] * u + gv[gl] * v)
+        co, si = torch.cos(th), torch.sin(th)
+        u_n, v_n = co * u - si * v, si * u + co * v
+        h = torch.stack([u_n, v_n], dim=-1).flatten(-2) if gl == 0 else torch.cat([u_n, v_n], dim=-1)
+    return gsc * h
+
+
+if HAS_TRITON:
+    @triton.jit
+    def _sloane_hdelta_fwd_kernel(
+        q_ptr, k_ptr, v_ptr, a_ptr, b_ptr, g_ptr,
+        S_ckpt_ptr, y_ptr,
+        T, BH, n_chunks,
+        D: tl.constexpr, CHUNK_SIZE: tl.constexpr,
+    ):
+        bh = tl.program_id(0)
+        if bh >= BH:
+            return
+        d_offs = tl.arange(0, D)
+        mat_offs = d_offs[:, None] * D + d_offs[None, :]
+        S = tl.zeros((D, D), dtype=tl.float32)
+
+        stride_vec_t = BH * D
+        base_vec = bh * D + d_offs
+        dd = D * D
+
+        for c in range(0, n_chunks):
+            ckpt_base = (bh * n_chunks + c) * dd + mat_offs
+            tl.store(S_ckpt_ptr + ckpt_base, S)
+            t_start = c * CHUNK_SIZE
+            for j in range(0, CHUNK_SIZE):
+                t = t_start + j
+                if t < T:
+                    v_off = t * stride_vec_t + base_vec
+                    s_off = t * BH + bh
+                    qt = tl.load(q_ptr + v_off).to(tl.float32)
+                    kt = tl.load(k_ptr + v_off).to(tl.float32)
+                    vt = tl.load(v_ptr + v_off).to(tl.float32)
+                    at = tl.load(a_ptr + s_off).to(tl.float32)
+                    bt = tl.load(b_ptr + s_off).to(tl.float32)
+                    gt = tl.load(g_ptr + s_off).to(tl.float32)
+
+                    p = tl.sum(S * kt[None, :], axis=1)
+                    u = gt * vt - bt * p
+                    S = at * S + u[:, None] * kt[None, :]
+                    yt = tl.sum(S * qt[None, :], axis=1)
+                    tl.store(y_ptr + v_off, yt)
+
+    @triton.jit
+    def _sloane_hdelta_bwd_kernel(
+        q_ptr, k_ptr, v_ptr, a_ptr, b_ptr, g_ptr,
+        S_ckpt_ptr, S_buf_ptr, dy_ptr,
+        dq_ptr, dk_ptr, dv_ptr, da_ptr, db_ptr, dg_ptr,
+        T, BH, n_chunks,
+        D: tl.constexpr, CHUNK_SIZE: tl.constexpr,
+    ):
+        bh = tl.program_id(0)
+        if bh >= BH:
+            return
+        d_offs = tl.arange(0, D)
+        mat_offs = d_offs[:, None] * D + d_offs[None, :]
+        dS = tl.zeros((D, D), dtype=tl.float32)
+
+        stride_vec_t = BH * D
+        base_vec = bh * D + d_offs
+        dd = D * D
+
+        for c_rev in range(0, n_chunks):
+            c = n_chunks - 1 - c_rev
+            ckpt_base = (bh * n_chunks + c) * dd + mat_offs
+            S = tl.load(S_ckpt_ptr + ckpt_base)
+            t_start = c * CHUNK_SIZE
+
+            for j in range(0, CHUNK_SIZE):
+                t = t_start + j
+                if t < T:
+                    buf_base = (bh * CHUNK_SIZE + j) * dd + mat_offs
+                    tl.store(S_buf_ptr + buf_base, S)
+                    v_off = t * stride_vec_t + base_vec
+                    s_off = t * BH + bh
+                    kt = tl.load(k_ptr + v_off).to(tl.float32)
+                    vt = tl.load(v_ptr + v_off).to(tl.float32)
+                    at = tl.load(a_ptr + s_off).to(tl.float32)
+                    bt = tl.load(b_ptr + s_off).to(tl.float32)
+                    gt = tl.load(g_ptr + s_off).to(tl.float32)
+                    p = tl.sum(S * kt[None, :], axis=1)
+                    u = gt * vt - bt * p
+                    S = at * S + u[:, None] * kt[None, :]
+
+            for j_rev in range(0, CHUNK_SIZE):
+                j = CHUNK_SIZE - 1 - j_rev
+                t = t_start + j
+                if t < T:
+                    buf_base = (bh * CHUNK_SIZE + j) * dd + mat_offs
+                    S_in = tl.load(S_buf_ptr + buf_base)
+                    v_off = t * stride_vec_t + base_vec
+                    s_off = t * BH + bh
+
+                    qt = tl.load(q_ptr + v_off).to(tl.float32)
+                    kt = tl.load(k_ptr + v_off).to(tl.float32)
+                    vt = tl.load(v_ptr + v_off).to(tl.float32)
+                    at = tl.load(a_ptr + s_off).to(tl.float32)
+                    bt = tl.load(b_ptr + s_off).to(tl.float32)
+                    gt = tl.load(g_ptr + s_off).to(tl.float32)
+                    dy_t = tl.load(dy_ptr + v_off).to(tl.float32)
+
+                    p = tl.sum(S_in * kt[None, :], axis=1)
+                    u = gt * vt - bt * p
+                    S_new = at * S_in + u[:, None] * kt[None, :]
+
+                    dq_t = tl.sum(S_new * dy_t[:, None], axis=0)
+                    dS = dS + dy_t[:, None] * qt[None, :]
+
+                    da_t = tl.sum(tl.sum(dS * S_in, axis=1), axis=0)
+                    du = tl.sum(dS * kt[None, :], axis=1)
+                    dk_t = tl.sum(dS * u[:, None], axis=0)
+                    dS_prev = at * dS
+
+                    dg_t = tl.sum(du * vt, axis=0)
+                    dv_t = gt * du
+                    db_t = -tl.sum(du * p, axis=0)
+                    dp = -bt * du
+
+                    dS_prev = dS_prev + dp[:, None] * kt[None, :]
+                    dk_t = dk_t + tl.sum(S_in * dp[:, None], axis=0)
+                    dS = dS_prev
+
+                    tl.store(dq_ptr + v_off, dq_t)
+                    tl.store(dk_ptr + v_off, dk_t)
+                    tl.store(dv_ptr + v_off, dv_t)
+                    tl.store(da_ptr + s_off, da_t)
+                    tl.store(db_ptr + s_off, db_t)
+                    tl.store(dg_ptr + s_off, dg_t)
+
+    class _SloaneHDeltaTritonFn(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, q, k, v, alpha, beta, gamma):
+            # q, k, v: [T, BH, D], alpha, beta, gamma: [T, BH]
+            t_len, bh, d = q.shape
+            chunk_size = 16
+            n_chunks = (t_len + chunk_size - 1) // chunk_size
+
+            qf, kf, vf = q.float().contiguous(), k.float().contiguous(), v.float().contiguous()
+            af = alpha.float().clamp(1e-6, 1.0 - 1e-6).contiguous()
+            bf = beta.float().contiguous()
+            gf = gamma.float().contiguous()
+
+            S_ckpt = torch.empty((bh, n_chunks, d, d), device=q.device, dtype=torch.float32)
+            y = torch.empty_like(qf)
+
+            num_warps = 2 if d <= 16 else 4
+            _sloane_hdelta_fwd_kernel[(bh,)](
+                qf, kf, vf, af, bf, gf,
+                S_ckpt, y,
+                t_len, bh, n_chunks,
+                D=d, CHUNK_SIZE=chunk_size,
+                num_warps=num_warps,
+            )
+            ctx.save_for_backward(qf, kf, vf, af, bf, gf, S_ckpt)
+            ctx.orig_dtypes = (q.dtype, k.dtype, v.dtype, alpha.dtype, beta.dtype, gamma.dtype)
+            ctx.chunk_size = chunk_size
+            ctx.n_chunks = n_chunks
+            return y.to(q.dtype)
+
+        @staticmethod
+        def backward(ctx, dy):
+            qf, kf, vf, af, bf, gf, S_ckpt = ctx.saved_tensors
+            t_len, bh, d = qf.shape
+            chunk_size, n_chunks = ctx.chunk_size, ctx.n_chunks
+            dy_f = dy.float().contiguous()
+
+            S_buf = torch.empty((bh, chunk_size, d, d), device=qf.device, dtype=torch.float32)
+            dq = torch.empty_like(qf)
+            dk = torch.empty_like(kf)
+            dv = torch.empty_like(vf)
+            da = torch.empty_like(af)
+            db = torch.empty_like(bf)
+            dg = torch.empty_like(gf)
+
+            num_warps = 2 if d <= 16 else 4
+            _sloane_hdelta_bwd_kernel[(bh,)](
+                qf, kf, vf, af, bf, gf,
+                S_ckpt, S_buf, dy_f,
+                dq, dk, dv, da, db, dg,
+                t_len, bh, n_chunks,
+                D=d, CHUNK_SIZE=chunk_size,
+                num_warps=num_warps,
+            )
+            dt_q, dt_k, dt_v, dt_a, dt_b, dt_g = ctx.orig_dtypes
+            return dq.to(dt_q), dk.to(dt_k), dv.to(dt_v), da.to(dt_a), db.to(dt_b), dg.to(dt_g)
+
+    @triton.jit
+    def _sloane_givens_layer_fwd_kernel(
+        X_ptr, TH0_ptr, GU_ptr, GV_ptr, GSC_ptr, Y_ptr,
+        N, HALF,
+        BLOCK_H: tl.constexpr, INTERLEAVE: tl.constexpr, APPLY_GSC: tl.constexpr,
+    ):
+        row = tl.program_id(0)
+        if row >= N:
+            return
+        offs = tl.arange(0, BLOCK_H)
+        mask = offs < HALF
+        base = row * (2 * HALF)
+        if INTERLEAVE:
+            idx_u = base + 2 * offs
+            idx_v = base + 2 * offs + 1
+        else:
+            idx_u = base + offs
+            idx_v = base + HALF + offs
+
+        u = tl.load(X_ptr + idx_u, mask=mask, other=0.0).to(tl.float32)
+        v = tl.load(X_ptr + idx_v, mask=mask, other=0.0).to(tl.float32)
+        th0 = tl.load(TH0_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        gu = tl.load(GU_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        gv = tl.load(GV_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+
+        z = gu * u + gv * v
+        th = th0 + (2.0 * tl.sigmoid(2.0 * z) - 1.0)
+        co = tl.cos(th)
+        si = tl.sin(th)
+        un = co * u - si * v
+        vn = si * u + co * v
+
+        if APPLY_GSC:
+            if INTERLEAVE:
+                su = tl.load(GSC_ptr + 2 * offs, mask=mask, other=1.0).to(tl.float32)
+                sv = tl.load(GSC_ptr + 2 * offs + 1, mask=mask, other=1.0).to(tl.float32)
+            else:
+                su = tl.load(GSC_ptr + offs, mask=mask, other=1.0).to(tl.float32)
+                sv = tl.load(GSC_ptr + HALF + offs, mask=mask, other=1.0).to(tl.float32)
+            un = un * su
+            vn = vn * sv
+
+        tl.store(Y_ptr + idx_u, un, mask=mask)
+        tl.store(Y_ptr + idx_v, vn, mask=mask)
+
+    @triton.jit
+    def _sloane_givens_layer_bwd_kernel(
+        X_ptr, TH0_ptr, GU_ptr, GV_ptr, GSC_ptr, DY_ptr,
+        DX_ptr, DTH0_row_ptr, DGU_row_ptr, DGV_row_ptr, DGSC_row_ptr,
+        N, HALF,
+        BLOCK_H: tl.constexpr, INTERLEAVE: tl.constexpr, APPLY_GSC: tl.constexpr,
+    ):
+        row = tl.program_id(0)
+        if row >= N:
+            return
+        offs = tl.arange(0, BLOCK_H)
+        mask = offs < HALF
+        base = row * (2 * HALF)
+        if INTERLEAVE:
+            idx_u = base + 2 * offs
+            idx_v = base + 2 * offs + 1
+        else:
+            idx_u = base + offs
+            idx_v = base + HALF + offs
+
+        u = tl.load(X_ptr + idx_u, mask=mask, other=0.0).to(tl.float32)
+        v = tl.load(X_ptr + idx_v, mask=mask, other=0.0).to(tl.float32)
+        th0 = tl.load(TH0_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        gu = tl.load(GU_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        gv = tl.load(GV_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        dy_u = tl.load(DY_ptr + idx_u, mask=mask, other=0.0).to(tl.float32)
+        dy_v = tl.load(DY_ptr + idx_v, mask=mask, other=0.0).to(tl.float32)
+
+        z = gu * u + gv * v
+        th_nl = 2.0 * tl.sigmoid(2.0 * z) - 1.0
+        th = th0 + th_nl
+        co = tl.cos(th)
+        si = tl.sin(th)
+        un = co * u - si * v
+        vn = si * u + co * v
+
+        if APPLY_GSC:
+            if INTERLEAVE:
+                su = tl.load(GSC_ptr + 2 * offs, mask=mask, other=1.0).to(tl.float32)
+                sv = tl.load(GSC_ptr + 2 * offs + 1, mask=mask, other=1.0).to(tl.float32)
+                tl.store(DGSC_row_ptr + base + 2 * offs, dy_u * un, mask=mask)
+                tl.store(DGSC_row_ptr + base + 2 * offs + 1, dy_v * vn, mask=mask)
+            else:
+                su = tl.load(GSC_ptr + offs, mask=mask, other=1.0).to(tl.float32)
+                sv = tl.load(GSC_ptr + HALF + offs, mask=mask, other=1.0).to(tl.float32)
+                tl.store(DGSC_row_ptr + base + offs, dy_u * un, mask=mask)
+                tl.store(DGSC_row_ptr + base + HALF + offs, dy_v * vn, mask=mask)
+            dun = dy_u * su
+            dvn = dy_v * sv
+        else:
+            dun = dy_u
+            dvn = dy_v
+
+        # R(th) [u; v] -> [un; vn]
+        # dth = dun * (-si*u - co*v) + dvn * (co*u - si*v) = -dun*vn + dvn*un
+        dth = -dun * vn + dvn * un
+        dz = dth * (1.0 - th_nl * th_nl)
+        du = co * dun + si * dvn + dz * gu
+        dv = -si * dun + co * dvn + dz * gv
+
+        tl.store(DX_ptr + idx_u, du, mask=mask)
+        tl.store(DX_ptr + idx_v, dv, mask=mask)
+        r_base = row * HALF + offs
+        tl.store(DTH0_row_ptr + r_base, dth, mask=mask)
+        tl.store(DGU_row_ptr + r_base, dz * u, mask=mask)
+        tl.store(DGV_row_ptr + r_base, dz * v, mask=mask)
+
+    class _SloaneGivens2TritonFn(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, x, theta0, gu, gv, gsc):
+            orig_shape = x.shape
+            d = orig_shape[-1]
+            half = d // 2
+            n = x.numel() // d
+            x2 = x.reshape(n, d).float().contiguous()
+            th_f = theta0.float().contiguous()
+            gu_f = gu.float().contiguous()
+            gv_f = gv.float().contiguous()
+            gsc_f = gsc.float().contiguous()
+
+            h1 = torch.empty_like(x2)
+            y = torch.empty_like(x2)
+            block_h = triton.next_power_of_2(half)
+            num_warps = 2 if block_h <= 128 else 4
+
+            _sloane_givens_layer_fwd_kernel[(n,)](
+                x2, th_f[0], gu_f[0], gv_f[0], gsc_f, h1,
+                n, half, BLOCK_H=block_h, INTERLEAVE=True, APPLY_GSC=False,
+                num_warps=num_warps,
+            )
+            _sloane_givens_layer_fwd_kernel[(n,)](
+                h1, th_f[1], gu_f[1], gv_f[1], gsc_f, y,
+                n, half, BLOCK_H=block_h, INTERLEAVE=False, APPLY_GSC=True,
+                num_warps=num_warps,
+            )
+            ctx.save_for_backward(x2, h1, th_f, gu_f, gv_f, gsc_f)
+            ctx.orig_shape = orig_shape
+            ctx.orig_dtypes = (x.dtype, theta0.dtype, gu.dtype, gv.dtype, gsc.dtype)
+            ctx.block_h = block_h
+            ctx.num_warps = num_warps
+            return y.reshape(orig_shape).to(x.dtype)
+
+        @staticmethod
+        def backward(ctx, dy):
+            x2, h1, th_f, gu_f, gv_f, gsc_f = ctx.saved_tensors
+            n, d = x2.shape
+            half = d // 2
+            dy2 = dy.reshape(n, d).float().contiguous()
+            dh1 = torch.empty_like(x2)
+            dx2 = torch.empty_like(x2)
+
+            dth_rows = torch.empty((2, n, half), device=x2.device, dtype=torch.float32)
+            dgu_rows = torch.empty((2, n, half), device=x2.device, dtype=torch.float32)
+            dgv_rows = torch.empty((2, n, half), device=x2.device, dtype=torch.float32)
+            dgsc_rows = torch.empty_like(x2)
+
+            _sloane_givens_layer_bwd_kernel[(n,)](
+                h1, th_f[1], gu_f[1], gv_f[1], gsc_f, dy2,
+                dh1, dth_rows[1], dgu_rows[1], dgv_rows[1], dgsc_rows,
+                n, half, BLOCK_H=ctx.block_h, INTERLEAVE=False, APPLY_GSC=True,
+                num_warps=ctx.num_warps,
+            )
+            _sloane_givens_layer_bwd_kernel[(n,)](
+                x2, th_f[0], gu_f[0], gv_f[0], gsc_f, dh1,
+                dx2, dth_rows[0], dgu_rows[0], dgv_rows[0], dgsc_rows,
+                n, half, BLOCK_H=ctx.block_h, INTERLEAVE=True, APPLY_GSC=False,
+                num_warps=ctx.num_warps,
+            )
+            dt_x, dt_th, dt_gu, dt_gv, dt_gsc = ctx.orig_dtypes
+            return (
+                dx2.reshape(ctx.orig_shape).to(dt_x),
+                dth_rows.sum(dim=1).to(dt_th),
+                dgu_rows.sum(dim=1).to(dt_gu),
+                dgv_rows.sum(dim=1).to(dt_gv),
+                dgsc_rows.sum(dim=0).to(dt_gsc),
+            )
+
+
+def sloane_hdelta_scan(
+    k: torch.Tensor,      # [B, H, T, dh]
+    v: torch.Tensor,      # [B, H, T, dh]
+    q: torch.Tensor,      # [B, H, T, dh]
+    alpha: torch.Tensor,  # [B, H, T]
+    beta: torch.Tensor,   # [B, H, T]
+    gamma: torch.Tensor,  # [B, H, T]
+    chunk: int = 32,
+) -> torch.Tensor:
+    b, h, t, dh = k.shape
+    if HAS_TRITON and USE_TRITON_KHL and k.is_cuda and dh == 16 and t > 0:
+        qt = q.permute(2, 0, 1, 3).reshape(t, b * h, dh)
+        kt = k.permute(2, 0, 1, 3).reshape(t, b * h, dh)
+        vt = v.permute(2, 0, 1, 3).reshape(t, b * h, dh)
+        at = alpha.permute(2, 0, 1).reshape(t, b * h)
+        bt = beta.permute(2, 0, 1).reshape(t, b * h)
+        gt = gamma.permute(2, 0, 1).reshape(t, b * h)
+        yt = _SloaneHDeltaTritonFn.apply(qt, kt, vt, at, bt, gt)
+        return yt.reshape(t, b, h, dh).permute(1, 2, 0, 3).contiguous()
+    return _sloane_hdelta_wy_ref(
+        k.float(), v.float(), q.float(), alpha.float(), beta.float(), gamma.float(), chunk=chunk
+    ).to(k.dtype)
+
+
+def sloane_givens2(
+    x: torch.Tensor,
+    theta0: torch.Tensor,
+    gu: torch.Tensor,
+    gv: torch.Tensor,
+    gsc: torch.Tensor,
+) -> torch.Tensor:
+    if HAS_TRITON and USE_TRITON_KHL and x.is_cuda and (x.shape[-1] % 2 == 0) and (x.shape[-1] // 2) <= 1024:
+        return _SloaneGivens2TritonFn.apply(x, theta0, gu, gv, gsc)
+    return sloane_givens2_ref(x, theta0, gu, gv, gsc)
+
+
 class SloaneOrganA(nn.Module):
     """Exact chunkwise parallel WY Organ A / OA-2 from Sloane's db0cc07."""
     def __init__(self, d: int, n_heads: int, use_oa2: bool = True, chunk: int = 32):
@@ -1684,6 +2154,92 @@ class SloaneGivensFFN(nn.Module):
         mask = torch.zeros_like(scores).scatter_(-1, idx, 1.0)
         act = torch.tanh(F.linear(x, self.U, self.b)) * mask
         return y + F.linear(act, self.V.t())
+
+
+
+
+class WaveLowRankProj(nn.Module):
+    """Sloane OA-3 projection: Orthogonal WaveProj backbone + compact learned low-rank residual."""
+    def __init__(self, d: int, rank: int = 48):
+        super().__init__()
+        self.wave = WaveProj(d)
+        self.down = nn.Linear(d, rank, bias=False)
+        self.up = nn.Linear(rank, d, bias=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.wave(x) + self.up(self.down(x))
+
+
+class SloaneOrganA_v05(nn.Module):
+    """Sloane v0.5 OA-3 Organ A: WaveLowRank K/Q + Triton-accelerated 16x16 Householder-Delta."""
+    def __init__(self, d: int, n_heads: int, rank: int = 48, chunk: int = 32):
+        super().__init__()
+        self.d, self.n_heads, self.dh, self.chunk = d, n_heads, d // n_heads, chunk
+        self.wc = nn.Parameter(torch.tensor([0.8, 0.15, 0.05]).view(3, 1).expand(3, d).clone())
+        self.pk = WaveLowRankProj(d, rank=rank)
+        self.pq = WaveLowRankProj(d, rank=rank)
+        self.wv = nn.Linear(d, d, bias=False)
+        self.wo = nn.Linear(d, d, bias=False)
+        self.gate = nn.Linear(d, 3 * n_heads, bias=True)
+        self.reset_gate_biases()
+
+    def reset_gate_biases(self):
+        with torch.no_grad():
+            self.gate.bias.zero_()
+            for h in range(self.n_heads):
+                self.gate.bias[h] = 2.8 if h < self.n_heads // 3 else (1.5 if h < (2 * self.n_heads) // 3 else 0.4)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        b, t, d = x.shape
+        xc = self.wc[0] * x
+        if t > 1:
+            xc[:, 1:, :] = xc[:, 1:, :] + self.wc[1] * x[:, :-1, :]
+        if t > 2:
+            xc[:, 2:, :] = xc[:, 2:, :] + self.wc[2] * x[:, :-2, :]
+        k_raw = self.pk(xc)
+        q = self.pq(xc)
+        v = self.wv(xc)
+
+        g = self.gate(xc)
+        alpha = torch.sigmoid(g[..., : self.n_heads]).transpose(1, 2).contiguous()
+        beta = (2.0 * torch.sigmoid(g[..., self.n_heads : 2 * self.n_heads])).transpose(1, 2).contiguous()
+        gamma = torch.sigmoid(g[..., 2 * self.n_heads :]).transpose(1, 2).contiguous()
+
+        k = F.normalize(k_raw.view(b, t, self.n_heads, self.dh), dim=-1, eps=1e-6).transpose(1, 2).contiguous()
+        v = v.view(b, t, self.n_heads, self.dh).transpose(1, 2).contiguous()
+        q = q.view(b, t, self.n_heads, self.dh).transpose(1, 2).contiguous()
+
+        y_h = sloane_hdelta_scan(k, v, q, alpha, beta, gamma, chunk=self.chunk)
+        y = y_h.transpose(1, 2).contiguous().reshape(b, t, d)
+        return self.wo(y)
+
+
+class SloaneGivensFFN_v2(nn.Module):
+    """Givens-CRF v2: Triton-fused 2-layer Local-Givens + SiLU-gated sparse resonant atoms (50% active)."""
+    def __init__(self, d: int, d_ff: int, active_frac: float = 0.5, giv_layers: int = 2):
+        super().__init__()
+        self.d, self.d_ff = d, d_ff
+        self.k_res = max(64, min(d_ff, int(round(d_ff * active_frac))))
+        pairs = d // 2
+        self.theta0 = nn.Parameter(0.3 * (2 * torch.rand(giv_layers, pairs) - 1))
+        self.gu = nn.Parameter(0.2 * (2 * torch.rand(giv_layers, pairs) - 1))
+        self.gv = nn.Parameter(0.2 * (2 * torch.rand(giv_layers, pairs) - 1))
+        self.gsc = nn.Parameter(torch.full((d,), 0.05))
+        self.wg = nn.Linear(d, d_ff, bias=False)
+        self.wu = nn.Linear(d, d_ff, bias=False)
+        self.wv = nn.Linear(d_ff, d, bias=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        y = sloane_givens2(x, self.theta0, self.gu, self.gv, self.gsc)
+        g = self.wg(x)
+        if self.k_res < self.d_ff:
+            with torch.no_grad():
+                _, idx = torch.topk(g.abs(), self.k_res, dim=-1)
+            mask = torch.zeros_like(g).scatter_(-1, idx, 1.0)
+            act = F.silu(g) * mask * self.wu(x)
+        else:
+            act = F.silu(g) * self.wu(x)
+        return y + self.wv(act)
 
 
 # ============================================================================
@@ -2351,6 +2907,8 @@ class HarboriaBlock(nn.Module):
             self.mixer = RoPEAttnMixer(d, n_heads)
         elif variant in ("sloane_v04b_nb", "sloane_v04b"):
             self.mixer = SloaneOrganA(d, n_heads, use_oa2=True, chunk=chunk)
+        elif variant in ("sloane_v05", "sloane_v05_b"):
+            self.mixer = SloaneOrganA_v05(d, n_heads, rank=48, chunk=chunk)
         elif variant == "laplace_only":
             self.mixer = LaplaceOnlyMixer(d)
         elif variant == "householder_delta":
@@ -2396,6 +2954,8 @@ class HarboriaBlock(nn.Module):
             self.w2 = nn.Linear(d_ff, d)
         elif ffn_type == "givens":
             self.ffn = SloaneGivensFFN(d, e_atoms=d_ff, k_res=64)
+        elif ffn_type == "givens_v2":
+            self.ffn = SloaneGivensFFN_v2(d, d_ff=d_ff, active_frac=0.5)
         elif ffn_type == "hbc":
             self.ffn = HBCFFN(d, n_heads, n_groups=4, r_group=d_ff, n_layers=n_layers)
         elif ffn_type == "hbc_slab":
@@ -2482,7 +3042,7 @@ class HarboriaFairLM(nn.Module):
             formula = f"L*(2*T*D)*4B = {nl}*(2*{seq_len}*{d})*4B [O(T) growing KV cache]"
             scaling = "O(T)"
             tensors.append(("KV_cache(K,V)", (nl, 2, h, seq_len, dh)))
-        elif v in ("sloane_v04b_nb", "sloane_v04b"):
+        elif v in ("sloane_v04b_nb", "sloane_v04b", "sloane_v05", "sloane_v05_b"):
             sym = "L*(H*d^2 + 2*D)*4B"
             num = f"{nl}*({h}*{dh}^2 + 2*{d})*4B"
             tensors.append(("OrganA_S", (nl, h, dh, dh)))
@@ -2612,6 +3172,8 @@ MODEL_SPECS = [
     ("rope_99m",          "RoPE-TF (9.90M SwiG)", "anchor",     8, "swiglu", False, "rope"),
     ("sloane_v04b_nb",    "Sloane v0.4b (No B)",  "sloane",    24, "givens", False, "hb"),
     ("sloane_v04b",       "Sloane v0.4b (+B)",    "sloane",    24, "givens", True,  "hb"),
+    ("sloane_v05",        "Sloane v0.5 (No B)*",  "sloane",    24, "givens_v2", False, "hb"),
+    ("sloane_v05_b",      "Sloane v0.5 (+B)",     "sloane",    24, "givens_v2", True,  "hb"),
     ("laplace_only",      "Debby: Laplace-1D",    "individual",24, "swiglu", False, "hb"),
     ("householder_delta", "Debby: Householder-D", "individual",24, "swiglu", False, "hb"),
     ("gdn_d16",           "Debby: Gated-D d16",   "individual",24, "swiglu", False, "hb"),
@@ -3130,9 +3692,62 @@ def verify_all_models():
         lap_d = max(lap_y, lap_dx, lap_ga, lap_gw, lap_gm)
         assert lap_d < 1e-4, f"Triton Laplace1D fail: y={lap_y:.2e} dx_rel={lap_dx:.2e} ga={lap_ga:.2e} gw={lap_gw:.2e} gm={lap_gm:.2e}"
 
+        # 10f. Sloane v0.5 Triton Householder-Delta + Local-Givens forward & backward parity
+        sk_c = F.normalize(torch.randn(2, 4, 48, 16, device="cuda"), dim=-1)
+        sv_c = torch.randn(2, 4, 48, 16, device="cuda")
+        sq_c = torch.randn(2, 4, 48, 16, device="cuda")
+        sa_c = torch.sigmoid(torch.randn(2, 4, 48, device="cuda") + 2.0)
+        sb_c = 2.0 * torch.sigmoid(torch.randn(2, 4, 48, device="cuda"))
+        sg_c = torch.sigmoid(torch.randn(2, 4, 48, device="cuda"))
+        sgy_c = torch.randn(2, 4, 48, 16, device="cuda")
+        with torch.enable_grad():
+            sk_r, sv_r, sq_r = sk_c.clone().requires_grad_(True), sv_c.clone().requires_grad_(True), sq_c.clone().requires_grad_(True)
+            sa_r, sb_r, sg_r = sa_c.clone().requires_grad_(True), sb_c.clone().requires_grad_(True), sg_c.clone().requires_grad_(True)
+            sy_r = _sloane_hdelta_wy_ref(sk_r, sv_r, sq_r, sa_r, sb_r, sg_r, chunk=16)
+            (sy_r * sgy_c).sum().backward()
+
+            sk_t, sv_t, sq_t = sk_c.clone().requires_grad_(True), sv_c.clone().requires_grad_(True), sq_c.clone().requires_grad_(True)
+            sa_t, sb_t, sg_t = sa_c.clone().requires_grad_(True), sb_c.clone().requires_grad_(True), sg_c.clone().requires_grad_(True)
+            sy_t = sloane_hdelta_scan(sk_t, sv_t, sq_t, sa_t, sb_t, sg_t, chunk=16)
+            (sy_t * sgy_c).sum().backward()
+        shd_fwd = (sy_r - sy_t).abs().max().item()
+        shd_bwd = max(
+            (sk_r.grad - sk_t.grad).abs().max().item() / max(1.0, sk_r.grad.abs().max().item()),
+            (sv_r.grad - sv_t.grad).abs().max().item() / max(1.0, sv_r.grad.abs().max().item()),
+            (sq_r.grad - sq_t.grad).abs().max().item() / max(1.0, sq_r.grad.abs().max().item()),
+            (sa_r.grad - sa_t.grad).abs().max().item() / max(1.0, sa_r.grad.abs().max().item()),
+            (sb_r.grad - sb_t.grad).abs().max().item() / max(1.0, sb_r.grad.abs().max().item()),
+            (sg_r.grad - sg_t.grad).abs().max().item() / max(1.0, sg_r.grad.abs().max().item()),
+        )
+        assert shd_fwd < 1e-4 and shd_bwd < 1e-3, f"Sloane HDelta Triton fail: fwd={shd_fwd:.2e} bwd={shd_bwd:.2e}"
+
+        gx_c = torch.randn(8, 384, device="cuda")
+        gth_c = torch.randn(2, 192, device="cuda") * 0.3
+        ggu_c = torch.randn(2, 192, device="cuda") * 0.2
+        ggv_c = torch.randn(2, 192, device="cuda") * 0.2
+        ggsc_c = torch.randn(384, device="cuda") * 0.1
+        ggy_c = torch.randn(8, 384, device="cuda")
+        with torch.enable_grad():
+            gx_r, gth_r, ggu_r, ggv_r, ggsc_r = [t.clone().requires_grad_(True) for t in (gx_c, gth_c, ggu_c, ggv_c, ggsc_c)]
+            gy_r = sloane_givens2_ref(gx_r, gth_r, ggu_r, ggv_r, ggsc_r)
+            (gy_r * ggy_c).sum().backward()
+            gx_t, gth_t, ggu_t, ggv_t, ggsc_t = [t.clone().requires_grad_(True) for t in (gx_c, gth_c, ggu_c, ggv_c, ggsc_c)]
+            gy_t = sloane_givens2(gx_t, gth_t, ggu_t, ggv_t, ggsc_t)
+            (gy_t * ggy_c).sum().backward()
+        sgiv_fwd = (gy_r - gy_t).abs().max().item()
+        sgiv_bwd = max(
+            (gx_r.grad - gx_t.grad).abs().max().item() / max(1.0, gx_r.grad.abs().max().item()),
+            (gth_r.grad - gth_t.grad).abs().max().item() / max(1.0, gth_r.grad.abs().max().item()),
+            (ggu_r.grad - ggu_t.grad).abs().max().item() / max(1.0, ggu_r.grad.abs().max().item()),
+            (ggv_r.grad - ggv_t.grad).abs().max().item() / max(1.0, ggv_r.grad.abs().max().item()),
+            (ggsc_r.grad - ggsc_t.grad).abs().max().item() / max(1.0, ggsc_r.grad.abs().max().item()),
+        )
+        assert sgiv_fwd < 1e-5 and sgiv_bwd < 1e-4, f"Sloane Givens2 Triton fail: fwd={sgiv_fwd:.2e} bwd={sgiv_bwd:.2e}"
+
         print(
-            f"  [Check 10] Triton CUDA (KHL/RSLN/EMA/Lap)     : "
-            f"khl=({max_fwd:.2e},{max_bwd:.2e}) rsln_rel={rsln_d:.2e} ema_rel={ema_d:.2e} lap_rel={lap_d:.2e} PASS"
+            f"  [Check 10] Triton CUDA (KHL/RSLN/EMA/Lap/Sloane): "
+            f"khl=({max_fwd:.2e},{max_bwd:.2e}) rsln_rel={rsln_d:.2e} ema_rel={ema_d:.2e} lap_rel={lap_d:.2e} "
+            f"sloane_hd=({shd_fwd:.2e},{shd_bwd:.2e}) giv2=({sgiv_fwd:.2e},{sgiv_bwd:.2e}) PASS"
         )
     else:
         print(f"  [Check 10] Triton CUDA (KHL/RSLN/EMA/Lap)     : SKIPPED (cuda={torch.cuda.is_available()}, triton={HAS_TRITON})")
@@ -3767,10 +4382,10 @@ def select_models(spec: str):
     if spec == "harboria10m":
         # All active Harboria research lines param-matched around ~9.7-9.9M:
         # RoPE + Sloane (+B) + Claire RF-LM + Combo A + Ruby Dense (9.72M) + Ruby Slab (9.73M)
-        keep = {"rope_99m", "sloane_v04b", "rf_lm", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
+        keep = {"rope_99m", "sloane_v04b", "sloane_v05", "rf_lm", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
         return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "foundation10m":
-        keep = {"rope_99m", "sloane_v04b_nb", "sloane_v04b", "ruby_v1_hbc", "ruby_v1_hbc_slab", "rf_lm"}
+        keep = {"rope_99m", "sloane_v04b_nb", "sloane_v04b", "sloane_v05", "sloane_v05_b", "ruby_v1_hbc", "ruby_v1_hbc_slab", "rf_lm"}
         return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "ruby_native10m":
         keep = {"rope_99m", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
@@ -3791,14 +4406,14 @@ def select_models(spec: str):
         return [s for s in MODEL_SPECS if s[2] in ("anchor", "sloane")]
     if spec == "fast_gpu":
         keep = {
-            "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b",
+            "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b", "sloane_v05", "sloane_v05_b",
             "laplace_only", "householder_delta", "gdn_d16", "gdn_d32",
             "comb_set", "spec_only", "khl_v4", "rf_lm",
         }
         return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "finalists":
         keep = {
-            "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b",
+            "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b", "sloane_v05", "sloane_v05_b",
             "laplace_only", "gdn_d16", "gdn_d32", "khl_core", "spec_only",
             "khl_v3_s", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_50", "ruby_v1_hbc_slab",
             "khl_v3_d32", "khl_v4", "khl_hybrid", "khl_specadd", "rf_lm",
