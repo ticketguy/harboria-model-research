@@ -35,13 +35,14 @@ Models (24 parameter-matched architectures — 3 RoPE anchors + 2 Sloane anchors
    17. khl_v3_u         : Debby: KHL-v3 (Unif)   — Phase 2–4: Full H*P*H^T + 1D Laplace, uniform b_g3=3.0
    18. khl_v3_s         : Debby: KHL-v3 (Stag)*  — Phase 7A PROTECTED FROZEN 10M CONTROL: KHL-v3 d=16 + staggered b_g3 [1.5..6.0]
    19. khl_v3_rsln_p4   : Debby: KHLv3+RSLN+P4*  — Phase 8 5/5 Gate Winner (Combo A): KHL-v3 + within-head wrap + RSLN v1 (2 scalars/site) + Geo-AdamW v1 (3x LR / 0 WD)
-   20. ruby_v1_hbc      : Ruby-v1 (HBC 50%)*     — Main 100% Harboria-Native Dense Stack: KHL-v3 + RSLN v1 + HBC v1 (50% FFN) + Geo-AdamW v1
-   21. ruby_v1_hbc_slab : Ruby-v1 (HBC-Slab)     — Storage-Native MoE Stack: 25% Hot HBC Core + M=8 Cold Slabs (Top-2 via 2-Bit Router Sieve + Switch Balance)
-   22. khl_v3_d32       : Debby: KHL-v3 (d=32)   — Phase 6B-2: Wider state H=12, d=32 + staggered b_g3 + Laplace
-   23. khl_v4           : Debby: KHL-v4 (Spec)   — Phase 5 Stage 2: Bochner Spectral M=48 + Diag Kalman + Laplace
-   24. khl_hybrid       : Debby: KHL-Hybrid 50/50— Phase 6A: 50% KHL-v3 heads + 50% Spec-Laplace M=64 + Laplace
-   25. khl_specadd      : Debby: KHL-v3+SpecAdd  — Phase 6B-1: 100% KHL-v3 + parallel additive Spec-Laplace + Laplace
-   26. rf_lm            : Claire: RF-LM (10M)    — Register-Fabric LM (zero attention)
+   20. ruby_v1_hbc      : Ruby-v1 (HBC 9.7M)*    — Main 100% Harboria-Native Dense Stack (param-matched 9.72M): KHL-v3 + RSLN v1 + HBC v1 + Geo-AdamW v1
+   21. ruby_v1_hbc_50   : Ruby-v1 (HBC 50%)      — 50%-FFN Efficiency Ablation (7.62M): KHL-v3 + RSLN v1 + HBC v1 (50% FFN) + Geo-AdamW v1
+   22. ruby_v1_hbc_slab : Ruby-v1 (HBC-Slab)     — Storage-Native MoE Stack (9.73M stored / ~47% active): 25% Hot HBC + M=8 Top-2 Cold Slabs (2-Bit Router Sieve + Switch Balance)
+   23. khl_v3_d32       : Debby: KHL-v3 (d=32)   — Phase 6B-2: Wider state H=12, d=32 + staggered b_g3 + Laplace
+   24. khl_v4           : Debby: KHL-v4 (Spec)   — Phase 5 Stage 2: Bochner Spectral M=48 + Diag Kalman + Laplace
+   25. khl_hybrid       : Debby: KHL-Hybrid 50/50— Phase 6A: 50% KHL-v3 heads + 50% Spec-Laplace M=64 + Laplace
+   26. khl_specadd      : Debby: KHL-v3+SpecAdd  — Phase 6B-1: 100% KHL-v3 + parallel additive Spec-Laplace + Laplace
+   27. rf_lm            : Claire: RF-LM (10M)    — Register-Fabric LM (zero attention)
 
 Publishable 6-Area Investigation Suite (5–10 Independent Seeds + Paired Significance Tests):
   Area 1 — WikiText-2 Matched-Target LM & Full Learning Curves (warmup + cosine, vBPB/trBPB vs time & tokens)
@@ -76,6 +77,17 @@ from typing import Dict, List, Optional, Tuple
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+try:
+    import triton
+    import triton.language as tl
+    HAS_TRITON = True
+except Exception:
+    triton = None
+    tl = None
+    HAS_TRITON = False
+
+USE_TRITON_KHL = True
 
 WT2_BASE = "https://raw.githubusercontent.com/pytorch/examples/main/word_language_model/data/wikitext-2/"
 GUTENBERG_OOD_BOOKS = [
@@ -173,22 +185,317 @@ class RMSNorm(nn.Module):
         return self.g * (x * torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + self.eps))
 
 
+if HAS_TRITON:
+    @triton.jit
+    def _rsln_fwd_kernel(
+        X_ptr, G_ptr, C_ptr, Y_ptr, INV_ptr,
+        N, D, EPS,
+        BLOCK_D: tl.constexpr,
+    ):
+        row = tl.program_id(0)
+        if row >= N:
+            return
+        offs = tl.arange(0, BLOCK_D)
+        mask = offs < D
+        x = tl.load(X_ptr + row * D + offs, mask=mask, other=0.0).to(tl.float32)
+        g = tl.load(G_ptr).to(tl.float32)
+        c = tl.load(C_ptr).to(tl.float32)
+        # Numerically stable softplus(c)
+        sp_c = tl.where(c > 20.0, c, tl.log(1.0 + tl.exp(c)))
+        delta = sp_c + EPS
+        mean_abs = tl.sum(tl.abs(x), axis=0) / D
+        inv = 1.0 / (delta + mean_abs)
+        y = x * (g * inv)
+        tl.store(Y_ptr + row * D + offs, y, mask=mask)
+        tl.store(INV_ptr + row, inv)
+
+    @triton.jit
+    def _rsln_bwd_kernel(
+        X_ptr, DY_ptr, G_ptr, C_ptr, INV_ptr,
+        DX_ptr, DG_row_ptr, DC_row_ptr,
+        N, D,
+        BLOCK_D: tl.constexpr,
+    ):
+        row = tl.program_id(0)
+        if row >= N:
+            return
+        offs = tl.arange(0, BLOCK_D)
+        mask = offs < D
+        x = tl.load(X_ptr + row * D + offs, mask=mask, other=0.0).to(tl.float32)
+        dy = tl.load(DY_ptr + row * D + offs, mask=mask, other=0.0).to(tl.float32)
+        g = tl.load(G_ptr).to(tl.float32)
+        c = tl.load(C_ptr).to(tl.float32)
+        inv = tl.load(INV_ptr + row).to(tl.float32)
+        dot = tl.sum(dy * (x * inv), axis=0)
+        sgn = tl.where(x > 0.0, 1.0, tl.where(x < 0.0, -1.0, 0.0))
+        dx = (g * inv) * (dy - (dot / D) * sgn)
+        sig_c = 1.0 / (1.0 + tl.exp(-c))
+        tl.store(DX_ptr + row * D + offs, dx, mask=mask)
+        tl.store(DG_row_ptr + row, dot)
+        tl.store(DC_row_ptr + row, -(g * inv) * dot * sig_c)
+
+    @triton.jit
+    def _ema_fwd_kernel(
+        X_ptr, RHO_ptr, Y_ptr, PREV_ptr,
+        T, D, BLOCK_D: tl.constexpr,
+    ):
+        b = tl.program_id(0)
+        blk = tl.program_id(1)
+        d = blk * BLOCK_D + tl.arange(0, BLOCK_D)
+        mask = d < D
+        rho = tl.load(RHO_ptr).to(tl.float32)
+        one_minus = 1.0 - rho
+        h = tl.zeros((BLOCK_D,), dtype=tl.float32)
+        base_b = b * T * D
+        for t in range(0, T):
+            off = base_b + t * D + d
+            tl.store(PREV_ptr + off, h, mask=mask)
+            prev_off = base_b + tl.maximum(t - 1, 0) * D + d
+            xp = tl.load(X_ptr + prev_off, mask=mask & (t > 0), other=0.0).to(tl.float32)
+            h = rho * h + one_minus * xp
+            tl.store(Y_ptr + off, h, mask=mask)
+
+    @triton.jit
+    def _ema_bwd_kernel(
+        X_ptr, RHO_ptr, PREV_ptr, DY_ptr, DX_ptr, DRHO_part_ptr,
+        T, D, N_BLKS, BLOCK_D: tl.constexpr,
+    ):
+        b = tl.program_id(0)
+        blk = tl.program_id(1)
+        d = blk * BLOCK_D + tl.arange(0, BLOCK_D)
+        mask = d < D
+        rho = tl.load(RHO_ptr).to(tl.float32)
+        one_minus = 1.0 - rho
+        carry = tl.zeros((BLOCK_D,), dtype=tl.float32)
+        drho = tl.zeros((BLOCK_D,), dtype=tl.float32)
+        base_b = b * T * D
+        for rev in range(0, T):
+            t = T - 1 - rev
+            off = base_b + t * D + d
+            dy = tl.load(DY_ptr + off, mask=mask, other=0.0).to(tl.float32)
+            g = dy + rho * carry
+            prev = tl.load(PREV_ptr + off, mask=mask, other=0.0).to(tl.float32)
+            prev_off = base_b + tl.maximum(t - 1, 0) * D + d
+            xp = tl.load(X_ptr + prev_off, mask=mask & (t > 0), other=0.0).to(tl.float32)
+            tl.store(DX_ptr + prev_off, one_minus * g, mask=mask & (t > 0))
+            drho += g * (prev - xp)
+            carry = g
+        # Store zero for t = T-1 slot of DX
+        tl.store(DX_ptr + base_b + (T - 1) * D + d, tl.zeros((BLOCK_D,), dtype=tl.float32), mask=mask)
+        tl.store(DRHO_part_ptr + b * N_BLKS + blk, tl.sum(drho, axis=0))
+
+    @triton.jit
+    def _laplace_fwd_kernel(
+        X_ptr, R_ptr, W_ptr, MIX_ptr, Y_ptr, PRE_ptr, PIM_ptr,
+        T, C, BLOCK_C: tl.constexpr,
+    ):
+        b = tl.program_id(0)
+        blk = tl.program_id(1)
+        c = blk * BLOCK_C + tl.arange(0, BLOCK_C)
+        mask = c < C
+        r_raw = tl.load(R_ptr + c, mask=mask, other=0.0).to(tl.float32)
+        r_dec = tl.maximum(r_raw, 1e-7)
+        w = tl.load(W_ptr + c, mask=mask, other=0.0).to(tl.float32)
+        mix = tl.load(MIX_ptr + c, mask=mask, other=0.0).to(tl.float32)
+        ar = r_dec * tl.cos(w)
+        ai = r_dec * tl.sin(w)
+        b_sc = 1.0 - r_raw
+        hr = tl.zeros((BLOCK_C,), dtype=tl.float32)
+        hi = tl.zeros((BLOCK_C,), dtype=tl.float32)
+        base_b = b * T * C
+        for t in range(0, T):
+            c_off = base_b + t * C + c
+            x_off = c_off * 2
+            tl.store(PRE_ptr + c_off, hr, mask=mask)
+            tl.store(PIM_ptr + c_off, hi, mask=mask)
+            xr = tl.load(X_ptr + x_off + 0, mask=mask, other=0.0).to(tl.float32)
+            xi = tl.load(X_ptr + x_off + 1, mask=mask, other=0.0).to(tl.float32)
+            nhr = ar * hr - ai * hi + b_sc * xr
+            nhi = ar * hi + ai * hr + b_sc * xi
+            hr = nhr
+            hi = nhi
+            tl.store(Y_ptr + x_off + 0, mix * hr, mask=mask)
+            tl.store(Y_ptr + x_off + 1, mix * hi, mask=mask)
+
+    @triton.jit
+    def _laplace_bwd_kernel(
+        X_ptr, R_ptr, W_ptr, MIX_ptr, PRE_ptr, PIM_ptr,
+        DY_ptr, DX_ptr, DR_part_ptr, DW_part_ptr, DMIX_part_ptr,
+        B, T, C, BLOCK_C: tl.constexpr,
+    ):
+        b = tl.program_id(0)
+        blk = tl.program_id(1)
+        c = blk * BLOCK_C + tl.arange(0, BLOCK_C)
+        mask = c < C
+        r_raw = tl.load(R_ptr + c, mask=mask, other=0.0).to(tl.float32)
+        r_dec = tl.maximum(r_raw, 1e-7)
+        w = tl.load(W_ptr + c, mask=mask, other=0.0).to(tl.float32)
+        mix = tl.load(MIX_ptr + c, mask=mask, other=0.0).to(tl.float32)
+        cw = tl.cos(w)
+        sw = tl.sin(w)
+        ar = r_dec * cw
+        ai = r_dec * sw
+        b_sc = 1.0 - r_raw
+        cr = tl.zeros((BLOCK_C,), dtype=tl.float32)
+        ci = tl.zeros((BLOCK_C,), dtype=tl.float32)
+        dar = tl.zeros((BLOCK_C,), dtype=tl.float32)
+        dai = tl.zeros((BLOCK_C,), dtype=tl.float32)
+        dbsc = tl.zeros((BLOCK_C,), dtype=tl.float32)
+        dmix = tl.zeros((BLOCK_C,), dtype=tl.float32)
+        base_b = b * T * C
+        for rev in range(0, T):
+            t = T - 1 - rev
+            c_off = base_b + t * C + c
+            x_off = c_off * 2
+            pr = tl.load(PRE_ptr + c_off, mask=mask, other=0.0).to(tl.float32)
+            pi = tl.load(PIM_ptr + c_off, mask=mask, other=0.0).to(tl.float32)
+            xr = tl.load(X_ptr + x_off + 0, mask=mask, other=0.0).to(tl.float32)
+            xi = tl.load(X_ptr + x_off + 1, mask=mask, other=0.0).to(tl.float32)
+            dyr = tl.load(DY_ptr + x_off + 0, mask=mask, other=0.0).to(tl.float32)
+            dyi = tl.load(DY_ptr + x_off + 1, mask=mask, other=0.0).to(tl.float32)
+            hr = ar * pr - ai * pi + b_sc * xr
+            hi = ar * pi + ai * pr + b_sc * xi
+            dmix += dyr * hr + dyi * hi
+            gr = mix * dyr + cr
+            gi = mix * dyi + ci
+            tl.store(DX_ptr + x_off + 0, b_sc * gr, mask=mask)
+            tl.store(DX_ptr + x_off + 1, b_sc * gi, mask=mask)
+            dbsc += gr * xr + gi * xi
+            dar += gr * pr + gi * pi
+            dai += gi * pr - gr * pi
+            cr = ar * gr + ai * gi
+            ci = ar * gi - ai * gr
+        r_mask = (r_raw >= 1e-7).to(tl.float32)
+        dr = (dar * cw + dai * sw) * r_mask - dbsc
+        dw = r_dec * (-dar * sw + dai * cw)
+        tl.store(DR_part_ptr + b * C + c, dr, mask=mask)
+        tl.store(DW_part_ptr + b * C + c, dw, mask=mask)
+        tl.store(DMIX_part_ptr + b * C + c, dmix, mask=mask)
+
+
+class _RSLNTritonFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x: torch.Tensor, g: torch.Tensor, c: torch.Tensor, eps: float):
+        orig_shape = x.shape
+        d = orig_shape[-1]
+        x2 = x.reshape(-1, d).contiguous()
+        n = x2.shape[0]
+        y2 = torch.empty_like(x2)
+        inv = torch.empty((n,), device=x.device, dtype=torch.float32)
+        block_d = max(16, triton.next_power_of_2(d))
+        num_warps = 2 if block_d <= 256 else (4 if block_d <= 1024 else 8)
+        _rsln_fwd_kernel[(n,)](x2, g.float(), c.float(), y2, inv, n, d, eps, BLOCK_D=block_d, num_warps=num_warps)
+        ctx.save_for_backward(x2, g, c, inv)
+        ctx.block_d = block_d
+        ctx.num_warps = num_warps
+        return y2.view(orig_shape)
+
+    @staticmethod
+    def backward(ctx, grad_y: torch.Tensor):
+        x2, g, c, inv = ctx.saved_tensors
+        n, d = x2.shape
+        dy2 = grad_y.reshape(n, d).contiguous()
+        dx2 = torch.empty_like(x2)
+        dg_row = torch.empty((n,), device=x2.device, dtype=torch.float32)
+        dc_row = torch.empty((n,), device=x2.device, dtype=torch.float32)
+        _rsln_bwd_kernel[(n,)](
+            x2, dy2, g.float(), c.float(), inv,
+            dx2, dg_row, dc_row, n, d,
+            BLOCK_D=ctx.block_d, num_warps=ctx.num_warps,
+        )
+        return dx2.view(grad_y.shape), dg_row.sum().to(g.dtype), dc_row.sum().to(c.dtype), None
+
+
+class _CausalEMATritonFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x: torch.Tensor, rho: torch.Tensor):
+        b, t, d = x.shape
+        xf = x.float().contiguous()
+        rf = rho.float().reshape(1).contiguous()
+        y = torch.empty_like(xf)
+        prev = torch.empty_like(xf)
+        block_d = 64 if d >= 64 else max(16, triton.next_power_of_2(d))
+        n_blks = triton.cdiv(d, block_d)
+        _ema_fwd_kernel[(b, n_blks)](xf, rf, y, prev, T=t, D=d, BLOCK_D=block_d, num_warps=4)
+        ctx.save_for_backward(xf, rf, prev)
+        ctx.block_d = block_d
+        ctx.n_blks = n_blks
+        ctx.orig_dtype = x.dtype
+        return y.to(x.dtype)
+
+    @staticmethod
+    def backward(ctx, grad_y: torch.Tensor):
+        xf, rf, prev = ctx.saved_tensors
+        b, t, d = xf.shape
+        dy = grad_y.float().contiguous()
+        dx = torch.empty_like(xf)
+        drho_part = torch.empty((b, ctx.n_blks), device=xf.device, dtype=torch.float32)
+        _ema_bwd_kernel[(b, ctx.n_blks)](
+            xf, rf, prev, dy, dx, drho_part,
+            T=t, D=d, N_BLKS=ctx.n_blks, BLOCK_D=ctx.block_d, num_warps=4,
+        )
+        return dx.to(ctx.orig_dtype), drho_part.sum().reshape(())
+
+
+class _Laplace1DTritonFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x: torch.Tensor, r: torch.Tensor, w: torch.Tensor, mix: torch.Tensor):
+        b, t, d = x.shape
+        c = d // 2
+        xf = x.float().contiguous()
+        rf, wf, mf = r.float().contiguous(), w.float().contiguous(), mix.float().contiguous()
+        y = torch.empty_like(xf)
+        pre = torch.empty((b, t, c), device=x.device, dtype=torch.float32)
+        pim = torch.empty((b, t, c), device=x.device, dtype=torch.float32)
+        block_c = 64 if c >= 64 else max(16, triton.next_power_of_2(c))
+        n_blks = triton.cdiv(c, block_c)
+        _laplace_fwd_kernel[(b, n_blks)](xf, rf, wf, mf, y, pre, pim, T=t, C=c, BLOCK_C=block_c, num_warps=4)
+        ctx.save_for_backward(xf, rf, wf, mf, pre, pim)
+        ctx.block_c = block_c
+        ctx.n_blks = n_blks
+        ctx.orig_dtype = x.dtype
+        return y.to(x.dtype)
+
+    @staticmethod
+    def backward(ctx, grad_y: torch.Tensor):
+        xf, rf, wf, mf, pre, pim = ctx.saved_tensors
+        b, t, d = xf.shape
+        c = d // 2
+        dy = grad_y.float().contiguous()
+        dx = torch.empty_like(xf)
+        dr_part = torch.empty((b, c), device=xf.device, dtype=torch.float32)
+        dw_part = torch.empty((b, c), device=xf.device, dtype=torch.float32)
+        dmix_part = torch.empty((b, c), device=xf.device, dtype=torch.float32)
+        _laplace_bwd_kernel[(b, ctx.n_blks)](
+            xf, rf, wf, mf, pre, pim, dy, dx, dr_part, dw_part, dmix_part,
+            B=b, T=t, C=c, BLOCK_C=ctx.block_c, num_warps=4,
+        )
+        return dx.to(ctx.orig_dtype), dr_part.sum(dim=0), dw_part.sum(dim=0), dmix_part.sum(dim=0)
+
+
+def rsln_ref(x: torch.Tensor, g: torch.Tensor, c: torch.Tensor, eps: float = 1e-7) -> torch.Tensor:
+    xf = x.float()
+    delta = F.softplus(c.float()) + eps
+    inv = 1.0 / (delta + xf.abs().mean(dim=-1, keepdim=True))
+    return (xf * (g.float() * inv)).to(x.dtype)
+
+
 class RSLN(nn.Module):
     """Rational Soft-L1 Normalization (Phase 8N Winner, Doc 23):
     y = g * x / (softplus(c) + 1e-7 + mean(|x|)), 2 scalars/site, 0 sqrt, 0 tanh.
-    Matches p8n_engine.c / p8g_engine.c verbatim.
+    Init fix (v2): c=-6.0 (delta~0.00248), g=0.85 so emb std=0.02 outputs std~0.92
+    at Step 1 (matching RMSNorm 0.99 instead of crushing signal 7x at delta=0.127).
     """
     def __init__(self, eps: float = 1e-7):
         super().__init__()
-        self.g = nn.Parameter(torch.tensor(1.0))
-        self.c = nn.Parameter(torch.tensor(-2.0))
+        self.g = nn.Parameter(torch.tensor(0.85))
+        self.c = nn.Parameter(torch.tensor(-6.0))
         self.eps = eps
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        xf = x.float()
-        delta = F.softplus(self.c.float()) + self.eps
-        inv = 1.0 / (delta + xf.abs().mean(dim=-1, keepdim=True))
-        return (xf * (self.g.float() * inv)).to(x.dtype)
+        if HAS_TRITON and USE_TRITON_KHL and x.is_cuda and x.shape[-1] <= 4096:
+            return _RSLNTritonFn.apply(x, self.g, self.c, self.eps)
+        return rsln_ref(x, self.g, self.c, self.eps)
 
 
 class SwiGLUFFN(nn.Module):
@@ -202,7 +509,7 @@ class SwiGLUFFN(nn.Module):
         return self.w_down(F.silu(self.w_gate(x)) * self.w_up(x))
 
 
-def causal_ema_prev(x: torch.Tensor, rho: torch.Tensor) -> torch.Tensor:
+def causal_ema_prev_ref(x: torch.Tensor, rho: torch.Tensor) -> torch.Tensor:
     """Exact shifted causal EMA c_prev[t] (p5_engine.c:880-887) via O(T log T) FFT."""
     b, t, d = x.shape
     if t <= 1:
@@ -218,6 +525,16 @@ def causal_ema_prev(x: torch.Tensor, rho: torch.Tensor) -> torch.Tensor:
     K_f = torch.fft.rfft(kern, n=n_fft).view(1, -1, 1)
     out = torch.fft.irfft(X_f * K_f, n=n_fft, dim=1)[:, :t, :]
     return out.to(dtype)
+
+
+def causal_ema_prev(x: torch.Tensor, rho: torch.Tensor) -> torch.Tensor:
+    """Exact shifted causal EMA using register-only zero-atomic Triton scan on CUDA."""
+    b, t, d = x.shape
+    if t <= 1:
+        return torch.zeros_like(x)
+    if HAS_TRITON and USE_TRITON_KHL and x.is_cuda and rho.numel() == 1:
+        return _CausalEMATritonFn.apply(x, rho.float().clamp(1e-6, 1.0 - 1e-6))
+    return causal_ema_prev_ref(x, rho)
 
 
 def bind_norm_vec(
@@ -239,7 +556,8 @@ def bind_norm_vec(
 
 
 class Laplace1DBank(nn.Module):
-    """Exact 1D complex damped oscillator bank (p5_engine.c:909-921) via causal FFT."""
+    """Exact 1D complex damped oscillator bank (p5_engine.c:909-921).
+    Uses register-only zero-atomic Triton scan on CUDA, exact causal FFT fallback on CPU."""
     def __init__(self, d: int):
         super().__init__()
         c = d // 2
@@ -249,7 +567,7 @@ class Laplace1DBank(nn.Module):
         self.w = nn.Parameter(0.1 + 1.2 * frac)
         self.mix = nn.Parameter(torch.full((c,), 0.25))
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward_ref(self, x: torch.Tensor) -> torch.Tensor:
         b, t, d = x.shape
         c = self.c
         dtype = x.dtype
@@ -271,6 +589,12 @@ class Laplace1DBank(nn.Module):
         mix = self.mix.float().view(1, 1, c)
         out = torch.stack([hc.real * mix, hc.imag * mix], dim=-1).reshape(b, t, d)
         return out.to(dtype)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if HAS_TRITON and USE_TRITON_KHL and x.is_cuda and x.shape[1] > 0:
+            r = torch.exp(-(F.softplus(self.a_raw.float()) + 1e-4))
+            return _Laplace1DTritonFn.apply(x, r, self.w, self.mix)
+        return self.forward_ref(x)
 
 
 # ============================================================================
@@ -392,7 +716,7 @@ def kalman_rls_scan(
     return torch.stack(outs, dim=0).to(q.dtype)
 
 
-def khl_v3_hph_scan(
+def khl_v3_hph_scan_ref(
     q: torch.Tensor,    # [T, BH, d]
     k: torch.Tensor,    # [T, BH, d]
     v: torch.Tensor,    # [T, BH, d]
@@ -403,9 +727,9 @@ def khl_v3_hph_scan(
     s0: torch.Tensor,   # [BH]
     return_state: bool = False,
 ):
-    """Exact KHL-v3 coupled (S, P) Kalman + Householder (H*P*H^T) recurrence.
+    """Exact PyTorch reference for KHL-v3 coupled (S, P) Kalman + Householder (H*P*H^T) recurrence.
     Stacks [S; P] into [BH, 2d, d] to fuse S@k and P@k (and rank-1 updates) into single
-    batched BMM calls, cutting per-step GPU kernel launches ~2.5x with bit-exact FP32 math.
+    batched BMM calls with bit-exact FP32 math.
     When return_state=True, also returns live [T, BH, 3] summary [tr(P)/d, ||S||_F/sqrt(d), ||o||_2/sqrt(d)].
     """
     t_len, bh, d = q.shape
@@ -472,6 +796,400 @@ def khl_v3_hph_scan(
     return o_stack
 
 
+if HAS_TRITON:
+    @triton.jit
+    def _khl_v3_fwd_kernel(
+        q_ptr, k_ptr, v_ptr,
+        lam_ptr, wg_ptr, gam_ptr, tau_ptr, s0_ptr,
+        out_ptr, st_ptr,
+        S_ckpt_ptr, P_ckpt_ptr,
+        T, BH, N_CHUNKS,
+        D: tl.constexpr,
+        CHUNK_SIZE: tl.constexpr,
+        RETURN_STATE: tl.constexpr,
+        SAVE_CKPT: tl.constexpr,
+    ):
+        bh = tl.program_id(0)
+        if bh >= BH:
+            return
+
+        offs = tl.arange(0, D)
+        mat_offs = offs[:, None] * D + offs[None, :]
+        eye = tl.where(offs[:, None] == offs[None, :], 1.0, 0.0).to(tl.float32)
+
+        s0_val = tl.load(s0_ptr + bh).to(tl.float32)
+        S = eye * s0_val
+        P = eye + 0.0
+
+        inv_d = 1.0 / D
+        stride_vec_t = BH * D
+        base_vec = bh * D + offs
+        dd = D * D
+
+        for t in range(0, T):
+            if SAVE_CKPT:
+                if (t % CHUNK_SIZE) == 0:
+                    c = t // CHUNK_SIZE
+                    ckpt_base = (bh * N_CHUNKS + c) * dd + mat_offs
+                    tl.store(S_ckpt_ptr + ckpt_base, S)
+                    tl.store(P_ckpt_ptr + ckpt_base, P)
+
+            v_off = t * stride_vec_t + base_vec
+            s_off = t * BH + bh
+
+            qt = tl.load(q_ptr + v_off).to(tl.float32)
+            kt = tl.load(k_ptr + v_off).to(tl.float32)
+            vt = tl.load(v_ptr + v_off).to(tl.float32)
+            lt = tl.load(lam_ptr + s_off).to(tl.float32)
+            wt = tl.load(wg_ptr + s_off).to(tl.float32)
+            gt = tl.load(gam_ptr + s_off).to(tl.float32)
+            tt = tl.load(tau_ptr + s_off).to(tl.float32)
+
+            p = tl.sum(S * kt[None, :], axis=1)
+            pk = tl.sum(P * kt[None, :], axis=1)
+            u = lt * pk + (1.0 - lt) * kt
+            alpha = tl.sum(kt * u, axis=0)
+            eta = wt / (1.0 + wt * alpha)
+
+            Pt = lt * P + (1.0 - lt) * eye
+            err = vt - gt * p
+            Sm = gt * S + (eta * err)[:, None] * u[None, :]
+            Pm = Pt - (eta * u)[:, None] * u[None, :]
+
+            qS = tl.sum(Sm * kt[None, :], axis=1)
+            z = tl.sum(Pm * kt[None, :], axis=1)
+            zeta = tl.sum(kt * z, axis=0)
+
+            S = Sm - (tt * qS)[:, None] * kt[None, :]
+            P = (
+                Pm
+                - tt * (z[:, None] * kt[None, :] + kt[:, None] * z[None, :])
+                + (tt * tt * zeta) * (kt[:, None] * kt[None, :])
+            )
+
+            ot = tl.sum(S * qt[None, :], axis=1)
+            tl.store(out_ptr + v_off, ot)
+
+            if RETURN_STATE:
+                tr_p = tl.sum(tl.sum(P * eye, axis=1), axis=0) * inv_d
+                n_s = tl.sqrt(tl.sum(tl.sum(S * S, axis=1), axis=0) * inv_d + 1e-6)
+                n_o = tl.sqrt(tl.sum(ot * ot, axis=0) * inv_d + 1e-6)
+                st_base = (t * BH + bh) * 3
+                tl.store(st_ptr + st_base + 0, tr_p)
+                tl.store(st_ptr + st_base + 1, n_s)
+                tl.store(st_ptr + st_base + 2, n_o)
+
+    @triton.jit
+    def _khl_v3_bwd_kernel(
+        q_ptr, k_ptr, v_ptr,
+        lam_ptr, wg_ptr, gam_ptr, tau_ptr,
+        S_ckpt_ptr, P_ckpt_ptr,
+        S_buf_ptr, P_buf_ptr,
+        do_ptr, dst_ptr,
+        dq_ptr, dk_ptr, dv_ptr,
+        dlam_ptr, dwg_ptr, dgam_ptr, dtau_ptr, ds0_ptr,
+        T, BH, N_CHUNKS,
+        D: tl.constexpr,
+        CHUNK_SIZE: tl.constexpr,
+        RETURN_STATE: tl.constexpr,
+    ):
+        bh = tl.program_id(0)
+        if bh >= BH:
+            return
+
+        offs = tl.arange(0, D)
+        mat_offs = offs[:, None] * D + offs[None, :]
+        eye = tl.where(offs[:, None] == offs[None, :], 1.0, 0.0).to(tl.float32)
+
+        dS = tl.zeros((D, D), dtype=tl.float32)
+        dP = tl.zeros((D, D), dtype=tl.float32)
+
+        inv_d = 1.0 / D
+        stride_vec_t = BH * D
+        base_vec = bh * D + offs
+        dd = D * D
+
+        for c_rev in range(0, N_CHUNKS):
+            c = N_CHUNKS - 1 - c_rev
+            t_start = c * CHUNK_SIZE
+
+            ckpt_base = (bh * N_CHUNKS + c) * dd + mat_offs
+            S = tl.load(S_ckpt_ptr + ckpt_base)
+            P = tl.load(P_ckpt_ptr + ckpt_base)
+
+            for j in range(0, CHUNK_SIZE):
+                t = t_start + j
+                if t < T:
+                    buf_base = (bh * CHUNK_SIZE + j) * dd + mat_offs
+                    tl.store(S_buf_ptr + buf_base, S)
+                    tl.store(P_buf_ptr + buf_base, P)
+
+                    v_off = t * stride_vec_t + base_vec
+                    s_off = t * BH + bh
+                    kt = tl.load(k_ptr + v_off).to(tl.float32)
+                    vt = tl.load(v_ptr + v_off).to(tl.float32)
+                    lt = tl.load(lam_ptr + s_off).to(tl.float32)
+                    wt = tl.load(wg_ptr + s_off).to(tl.float32)
+                    gt = tl.load(gam_ptr + s_off).to(tl.float32)
+                    tt = tl.load(tau_ptr + s_off).to(tl.float32)
+
+                    p = tl.sum(S * kt[None, :], axis=1)
+                    pk = tl.sum(P * kt[None, :], axis=1)
+                    u = lt * pk + (1.0 - lt) * kt
+                    alpha = tl.sum(kt * u, axis=0)
+                    eta = wt / (1.0 + wt * alpha)
+
+                    Pt = lt * P + (1.0 - lt) * eye
+                    err = vt - gt * p
+                    Sm = gt * S + (eta * err)[:, None] * u[None, :]
+                    Pm = Pt - (eta * u)[:, None] * u[None, :]
+
+                    qS = tl.sum(Sm * kt[None, :], axis=1)
+                    z = tl.sum(Pm * kt[None, :], axis=1)
+                    zeta = tl.sum(kt * z, axis=0)
+
+                    S = Sm - (tt * qS)[:, None] * kt[None, :]
+                    P = (
+                        Pm
+                        - tt * (z[:, None] * kt[None, :] + kt[:, None] * z[None, :])
+                        + (tt * tt * zeta) * (kt[:, None] * kt[None, :])
+                    )
+
+            for j_rev in range(0, CHUNK_SIZE):
+                j = CHUNK_SIZE - 1 - j_rev
+                t = t_start + j
+                if t < T:
+                    buf_base = (bh * CHUNK_SIZE + j) * dd + mat_offs
+                    S_in = tl.load(S_buf_ptr + buf_base)
+                    P_in = tl.load(P_buf_ptr + buf_base)
+
+                    v_off = t * stride_vec_t + base_vec
+                    s_off = t * BH + bh
+
+                    qt = tl.load(q_ptr + v_off).to(tl.float32)
+                    kt = tl.load(k_ptr + v_off).to(tl.float32)
+                    vt = tl.load(v_ptr + v_off).to(tl.float32)
+                    lt = tl.load(lam_ptr + s_off).to(tl.float32)
+                    wt = tl.load(wg_ptr + s_off).to(tl.float32)
+                    gt = tl.load(gam_ptr + s_off).to(tl.float32)
+                    tt = tl.load(tau_ptr + s_off).to(tl.float32)
+                    do_t = tl.load(do_ptr + v_off).to(tl.float32)
+
+                    p = tl.sum(S_in * kt[None, :], axis=1)
+                    pk = tl.sum(P_in * kt[None, :], axis=1)
+                    u = lt * pk + (1.0 - lt) * kt
+                    alpha = tl.sum(kt * u, axis=0)
+                    inv_den = 1.0 / (1.0 + wt * alpha)
+                    eta = wt * inv_den
+
+                    Pt = lt * P_in + (1.0 - lt) * eye
+                    err = vt - gt * p
+                    Sm = gt * S_in + (eta * err)[:, None] * u[None, :]
+                    Pm = Pt - (eta * u)[:, None] * u[None, :]
+
+                    qS = tl.sum(Sm * kt[None, :], axis=1)
+                    z = tl.sum(Pm * kt[None, :], axis=1)
+                    zeta = tl.sum(kt * z, axis=0)
+
+                    S_new = Sm - (tt * qS)[:, None] * kt[None, :]
+
+                    if RETURN_STATE:
+                        ot = tl.sum(S_new * qt[None, :], axis=1)
+                        n_s = tl.sqrt(tl.sum(tl.sum(S_new * S_new, axis=1), axis=0) * inv_d + 1e-6)
+                        n_o = tl.sqrt(tl.sum(ot * ot, axis=0) * inv_d + 1e-6)
+                        st_base = (t * BH + bh) * 3
+                        g_trp = tl.load(dst_ptr + st_base + 0).to(tl.float32)
+                        g_ns = tl.load(dst_ptr + st_base + 1).to(tl.float32)
+                        g_no = tl.load(dst_ptr + st_base + 2).to(tl.float32)
+                        do_tot = do_t + (g_no * inv_d / n_o) * ot
+                        dS = dS + (g_ns * inv_d / n_s) * S_new
+                        dP = dP + (g_trp * inv_d) * eye
+                    else:
+                        do_tot = do_t
+
+                    dq_t = tl.sum(S_new * do_tot[:, None], axis=0)
+                    dS = dS + do_tot[:, None] * qt[None, :]
+
+                    dSk = tl.sum(dS * kt[None, :], axis=1)
+                    dSTqS = tl.sum(dS * qS[:, None], axis=0)
+                    ak = tl.sum(dP * kt[None, :], axis=1)
+                    bk = tl.sum(dP * kt[:, None], axis=0)
+                    ckk = tl.sum(kt * ak, axis=0)
+                    az = tl.sum(dP * z[None, :], axis=1)
+                    bz = tl.sum(dP * z[:, None], axis=0)
+                    ak_bk = ak + bk
+                    az_bz = az + bz
+
+                    dqS = -tt * dSk
+                    dz = -tt * ak_bk
+                    dzeta = (tt * tt) * ckk
+                    dtau_t = -tl.sum(qS * dSk, axis=0) - tl.sum(z * ak_bk, axis=0) + 2.0 * tt * zeta * ckk
+                    dk_t = -tt * dSTqS - tt * az_bz + (tt * tt * zeta) * ak_bk
+
+                    dz = dz + dzeta * kt
+                    dk_t = dk_t + dzeta * z
+                    dPm = dP + dz[:, None] * kt[None, :]
+                    dk_t = dk_t + tl.sum(Pm * dz[:, None], axis=0)
+                    dSm = dS + dqS[:, None] * kt[None, :]
+                    dk_t = dk_t + tl.sum(Sm * dqS[:, None], axis=0)
+
+                    mSu = tl.sum(dSm * u[None, :], axis=1)
+                    mSe = tl.sum(dSm * err[:, None], axis=0)
+                    dgam_t = tl.sum(tl.sum(dSm * S_in, axis=1), axis=0)
+                    dS_prev = gt * dSm
+                    derr = eta * mSu
+                    dv_t = derr
+                    dp = -gt * derr
+                    dgam_t = dgam_t - tl.sum(p * derr, axis=0)
+
+                    mPu = tl.sum(dPm * u[None, :], axis=1)
+                    mPut = tl.sum(dPm * u[:, None], axis=0)
+                    deta = tl.sum(err * mSu, axis=0) - tl.sum(u * mPu, axis=0)
+                    du = eta * mSe - eta * (mPu + mPut)
+
+                    dP_prev = lt * dPm
+                    dlam_t = tl.sum(tl.sum(dPm * P_in, axis=1), axis=0) - tl.sum(tl.sum(dPm * eye, axis=1), axis=0)
+
+                    dwg_t = deta * (inv_den * inv_den)
+                    dalpha = -deta * (eta * eta)
+                    du = du + dalpha * kt
+                    dk_t = dk_t + dalpha * u
+
+                    dlam_t = dlam_t + tl.sum(du * (pk - kt), axis=0)
+                    dpk = lt * du
+                    dk_t = dk_t + (1.0 - lt) * du
+
+                    dP_prev = dP_prev + dpk[:, None] * kt[None, :]
+                    dk_t = dk_t + tl.sum(P_in * dpk[:, None], axis=0)
+
+                    dS_prev = dS_prev + dp[:, None] * kt[None, :]
+                    dk_t = dk_t + tl.sum(S_in * dp[:, None], axis=0)
+
+                    tl.store(dq_ptr + v_off, dq_t)
+                    tl.store(dk_ptr + v_off, dk_t)
+                    tl.store(dv_ptr + v_off, dv_t)
+                    tl.store(dlam_ptr + s_off, dlam_t)
+                    tl.store(dwg_ptr + s_off, dwg_t)
+                    tl.store(dgam_ptr + s_off, dgam_t)
+                    tl.store(dtau_ptr + s_off, dtau_t)
+
+                    dS = dS_prev
+                    dP = dP_prev
+
+        ds0_val = tl.sum(tl.sum(dS * eye, axis=1), axis=0)
+        tl.store(ds0_ptr + bh, ds0_val)
+
+
+class _KHLv3TritonFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, q, k, v, lam, wg, gam, tau, s0, return_state: bool):
+        t_len, bh, d = q.shape
+        chunk_size = 8 if d <= 16 else 16
+        n_chunks = (t_len + chunk_size - 1) // chunk_size
+        save_ckpt = any(ctx.needs_input_grad[:8])
+
+        qf = q.float().contiguous()
+        kf = k.float().contiguous()
+        vf = v.float().contiguous()
+        lf = lam.float().squeeze(-1).contiguous()
+        wf = wg.float().squeeze(-1).contiguous()
+        gf = gam.float().squeeze(-1).contiguous()
+        tf = tau.float().squeeze(-1).contiguous()
+        s0f = s0.float().contiguous()
+
+        out = torch.empty((t_len, bh, d), device=q.device, dtype=torch.float32)
+        st = torch.empty((t_len, bh, 3), device=q.device, dtype=torch.float32) if return_state else torch.empty((1,), device=q.device, dtype=torch.float32)
+        if save_ckpt:
+            S_ckpt = torch.empty((bh, n_chunks, d, d), device=q.device, dtype=torch.float32)
+            P_ckpt = torch.empty((bh, n_chunks, d, d), device=q.device, dtype=torch.float32)
+        else:
+            S_ckpt = torch.empty((1,), device=q.device, dtype=torch.float32)
+            P_ckpt = torch.empty((1,), device=q.device, dtype=torch.float32)
+
+        num_warps = 2 if d <= 16 else 4
+        _khl_v3_fwd_kernel[(bh,)](
+            qf, kf, vf, lf, wf, gf, tf, s0f,
+            out, st, S_ckpt, P_ckpt,
+            t_len, bh, n_chunks,
+            D=d, CHUNK_SIZE=chunk_size, RETURN_STATE=return_state, SAVE_CKPT=save_ckpt,
+            num_warps=num_warps,
+        )
+
+        ctx.return_state = return_state
+        ctx.chunk_size = chunk_size
+        ctx.orig_dtypes = (q.dtype, k.dtype, v.dtype, lam.dtype, wg.dtype, gam.dtype, tau.dtype, s0.dtype)
+        if save_ckpt:
+            ctx.save_for_backward(qf, kf, vf, lf, wf, gf, tf, S_ckpt, P_ckpt)
+        return out.to(q.dtype), st.to(q.dtype)
+
+    @staticmethod
+    def backward(ctx, grad_o, grad_st):
+        qf, kf, vf, lf, wf, gf, tf, S_ckpt, P_ckpt = ctx.saved_tensors
+        t_len, bh, d = qf.shape
+        chunk_size = ctx.chunk_size
+        n_chunks = S_ckpt.shape[1]
+        has_gst = ctx.return_state and (grad_st is not None)
+
+        do_f = grad_o.float().contiguous() if grad_o is not None else torch.zeros_like(qf)
+        dst_f = grad_st.float().contiguous() if has_gst else torch.empty((1,), device=qf.device, dtype=torch.float32)
+
+        S_buf = torch.empty((bh, chunk_size, d, d), device=qf.device, dtype=torch.float32)
+        P_buf = torch.empty((bh, chunk_size, d, d), device=qf.device, dtype=torch.float32)
+
+        dq = torch.empty_like(qf)
+        dk = torch.empty_like(kf)
+        dv = torch.empty_like(vf)
+        dlam = torch.empty_like(lf)
+        dwg = torch.empty_like(wf)
+        dgam = torch.empty_like(gf)
+        dtau = torch.empty_like(tf)
+        ds0 = torch.empty((bh,), device=qf.device, dtype=torch.float32)
+
+        num_warps = 2 if d <= 16 else 4
+        _khl_v3_bwd_kernel[(bh,)](
+            qf, kf, vf, lf, wf, gf, tf,
+            S_ckpt, P_ckpt, S_buf, P_buf,
+            do_f, dst_f,
+            dq, dk, dv, dlam, dwg, dgam, dtau, ds0,
+            t_len, bh, n_chunks,
+            D=d, CHUNK_SIZE=chunk_size, RETURN_STATE=has_gst,
+            num_warps=num_warps,
+        )
+
+        dt_q, dt_k, dt_v, dt_l, dt_w, dt_g, dt_t, dt_s0 = ctx.orig_dtypes
+        return (
+            dq.to(dt_q), dk.to(dt_k), dv.to(dt_v),
+            dlam.unsqueeze(-1).to(dt_l), dwg.unsqueeze(-1).to(dt_w),
+            dgam.unsqueeze(-1).to(dt_g), dtau.unsqueeze(-1).to(dt_t),
+            ds0.to(dt_s0), None,
+        )
+
+
+def khl_v3_hph_scan(
+    q: torch.Tensor,    # [T, BH, d]
+    k: torch.Tensor,    # [T, BH, d]
+    v: torch.Tensor,    # [T, BH, d]
+    lam: torch.Tensor,  # [T, BH, 1]
+    wg: torch.Tensor,   # [T, BH, 1]
+    gam: torch.Tensor,  # [T, BH, 1]
+    tau: torch.Tensor,  # [T, BH, 1]
+    s0: torch.Tensor,   # [BH]
+    return_state: bool = False,
+):
+    """Exact KHL-v3 coupled (S, P) Kalman + Householder (H*P*H^T) recurrence.
+    Uses fused on-chip FP32 Triton forward + checkpointed backward kernels on CUDA (d in {8, 16, 32}),
+    falling back seamlessly to bit-exact PyTorch reference on CPU or unsupported dims.
+    """
+    t_len, bh, d = q.shape
+    if HAS_TRITON and USE_TRITON_KHL and q.is_cuda and d in (8, 16, 32) and t_len > 0:
+        o_stack, st_stack = _KHLv3TritonFn.apply(q, k, v, lam, wg, gam, tau, s0, return_state)
+        if return_state:
+            return o_stack, st_stack
+        return o_stack
+    return khl_v3_hph_scan_ref(q, k, v, lam, wg, gam, tau, s0, return_state=return_state)
+
+
+
 def khl_v4_diag_p_scan(
     phi_k: torch.Tensor,  # [T, BH, M]
     lam: torch.Tensor,    # [T, BH, 1]
@@ -500,6 +1218,9 @@ def khl_v4_diag_p_scan(
 # ============================================================================
 # SLOANE LATEST ANCHOR COMPONENTS (EXACT MATCH TO db0cc07 colab_harboria_v04)
 # ============================================================================
+_ORTHO_MAT_CACHE: Dict[Tuple[int, torch.device, torch.dtype], torch.Tensor] = {}
+
+
 def fwht_last(x: torch.Tensor) -> torch.Tensor:
     orig_shape = x.shape
     p = orig_shape[-1]
@@ -513,12 +1234,58 @@ def fwht_last(x: torch.Tensor) -> torch.Tensor:
     return (h / math.sqrt(p)).view(orig_shape)
 
 
-def wave_fwd(x: torch.Tensor) -> torch.Tensor:
+def _wave_fwd_ref(x: torch.Tensor) -> torch.Tensor:
     d = x.shape[-1]
     p = d // 3
     y = fwht_last(x.view(*x.shape[:-1], 3, p))
     y = y - (2.0 / 3.0) * y.sum(dim=-2, keepdim=True)
     return y.reshape(*x.shape[:-1], d)
+
+
+def _get_ortho_mat(n: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
+    key = (n, device, dtype)
+    mat = _ORTHO_MAT_CACHE.get(key)
+    if mat is None:
+        with torch.no_grad():
+            eye = torch.eye(n, device=device, dtype=torch.float32)
+            if (n & (n - 1)) == 0:
+                mat = fwht_last(eye).to(dtype).contiguous()
+            else:
+                mat = _wave_fwd_ref(eye).to(dtype).contiguous()
+        _ORTHO_MAT_CACHE[key] = mat
+    return mat
+
+
+def ortho_hadamard(x: torch.Tensor) -> torch.Tensor:
+    """Zero-parameter symmetric orthogonal self-inverse Hadamard mixing (Q^T=Q, Q^2=I).
+    Uses cached Kronecker Tensor-Core GEMMs for D in {384, 768, 1024} (bit-exact
+    within FP32 eps, eliminating HBM torch.cat round-trips), exact FWHT fallback otherwise."""
+    d = x.shape[-1]
+    if d == 384:
+        return F.linear(x, _get_ortho_mat(384, x.device, x.dtype))
+    if d == 768:
+        q24 = _get_ortho_mat(24, x.device, x.dtype)
+        h32 = _get_ortho_mat(32, x.device, x.dtype)
+        y = x.view(*x.shape[:-1], 24, 32)
+        return torch.matmul(q24, torch.matmul(y, h32)).reshape(*x.shape)
+    if d == 1024:
+        h32 = _get_ortho_mat(32, x.device, x.dtype)
+        y = x.view(*x.shape[:-1], 32, 32)
+        return torch.matmul(h32, torch.matmul(y, h32)).reshape(*x.shape)
+    if d > 0 and (d & (d - 1)) == 0:
+        return fwht_last(x)
+    if d % 3 == 0:
+        p = d // 3
+        if p > 0 and (p & (p - 1)) == 0:
+            return _wave_fwd_ref(x)
+    raise ValueError(f"ortho_hadamard requires D=2^k or 3*2^k, got D={d}")
+
+
+def wave_fwd(x: torch.Tensor) -> torch.Tensor:
+    d = x.shape[-1]
+    if d in (384, 768):
+        return ortho_hadamard(x)
+    return _wave_fwd_ref(x)
 
 
 class WaveProj(nn.Module):
@@ -532,27 +1299,15 @@ class WaveProj(nn.Module):
 
 
 # ============================================================================
-# RUBY-V1 NATIVE FFNs: HBC v1 (DENSE 50%) & HBC-SLAB v1 (STORAGE-NATIVE MoE)
+# RUBY-V1 NATIVE FFNs: HBC v1 (DENSE) & HBC-SLAB v1 (STORAGE-NATIVE MoE)
 # ============================================================================
-def ortho_hadamard(x: torch.Tensor) -> torch.Tensor:
-    """Zero-parameter symmetric orthogonal self-inverse Hadamard mixing (Q^T=Q, Q^2=I).
-    Uses exact FWHT when D is a power of 2 (256, 512, 1024), and exact Kronecker
-    (I_3 - 2/3 J_3) x FWHT_{D/3} when D = 3 * 2^k (e.g. 384, 768)."""
-    d = x.shape[-1]
-    if d > 0 and (d & (d - 1)) == 0:
-        return fwht_last(x)
-    if d % 3 == 0:
-        p = d // 3
-        if p > 0 and (p & (p - 1)) == 0:
-            return wave_fwd(x)
-    raise ValueError(f"ortho_hadamard requires D=2^k or 3*2^k, got D={d}")
-
-
 class HBCFFN(nn.Module):
-    """HBC v1 (Hadamard Butterfly Coordinator — Doc 28 main Ruby-v1 Dense 50% FFN).
+    """HBC v1 (Hadamard Butterfly Coordinator — Doc 28 main Ruby-v1 Dense FFN).
     Two butterfly stages of G=4 disjoint parallel slice-chunks fused via orthogonal
-    Hadamard mixing + live KHL state-conditioned bilinear Cross-Coordinator."""
-    def __init__(self, d: int, n_heads: int, n_groups: int = 4, r_group: int = 160, n_layers: int = 7):
+    Hadamard mixing + live KHL state-conditioned bilinear Cross-Coordinator.
+    v2 fix: weight init matched to SwiGLU/RoPE (std=0.02, hbc_res, w_as=0) +
+    fused gate+up strided batched Tensor-Core torch.bmm (zero atomic_add contention)."""
+    def __init__(self, d: int, n_heads: int, n_groups: int = 4, r_group: int = 248, n_layers: int = 7):
         super().__init__()
         assert d % n_groups == 0
         self.d = d
@@ -562,25 +1317,26 @@ class HBCFFN(nn.Module):
         self.dg = d // n_groups
         self.r_group = r_group
 
-        s_dg = 1.0 / math.sqrt(self.dg)
-        s_res = (1.0 / math.sqrt(r_group)) / math.sqrt(4.0 * max(1, n_layers))
-        self.s1_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
-        self.s1_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
-        self.s1_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * s_res)
-        self.s2_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
-        self.s2_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
-        self.s2_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * s_res)
+        std = 0.02
+        hbc_res = (std / math.sqrt(2.0 * max(1, n_layers))) / math.sqrt(2.0)
+        self.s1_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * std)
+        self.s1_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * std)
+        self.s1_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * hbc_res)
+        self.s2_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * std)
+        self.s2_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * std)
+        self.s2_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * hbc_res)
         self.alpha1 = nn.Parameter(torch.full((d,), 0.1))
-        self.w_as = nn.Parameter(torch.randn(d, self.state_dim) * (0.05 / math.sqrt(max(1, self.state_dim))))
+        self.w_as = nn.Parameter(torch.zeros(d, self.state_dim))
 
     def _run_stage(self, x: torch.Tensor, wg: torch.Tensor, wu: torch.Tensor, wd: torch.Tensor) -> torch.Tensor:
         b, t, d = x.shape
-        xg = x.view(b * t, self.n_groups, self.dg)
-        g = torch.einsum("ngd,grd->ngr", xg, wg)
-        u = torch.einsum("ngd,grd->ngr", xg, wu)
-        h = F.silu(g) * u
-        y = torch.einsum("ngr,gdr->ngd", h, wd)
-        return y.reshape(b, t, d)
+        xt = x.view(b * t, self.n_groups, self.dg).transpose(0, 1).contiguous()   # [G, N, dg]
+        w_gu = torch.cat([wg, wu], dim=1).transpose(1, 2)                        # [G, dg, 2*rg]
+        gu = torch.bmm(xt, w_gu)                                                 # [G, N, 2*rg]
+        g, u = gu.chunk(2, dim=-1)
+        h = F.silu(g) * u                                                        # [G, N, rg]
+        y = torch.bmm(h, wd.transpose(1, 2)).transpose(0, 1).contiguous()        # [N, G, dg]
+        return y.view(b, t, d)
 
     def forward(self, x: torch.Tensor, state_feat: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         x0 = ortho_hadamard(x)
@@ -600,9 +1356,11 @@ class HBCSlabFFN(nn.Module):
     """HBC-Slab v1 (Storage-Native MoE — Doc 28 Kestrel Track).
     25% Hot RAM-pinned HBC Butterfly Core + M contiguous Cold Slabs (Top-k active
     via 2-Bit Coarse-to-Fine Router Sieve + Switch Load-Balancing Loss) fused via
-    the Unified KHL State-Conditioned Cross-Coordinator."""
-    def __init__(self, d: int, n_heads: int, n_groups: int = 4, r_group: int = 80,
-                 n_chunks: int = 8, top_k: int = 2, r_chunk: int = 64,
+    the Unified KHL State-Conditioned Cross-Coordinator.
+    v2 fix: weight init matched to SwiGLU/RoPE (std=0.02, hbc_res, w_rs=w_as=0) +
+    fused gate+up bmm for hot core + zero-loop batched Tensor-Core bmm cold-slab dispatch."""
+    def __init__(self, d: int, n_heads: int, n_groups: int = 4, r_group: int = 59,
+                 n_chunks: int = 8, top_k: int = 2, r_chunk: int = 47,
                  sieve_short: int = 4, router_bits: int = 2, n_layers: int = 7):
         super().__init__()
         assert d % n_groups == 0
@@ -618,44 +1376,46 @@ class HBCSlabFFN(nn.Module):
         self.sieve_short = min(n_chunks, max(top_k, sieve_short))
         self.router_bits = router_bits
 
-        s_dg = 1.0 / math.sqrt(self.dg)
-        s_d = 1.0 / math.sqrt(d)
-        s_rg_res = (1.0 / math.sqrt(r_group)) / math.sqrt(4.0 * max(1, n_layers))
-        s_rc_res = (1.0 / math.sqrt(r_chunk)) / math.sqrt(2.0 * max(1, n_layers))
+        std = 0.02
+        hbc_res = (std / math.sqrt(2.0 * max(1, n_layers))) / math.sqrt(2.0)
 
         # 25% Hot RAM Butterfly Core
-        self.s1_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
-        self.s1_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
-        self.s1_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * s_rg_res)
-        self.s2_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
-        self.s2_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * s_dg)
-        self.s2_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * s_rg_res)
+        self.s1_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * std)
+        self.s1_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * std)
+        self.s1_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * hbc_res)
+        self.s2_wg = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * std)
+        self.s2_wu = nn.Parameter(torch.randn(n_groups, r_group, self.dg) * std)
+        self.s2_wd = nn.Parameter(torch.randn(n_groups, self.dg, r_group) * hbc_res)
 
         # M Contiguous Cold Slabs (each slab = [Wg, Wu, Wd] contiguous in memory / Kestrel 256 KiB wafers)
-        self.c_wg = nn.Parameter(torch.randn(n_chunks, r_chunk, d) * s_d)
-        self.c_wu = nn.Parameter(torch.randn(n_chunks, r_chunk, d) * s_d)
-        self.c_wd = nn.Parameter(torch.randn(n_chunks, d, r_chunk) * s_rc_res)
+        self.c_wg = nn.Parameter(torch.randn(n_chunks, r_chunk, d) * std)
+        self.c_wu = nn.Parameter(torch.randn(n_chunks, r_chunk, d) * std)
+        self.c_wd = nn.Parameter(torch.randn(n_chunks, d, r_chunk) * hbc_res)
 
         # 2-Bit Coarse-to-Fine Sieve Router (Wrx + live KHL state bias Wrs + br)
-        self.w_rx = nn.Parameter(torch.randn(n_chunks, d) * (s_d * 0.5))
-        self.w_rs = nn.Parameter(torch.randn(n_chunks, self.state_dim) * 0.15)
+        self.w_rx = nn.Parameter(torch.randn(n_chunks, d) * std)
+        self.w_rs = nn.Parameter(torch.zeros(n_chunks, self.state_dim))
         self.b_r = nn.Parameter(torch.zeros(n_chunks))
 
         # Unified State-Conditioned Coordinator
         self.alpha1 = nn.Parameter(torch.full((d,), 0.1))
         self.alpha2 = nn.Parameter(torch.full((d,), 0.1))
-        self.w_as = nn.Parameter(torch.randn(d, self.state_dim) * (0.05 / math.sqrt(max(1, self.state_dim))))
+        self.w_as = nn.Parameter(torch.zeros(d, self.state_dim))
+
+    def _run_hot_stage(self, x: torch.Tensor, wg: torch.Tensor, wu: torch.Tensor, wd: torch.Tensor) -> torch.Tensor:
+        b, t, d = x.shape
+        xt = x.view(b * t, self.n_groups, self.dg).transpose(0, 1).contiguous()
+        w_gu = torch.cat([wg, wu], dim=1).transpose(1, 2)
+        gu = torch.bmm(xt, w_gu)
+        g, u = gu.chunk(2, dim=-1)
+        h = F.silu(g) * u
+        return torch.bmm(h, wd.transpose(1, 2)).transpose(0, 1).contiguous().view(b, t, d)
 
     def _run_hot(self, x: torch.Tensor) -> torch.Tensor:
-        b, t, d = x.shape
         x0 = ortho_hadamard(x)
-        xg1 = x0.view(b * t, self.n_groups, self.dg)
-        u1 = torch.einsum("ngr,gdr->ngd", F.silu(torch.einsum("ngd,grd->ngr", xg1, self.s1_wg))
-                          * torch.einsum("ngd,grd->ngr", xg1, self.s1_wu), self.s1_wd).reshape(b, t, d)
+        u1 = self._run_hot_stage(x0, self.s1_wg, self.s1_wu, self.s1_wd)
         h1 = x + ortho_hadamard(u1)
-        xg2 = h1.view(b * t, self.n_groups, self.dg)
-        u2 = torch.einsum("ngr,gdr->ngd", F.silu(torch.einsum("ngd,grd->ngr", xg2, self.s2_wg))
-                          * torch.einsum("ngd,grd->ngr", xg2, self.s2_wu), self.s2_wd).reshape(b, t, d)
+        u2 = self._run_hot_stage(h1, self.s2_wg, self.s2_wu, self.s2_wd)
         return u1 + ortho_hadamard(u2)
 
     @torch.no_grad()
@@ -673,6 +1433,42 @@ class HBCSlabFFN(nn.Module):
         z_coarse = F.linear(x_flat.float(), q * sc) + s_part.float()
         return torch.topk(z_coarse, k=self.sieve_short, dim=-1).indices  # [N, sieve_short]
 
+    def _dispatch_cold_slabs_bmm(self, x_flat: torch.Tensor, tk_idx: torch.Tensor) -> torch.Tensor:
+        """Zero-loop, zero-drop, zero-atomic batched Tensor-Core bmm cold-slab dispatch."""
+        n, d = x_flat.shape
+        routes = tk_idx.reshape(-1)                                     # [NK]
+        tok_ids = torch.arange(n, device=x_flat.device).unsqueeze(1).expand(n, self.top_k).reshape(-1)
+        oh = F.one_hot(routes, num_classes=self.n_chunks).to(torch.int32)
+        counts = oh.sum(dim=0)
+        cap = int(counts.max().item())
+        if cap == 0:
+            return x_flat.new_zeros(n, self.top_k, d)
+        slot_pos = (oh.cumsum(dim=0) - 1).gather(1, routes.unsqueeze(1)).squeeze(1).to(torch.long)
+        x_pad = x_flat.new_zeros(self.n_chunks, cap, d)
+        x_pad[routes, slot_pos] = x_flat[tok_ids]
+        w_gu = torch.cat([self.c_wg, self.c_wu], dim=1).transpose(1, 2) # [M, D, 2*rc]
+        gu = torch.bmm(x_pad, w_gu)                                     # [M, cap, 2*rc]
+        gm, um = gu.chunk(2, dim=-1)
+        cm_pad = torch.bmm(F.silu(gm) * um, self.c_wd.transpose(1, 2))  # [M, cap, D]
+        cm_sel = cm_pad[routes, slot_pos]                               # [NK, D]
+        return ortho_hadamard(cm_sel).view(n, self.top_k, d)
+
+    def _dispatch_cold_slabs_ref(self, x_flat: torch.Tensor, tk_idx: torch.Tensor) -> torch.Tensor:
+        """Exact loop reference oracle for cold-slab parity tests."""
+        n, d = x_flat.shape
+        c_hat = x_flat.new_zeros(n, self.top_k, d)
+        for m in range(self.n_chunks):
+            mask = (tk_idx == m)
+            if not mask.any():
+                continue
+            tok_i, slot_j = mask.nonzero(as_tuple=True)
+            xm = x_flat[tok_i]
+            gm = F.linear(xm, self.c_wg[m])
+            um = F.linear(xm, self.c_wu[m])
+            cm = F.linear(F.silu(gm) * um, self.c_wd[m])
+            c_hat[tok_i, slot_j] = ortho_hadamard(cm)
+        return c_hat
+
     def forward(self, x: torch.Tensor, state_feat: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         b, t, d = x.shape
         n = b * t
@@ -686,7 +1482,7 @@ class HBCSlabFFN(nn.Module):
 
         # Stage 1: 2-Bit Coarse Shortlist -> Stage 2: Exact scores on shortlist -> Top-k
         short_idx = self._quantized_shortlist(x_flat, s_part)           # [N, M_short]
-        z_exact_all = F.linear(x_flat, self.w_rx) + s_part              # [N, M] (exact for aux balance + shortlist gather)
+        z_exact_all = F.linear(x_flat, self.w_rx) + s_part              # [N, M]
         z_short = z_exact_all.gather(1, short_idx)                      # [N, M_short]
         tk_rel = torch.topk(z_short, k=self.top_k, dim=-1)
         tk_idx = short_idx.gather(1, tk_rel.indices)                    # [N, k]
@@ -697,18 +1493,8 @@ class HBCSlabFFN(nn.Module):
         one_hot = F.one_hot(tk_idx, num_classes=self.n_chunks).float().sum(dim=1) / float(self.top_k)
         aux_balance = float(self.n_chunks) * (probs_full.mean(dim=0) * one_hot.mean(dim=0)).sum()
 
-        # Execute ONLY active cold slabs (grouped by slab for zero wasted FLOPs)
-        c_hat = x_flat.new_zeros(n, self.top_k, d)
-        for m in range(self.n_chunks):
-            mask = (tk_idx == m)
-            if not mask.any():
-                continue
-            tok_i, slot_j = mask.nonzero(as_tuple=True)
-            xm = x_flat[tok_i]                                          # [cnt, D]
-            gm = F.linear(xm, self.c_wg[m])
-            um = F.linear(xm, self.c_wu[m])
-            cm = F.linear(F.silu(gm) * um, self.c_wd[m])
-            c_hat[tok_i, slot_j] = ortho_hadamard(cm)
+        # Execute active cold slabs via zero-loop batched Tensor-Core bmm
+        c_hat = self._dispatch_cold_slabs_bmm(x_flat, tk_idx)
 
         # Unified State-Conditioned Cross-Coordinator + pairwise slab cross-talk
         w_c = tk_p.unsqueeze(-1) * c_hat                                # [N, k, D]
@@ -1558,7 +2344,7 @@ class HarboriaBlock(nn.Module):
     def __init__(self, d: int, n_heads: int, d_ff: int, variant: str, ffn_type: str,
                  chunk: int = 32, n_layers: int = 7):
         super().__init__()
-        use_rsln = variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab")
+        use_rsln = variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_50", "ruby_v1_hbc_slab")
         self.need_state = ffn_type in ("hbc", "hbc_slab")
         self.n1 = RSLN() if use_rsln else RMSNorm(d)
         if variant in ("rope", "rope_8m", "rope_99m"):
@@ -1589,7 +2375,7 @@ class HarboriaBlock(nn.Module):
             self.mixer = KHLv3Mixer(d, n_heads, use_laplace=True, stagger_decay=False)
         elif variant in ("khl_v3_s", "khl_v3_d32"):
             self.mixer = KHLv3Mixer(d, n_heads, use_laplace=True, stagger_decay=True)
-        elif variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"):
+        elif variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_50", "ruby_v1_hbc_slab"):
             self.mixer = KHLv3Mixer(
                 d, n_heads, use_laplace=True, stagger_decay=True,
                 within_head_wrap=True, return_state=self.need_state,
@@ -1660,8 +2446,8 @@ class HarboriaFairLM(nn.Module):
         super().__init__()
         self.vocab, self.d, self.n_layers, self.n_heads = vocab, d, n_layers, n_heads
         self.dh, self.variant, self.use_organ_b = d // n_heads, variant, use_organ_b
-        self.use_rsln = variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab")
-        self.use_geo_adamw = variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab")
+        self.use_rsln = variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_50", "ruby_v1_hbc_slab")
+        self.use_geo_adamw = variant in ("khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_50", "ruby_v1_hbc_slab")
         self.use_aux_balance = (variant == "ruby_v1_hbc_slab")
         self.fab_layer = n_layers // 2
         self.emb = nn.Embedding(vocab, d)
@@ -1735,7 +2521,7 @@ class HarboriaFairLM(nn.Module):
             tensors.append(("Thermo_V", (nl, h, 32, dh)))
             tensors.append(("Thermo_u", (nl, h, 32)))
         elif v in ("kalman_laplace", "khl_v1", "khl_v3_u", "khl_v3_s", "khl_v3_d32",
-                   "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"):
+                   "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_50", "ruby_v1_hbc_slab"):
             formula = f"L*(2*D + 2*H*d^2)*4B = {nl}*(2*{d} + 2*{h}*{dh}^2)*4B [EMA + Lap1D + S + P]"
             scaling = "O(1)"
             tensors.append(("EMA_c", (nl, d)))
@@ -1803,8 +2589,10 @@ def solve_dff(variant: str, d: int, n_layers: int, n_heads: int, ffn_type: str,
               use_organ_b: bool, target_params: int = TARGET_PARAMS) -> int:
     if variant in ("rope", "sloane_v04b_nb", "sloane_v04b"):
         return 1024  # Exact match to Sloane's db0cc07 fair 10M notebook
-    if variant in ("ruby_v1_hbc", "ruby_v1_hbc_slab"):
-        return 118   # Exact 50.06% of Combo A FFN (299,904 vs 599,040 p/L) & HBC-Slab (102.3% stored / 46.9% active)
+    if variant == "ruby_v1_hbc":
+        return 248   # Exact ~100.1% FFN match to Combo A (599,424 vs 599,040 p/L -> 9,718,445 total params!)
+    if variant in ("ruby_v1_hbc_50", "ruby_v1_hbc_slab"):
+        return 118   # 50.1% efficiency ablation (7.62M) & HBC-Slab (9.73M stored / 46.9% active)
     if variant == "rope_8m":
         target_params = TARGET_PARAMS_8M
     elif variant == "rope_99m":
@@ -1838,7 +2626,8 @@ MODEL_SPECS = [
     ("khl_v3_u",          "Debby: KHL-v3 Unif",   "combined",  24, "swiglu", False, "hb"),
     ("khl_v3_s",          "Debby: KHL-v3 Stag*",  "combined",  24, "swiglu", False, "hb"),
     ("khl_v3_rsln_p4",    "Debby: KHLv3+RSLN+P4*", "combined", 24, "swiglu", False, "hb"),
-    ("ruby_v1_hbc",       "Ruby-v1 (HBC 50%)*",   "combined",  24, "hbc",    False, "hb"),
+    ("ruby_v1_hbc",       "Ruby-v1 (HBC 9.7M)*",  "combined",  24, "hbc",    False, "hb"),
+    ("ruby_v1_hbc_50",    "Ruby-v1 (HBC 50%)",    "combined",  24, "hbc",    False, "hb"),
     ("ruby_v1_hbc_slab",  "Ruby-v1 (HBC-Slab)",   "combined",  24, "hbc_slab", False, "hb"),
     ("khl_v3_d32",        "Debby: KHL-v3 d=32",   "combined",  12, "swiglu", False, "hb"),
     ("khl_v4",            "Debby: KHL-v4 Spec",   "combined",  24, "swiglu", False, "hb"),
@@ -2207,23 +2996,131 @@ def verify_all_models():
         f"norm={norm_base}->{norm_gate} (-99.48%) geo={n_geo} PASS"
     )
 
-    # 9a. Ruby-v1 (HBC v1 50% & HBC-Slab v1): ortho_hadamard exact self-inverse, FFN ratio, aux balance
+    # 9a. Ruby-v1 (HBC 9.72M matched, HBC 50% ablation, HBC-Slab 9.73M): ortho_hadamard, ratios, RSLN volume, bmm parity, geo protection
     for d_test in (128, 384, 512, 768, 1024):
         xh = torch.randn(2, 4, d_test)
         inv_err = (ortho_hadamard(ortho_hadamard(xh)) - xh).abs().max().item()
         norm_err = (ortho_hadamard(xh).norm(dim=-1) - xh.norm(dim=-1)).abs().max().item()
         assert inv_err < 1e-5 and norm_err < 1e-5, f"ortho_hadamard failed for D={d_test}"
+    # Verify RSLN init gives full volume (~0.92) for emb std=0.02 (not 0.14!)
+    rsln_probe = RSLN()
+    xr_probe = torch.randn(4, 32, 384) * 0.02
+    rsln_out_std = rsln_probe(xr_probe).std().item()
+    assert 0.70 <= rsln_out_std <= 1.25, f"RSLN init volume out of range: {rsln_out_std:.4f}"
+
     _, _, _, m_hbc = build_variant("ruby_v1_hbc")
+    _, _, _, m_hbc50 = build_variant("ruby_v1_hbc_50")
     _, _, _, m_slab = build_variant("ruby_v1_hbc_slab")
     ffn_combo = sum(p.numel() for p in m_gate.blocks[0].ffn.parameters())
     ffn_hbc = sum(p.numel() for p in m_hbc.blocks[0].ffn.parameters())
+    ffn_hbc50 = sum(p.numel() for p in m_hbc50.blocks[0].ffn.parameters())
     ffn_slab = sum(p.numel() for p in m_slab.blocks[0].ffn.parameters())
     hbc_ratio = ffn_hbc / float(ffn_combo)
-    assert 0.49 <= hbc_ratio <= 0.52, f"Expected HBC@50% ratio ~0.50, got {hbc_ratio:.4f}"
+    hbc50_ratio = ffn_hbc50 / float(ffn_combo)
+    assert 0.99 <= hbc_ratio <= 1.01, f"Expected matched HBC ratio ~1.00, got {hbc_ratio:.4f}"
+    assert 0.49 <= hbc50_ratio <= 0.52, f"Expected HBC@50% ratio ~0.50, got {hbc50_ratio:.4f}"
+
+    # Verify HBC-Slab zero-loop batched bmm == reference loop oracle
+    slab0 = m_slab.blocks[0].ffn
+    xf_s = torch.randn(24, 384)
+    tk_s = torch.randint(0, slab0.n_chunks, (24, slab0.top_k))
+    slab_diff = (slab0._dispatch_cold_slabs_bmm(xf_s, tk_s) - slab0._dispatch_cold_slabs_ref(xf_s, tk_s)).abs().max().item()
+    assert slab_diff < 1e-5, f"HBC-Slab bmm vs ref mismatch: {slab_diff:.3e}"
+
+    # Verify coordinator & router biases protected from weight decay in Geo-AdamW
+    opt_hbc = make_optimizer(m_hbc, 1e-3, 0.05)
+    opt_slab = make_optimizer(m_slab, 1e-3, 0.05)
+    geo_hbc_ids = {id(p) for p in opt_hbc.param_groups[1]["params"]}
+    geo_slab_ids = {id(p) for p in opt_slab.param_groups[1]["params"]}
+    assert id(m_hbc.blocks[0].ffn.alpha1) in geo_hbc_ids
+    assert id(slab0.alpha1) in geo_slab_ids and id(slab0.alpha2) in geo_slab_ids and id(slab0.b_r) in geo_slab_ids
     print(
-        f"  [Check 9] Ruby-v1 (HBC & HBC-Slab) parity     : ortho_hadamard(128..1024)=PASS "
-        f"FFN/L ComboA={ffn_combo:,} HBC={ffn_hbc:,} ({hbc_ratio*100:.1f}%) Slab={ffn_slab:,} PASS"
+        f"  [Check 9] Ruby-v1 (9.7M / 50% / Slab) parity  : rsln_std={rsln_out_std:.2f} "
+        f"HBC={ffn_hbc:,} ({hbc_ratio*100:.1f}%) HBC50={ffn_hbc50:,} ({hbc50_ratio*100:.1f}%) "
+        f"Slab={ffn_slab:,} bmm_diff={slab_diff:.2e} geo_prot=OK PASS"
     )
+
+    # 10. Fused Triton CUDA fwd/bwd parity checks: KHL-v3, RSLN, causal_ema_prev, Laplace1DBank
+    if torch.cuda.is_available() and HAS_TRITON and USE_TRITON_KHL:
+        dev = torch.device("cuda")
+        # 10a. KHL-v3 (T=37 tests partial chunks!)
+        Tt, BHt, dt = 37, 8, 16
+        max_fwd, max_bwd = 0.0, 0.0
+        for rs in (False, True):
+            qt_b = F.normalize(torch.randn(Tt, BHt, dt, device=dev), dim=-1)
+            kt_b = F.normalize(torch.randn(Tt, BHt, dt, device=dev), dim=-1)
+            vt_b = torch.randn(Tt, BHt, dt, device=dev) * 0.5
+            lt_b = torch.sigmoid(torch.randn(Tt, BHt, 1, device=dev) + 2.5)
+            wt_b = torch.sigmoid(torch.randn(Tt, BHt, 1, device=dev))
+            gt_b = torch.sigmoid(torch.randn(Tt, BHt, 1, device=dev) + 3.0)
+            tt_b = 2.0 * torch.sigmoid(torch.randn(Tt, BHt, 1, device=dev))
+            s0_b = torch.full((BHt,), 0.2, device=dev)
+            do_b = torch.randn(Tt, BHt, dt, device=dev) * 0.2
+            dst_b = torch.randn(Tt, BHt, 3, device=dev) * 0.2
+
+            in_ref = [t.clone().detach().requires_grad_(True) for t in (qt_b, kt_b, vt_b, lt_b, wt_b, gt_b, tt_b, s0_b)]
+            in_tri = [t.clone().detach().requires_grad_(True) for t in (qt_b, kt_b, vt_b, lt_b, wt_b, gt_b, tt_b, s0_b)]
+            with torch.enable_grad():
+                out_ref = khl_v3_hph_scan_ref(*in_ref, return_state=rs)
+                out_tri = khl_v3_hph_scan(*in_tri, return_state=rs)
+                if rs:
+                    o_r, st_r = out_ref
+                    o_t, st_t = out_tri
+                    max_fwd = max(max_fwd, (o_r - o_t).abs().max().item(), (st_r - st_t).abs().max().item())
+                    ((o_r * do_b).sum() + (st_r * dst_b).sum()).backward()
+                    ((o_t * do_b).sum() + (st_t * dst_b).sum()).backward()
+                else:
+                    max_fwd = max(max_fwd, (out_ref - out_tri).abs().max().item())
+                    (out_ref * do_b).sum().backward()
+                    (out_tri * do_b).sum().backward()
+            for r_t, t_t in zip(in_ref, in_tri):
+                max_bwd = max(max_bwd, (r_t.grad - t_t.grad).abs().max().item())
+        assert max_fwd < 1e-5 and max_bwd < 5e-5, f"Triton KHL-v3 fail: fwd={max_fwd} bwd={max_bwd}"
+
+        # 10b. Triton RSLN fwd/bwd parity
+        xr_c = torch.randn(4, 16, 384, device=dev) * 0.02
+        gr_c = torch.randn_like(xr_c)
+        xr_r, g_r, c_r = xr_c.clone().requires_grad_(True), torch.tensor(0.85, device=dev, requires_grad=True), torch.tensor(-6.0, device=dev, requires_grad=True)
+        xr_t, g_t, c_t = xr_c.clone().requires_grad_(True), torch.tensor(0.85, device=dev, requires_grad=True), torch.tensor(-6.0, device=dev, requires_grad=True)
+        with torch.enable_grad():
+            yr_r = rsln_ref(xr_r, g_r, c_r, 1e-7); (yr_r * gr_c).sum().backward()
+            yr_t = _RSLNTritonFn.apply(xr_t, g_t, c_t, 1e-7); (yr_t * gr_c).sum().backward()
+        rsln_d = max((yr_r - yr_t).abs().max().item(), (xr_r.grad - xr_t.grad).abs().max().item(),
+                     (g_r.grad - g_t.grad).abs().item(), (c_r.grad - c_t.grad).abs().item())
+        assert rsln_d < 5e-5, f"Triton RSLN fail: {rsln_d}"
+
+        # 10c. Triton causal_ema_prev fwd/bwd parity
+        xe_c = torch.randn(3, 37, 128, device=dev)
+        ge_c = torch.randn_like(xe_c)
+        xe_r, rh_r = xe_c.clone().requires_grad_(True), torch.tensor(0.73, device=dev, requires_grad=True)
+        xe_t, rh_t = xe_c.clone().requires_grad_(True), torch.tensor(0.73, device=dev, requires_grad=True)
+        with torch.enable_grad():
+            ye_r = causal_ema_prev_ref(xe_r, rh_r); (ye_r * ge_c).sum().backward()
+            ye_t = causal_ema_prev(xe_t, rh_t); (ye_t * ge_c).sum().backward()
+        ema_d = max((ye_r - ye_t).abs().max().item(), (xe_r.grad - xe_t.grad).abs().max().item(), (rh_r.grad - rh_t.grad).abs().item())
+        assert ema_d < 5e-5, f"Triton EMA fail: {ema_d}"
+
+        # 10d. Triton Laplace1DBank fwd/bwd parity
+        lap_m = Laplace1DBank(128).to(dev)
+        xl_c = torch.randn(2, 37, 128, device=dev)
+        gl_c = torch.randn_like(xl_c)
+        xl_r, xl_t = xl_c.clone().requires_grad_(True), xl_c.clone().requires_grad_(True)
+        with torch.enable_grad():
+            lap_m.zero_grad(); yl_r = lap_m.forward_ref(xl_r); (yl_r * gl_c).sum().backward()
+            ga_r, gw_r, gm_r = lap_m.a_raw.grad.clone(), lap_m.w.grad.clone(), lap_m.mix.grad.clone()
+            lap_m.zero_grad(); yl_t = lap_m(xl_t); (yl_t * gl_c).sum().backward()
+        lap_d = max((yl_r - yl_t).abs().max().item(), (xl_r.grad - xl_t.grad).abs().max().item(),
+                    (ga_r - lap_m.a_raw.grad).abs().max().item(), (gw_r - lap_m.w.grad).abs().max().item(),
+                    (gm_r - lap_m.mix.grad).abs().max().item())
+        assert lap_d < 1e-4, f"Triton Laplace1D fail: {lap_d}"
+
+        print(
+            f"  [Check 10] Triton CUDA (KHL/RSLN/EMA/Lap)     : "
+            f"khl=({max_fwd:.2e},{max_bwd:.2e}) rsln={rsln_d:.2e} ema={ema_d:.2e} lap={lap_d:.2e} PASS"
+        )
+    else:
+        print(f"  [Check 10] Triton CUDA (KHL/RSLN/EMA/Lap)     : SKIPPED (cuda={torch.cuda.is_available()}, triton={HAS_TRITON})")
+
 
     # 9. All models: params, exact formula == live allocated State(1x/4x/4K), step-1 CE ~ 5.545, finite grads
     print(f"\n  {'Key':<17} | {'Display Name':<22} | {'Group':<10} | {'Params':>10} | {'St(1x)':>8} | {'St(4x)':>9} | {'St(4K)':>9} | {'Alloc':>5} | {'CE1':>5} | {'Grad':>4}")
@@ -2600,6 +3497,7 @@ GEO_PARAM_SUFFIXES = (
     ".g_lam.bias", ".g_w.bias", ".g_gam.bias", ".g_tau.bias",
     ".rho_raw", ".s0",
     ".lap.a_raw", ".lap.w", ".lap.mix",
+    ".alpha1", ".alpha2", ".b_r",
 )
 
 
@@ -2669,6 +3567,8 @@ def run_one(
     step1_ce = 0.0
     last_tr_bpb = 0.0
     best_val_bpb = 99.0
+    best_val_step = 0
+    best_state_dict = None
     curve: List[dict] = []
 
     while True:
@@ -2714,7 +3614,10 @@ def run_one(
                 raw_model, va_data, 0, t_train, min(16, n_val_win), max(1, batch_size // 2), device,
                 max_prefix=t_train * 8, use_amp=use_amp,
             )
-            best_val_bpb = min(best_val_bpb, va_bpb)
+            if va_bpb < best_val_bpb:
+                best_val_bpb = va_bpb
+                best_val_step = step
+                best_state_dict = {pn: pt.detach().cpu().clone() for pn, pt in raw_model.state_dict().items()}
             curve.append({
                 "step": step, "secs": round(now - t_start, 2), "tokens": toks_seen,
                 "lr": round(cur_lr, 6), "tr_bpb": round(last_tr_bpb, 4), "val_bpb": round(va_bpb, 4),
@@ -2801,6 +3704,7 @@ def run_one(
         "steps": step, "tokens": toks_seen, "train_secs": round(train_secs, 2), "tps": round(tps, 1),
         "step1_ce": round(step1_ce, 4), "final_tr_bpb": round(last_tr_bpb, 4),
         "best_val_bpb": round(best_val_bpb, 4),
+        "best_val_step": int(best_val_step),
         "gen_gap": round(wt2_bpb[t_train] - last_tr_bpb, 4),
         "curve": curve,
         "eval_audit": {
@@ -2827,12 +3731,23 @@ def run_one(
         "infer_ms_tok_4x": round(lat_4x, 4),
         "gen_quality": gen_metrics,
     }
-    return raw_model, record, transcripts
+    return raw_model, record, transcripts, best_state_dict
 
 
 def select_models(spec: str):
     if spec == "all":
         return list(MODEL_SPECS)
+    if spec == "harboria10m":
+        # All active Harboria research lines param-matched around ~9.7-9.9M:
+        # RoPE + Sloane (+B) + Claire RF-LM + Combo A + Ruby Dense (9.72M) + Ruby Slab (9.73M)
+        keep = {"rope_99m", "sloane_v04b", "rf_lm", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
+        return [s for s in MODEL_SPECS if s[0] in keep]
+    if spec == "foundation10m":
+        keep = {"rope_99m", "sloane_v04b_nb", "sloane_v04b", "ruby_v1_hbc", "ruby_v1_hbc_slab", "rf_lm"}
+        return [s for s in MODEL_SPECS if s[0] in keep]
+    if spec == "ruby_native10m":
+        keep = {"rope_99m", "ruby_v1_hbc", "ruby_v1_hbc_slab"}
+        return [s for s in MODEL_SPECS if s[0] in keep]
     if spec == "gate10m":
         keep = {"rope_99m", "khl_v3_s", "khl_v3_rsln_p4"}
         return [s for s in MODEL_SPECS if s[0] in keep]
@@ -2858,7 +3773,7 @@ def select_models(spec: str):
         keep = {
             "rope_8m", "rope", "rope_99m", "sloane_v04b_nb", "sloane_v04b",
             "laplace_only", "gdn_d16", "gdn_d32", "khl_core", "spec_only",
-            "khl_v3_s", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_slab",
+            "khl_v3_s", "khl_v3_rsln_p4", "ruby_v1_hbc", "ruby_v1_hbc_50", "ruby_v1_hbc_slab",
             "khl_v3_d32", "khl_v4", "khl_hybrid", "khl_specadd", "rf_lm",
         }
         return [s for s in MODEL_SPECS if s[0] in keep]
@@ -3056,10 +3971,103 @@ def run_lr_fairness_sweep(
     return best_rope_lr, best_hb_lr, report
 
 
+ROPE_PER_MODEL_GRID = [2.5e-4, 5.0e-4, 1.0e-3, 1.5e-3, 2.0e-3]
+SLOANE_PER_MODEL_GRID = [3.0e-4, 5.0e-4, 7.5e-4, 1.0e-3, 1.5e-3]
+CLAIRE_PER_MODEL_GRID = [3.0e-4, 5.0e-4, 7.5e-4, 1.0e-3, 1.5e-3]
+DEBBY_RUBY_PER_MODEL_GRID = [3.0e-4, 5.0e-4, 7.5e-4, 1.0e-3, 1.5e-3, 2.0e-3, 3.0e-3]
+RUN_CONFIG_SCHEMA = "v2_rsln_hbc_9.7m_fix"
+
+
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def run_model_lr_sweep(
+    chosen,
+    args,
+    tr_data: torch.Tensor,
+    va_data: torch.Tensor,
+    device: torch.device,
+    data_fingerprint: Optional[dict] = None,
+) -> Dict[str, float]:
+    """Tune EVERY selected model independently on held-out seed=99 with strict cache signature."""
+    grids: Dict[str, List[float]] = {}
+    for item in chosen:
+        k = item[0]
+        if k in ("rope", "rope_8m", "rope_99m"):
+            grids[k] = list(ROPE_PER_MODEL_GRID)
+        elif k.startswith("sloane_"):
+            grids[k] = list(SLOANE_PER_MODEL_GRID)
+        elif k == "rf_lm":
+            grids[k] = list(CLAIRE_PER_MODEL_GRID)
+        else:
+            grids[k] = list(DEBBY_RUBY_PER_MODEL_GRID)
+
+    triton_on = bool(HAS_TRITON and USE_TRITON_KHL and device.type == "cuda")
+    signature = {
+        "schema": "harboria-model-lr-sweep-v2-rsln-fix",
+        "seed": LR_SWEEP_SEED,
+        "steps": int(args.lr_sweep_steps),
+        "batch": int(args.batch),
+        "t_train": int(args.t_train),
+        "chunk": int(args.chunk),
+        "warmup_frac": float(args.warmup_frac),
+        "amp": not args.no_amp,
+        "triton": triton_on,
+        "device": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
+        "models": [item[0] for item in chosen],
+        "grids": grids,
+        "data_fingerprint": data_fingerprint or {},
+    }
+    cache_path = os.path.join(args.save_dir, "model_lr_sweep_seed99.json")
+    if args.resume and os.path.exists(cache_path):
+        with open(cache_path, encoding="utf-8") as f:
+            cached = json.load(f)
+        if cached.get("signature") == signature:
+            print(f"[Model LR Sweep RESUME] Reusing matching seed={LR_SWEEP_SEED} cache: {cached['selected_lrs']}", flush=True)
+            return {k: float(v) for k, v in cached["selected_lrs"].items()}
+
+    print(
+        f"\n==================== INDEPENDENT PER-MODEL LR SWEEP (seed={LR_SWEEP_SEED}, steps={args.lr_sweep_steps}) ====================",
+        flush=True,
+    )
+    report = {"signature": signature, "results": {}, "selected_lrs": {}}
+    for item in chosen:
+        k, disp = item[0], item[1]
+        best_lr, best_val = None, float("inf")
+        report["results"][k] = {}
+        print(f"\n[LR-Sweep] Tuning {disp} ({k}) on {len(grids[k])} LRs: {grids[k]}", flush=True)
+        for lr in grids[k]:
+            v = _eval_lr_candidate(
+                k, lr, tr_data, va_data, args.lr_sweep_steps, args.warmup_frac,
+                args.batch, args.t_train, args.chunk, device, (not args.no_amp), args.n_val_win,
+            )
+            if not math.isfinite(v):
+                v = 99.0
+            report["results"][k][f"{lr:.2e}"] = round(v, 5)
+            print(f"  [LR-Sweep {k:<16}] lr={lr:.2e} -> val_bpb={v:.5f}", flush=True)
+            if v < best_val:
+                best_val = v
+                best_lr = lr
+        if best_lr is None or best_val >= 99.0:
+            raise RuntimeError(f"All LR candidates failed/diverged for {k}; inspect before training.")
+        report["selected_lrs"][k] = float(best_lr)
+        print(f"  ==> SELECTED {k}: lr={best_lr:.2e} (val_bpb={best_val:.5f})", flush=True)
+
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+    print(f"\n[Model LR Sweep] Saved per-model results -> {cache_path}\n", flush=True)
+    return report["selected_lrs"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", type=str, default="all",
-                    help="all | gate10m | debby | individual | combined | sloane | fast_gpu | finalists | comma-separated keys")
+                    help="all | harboria10m | foundation10m | ruby10m | ruby_native10m | gate10m | debby | individual | combined | sloane | fast_gpu | finalists | comma-separated keys")
     ap.add_argument("--mode", type=str, default="same_time", choices=("same_time", "same_data"))
     ap.add_argument("--budget_sec", type=float, default=300.0, help="Seconds per (model, seed) in same_time mode")
     ap.add_argument("--steps", type=int, default=2000, help="Steps per (model, seed) in same_data mode")
@@ -3070,17 +4078,20 @@ def main():
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--t_train", type=int, default=256)
     ap.add_argument("--rope_lr", type=float, default=5.0e-4,
-                    help="RoPE Transformer LR (default 5e-4; RoPE performs much better at 5e-4 or 2.5e-4 at 10M scale)")
+                    help="Fallback RoPE Transformer LR (default 5e-4)")
     ap.add_argument("--hb_lr", type=float, default=1.0e-3,
-                    help="KHL/Harboria/recurrent model family LR (default 1e-3)")
+                    help="Fallback KHL/Harboria/Sloane/Claire LR (default 1e-3)")
     ap.add_argument("--lr_sweep", action="store_true",
-                    help="Run short pre-flight LR fairness tune on independent seed=99 over RoPE {2.5e-4,5e-4,1e-3,2e-3} and KHL {5e-4,1e-3,1.5e-3} and auto-select each family's best LR")
+                    help="Legacy 2-family pre-flight LR sweep on seed=99 (superseded by --model_lr_sweep)")
+    ap.add_argument("--model_lr_sweep", action="store_true",
+                    help="Independently tune EVERY selected model (RoPE, Sloane, Claire, Combo A, Ruby HBC, Ruby HBC-Slab) on held-out seed=99")
     ap.add_argument("--lr_sweep_steps", type=int, default=200,
-                    help="Steps per LR candidate during --lr_sweep pre-flight tuning (default 200)")
+                    help="Steps per LR candidate during pre-flight LR tuning (default 200)")
     ap.add_argument("--chunk", type=int, default=32)
     ap.add_argument("--no_amp", action="store_true")
+    ap.add_argument("--no_triton", action="store_true", help="Disable fused Triton CUDA kernels (KHL-v3, RSLN, EMA, Laplace-1D)")
     ap.add_argument("--compile", action="store_true", help="Enable torch.compile on CUDA")
-    ap.add_argument("--resume", action="store_true", help="Skip already-finished (model, seed) JSON logs")
+    ap.add_argument("--resume", action="store_true", help="Skip only completed (model, seed) runs whose config & artifacts match v2 schema")
     ap.add_argument("--skip_ood", action="store_true", help="Skip downloading Project Gutenberg OOD books")
     ap.add_argument("--skip_gen_audit", action="store_true", help="Skip Area 6 held-out generation quality audit")
     ap.add_argument("--gen_all_seeds", action="store_true", help="Run Area 6 generation audit on every seed (default: final seed)")
@@ -3091,6 +4102,10 @@ def main():
     ap.add_argument("--verify", action="store_true", help="Run exact math, param & state allocation verification")
     args = ap.parse_args()
 
+    global USE_TRITON_KHL
+    if args.no_triton:
+        USE_TRITON_KHL = False
+
     if args.verify:
         verify_all_models()
         return
@@ -3100,21 +4115,26 @@ def main():
     os.makedirs(runs_dir, exist_ok=True)
     os.makedirs(gen_dir, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    triton_on = bool(HAS_TRITON and USE_TRITON_KHL and device.type == "cuda")
     print(f"=== Harboria Labs: Publishable {len(MODEL_SPECS)}-Model 10M Investigation Suite ({args.mode}, {device}) ===")
     if device.type == "cuda":
-        print(f"GPU: {torch.cuda.get_device_name(0)} | AMP={'OFF' if args.no_amp else 'ON'} | compile={args.compile}")
+        print(f"GPU: {torch.cuda.get_device_name(0)} | AMP={'OFF' if args.no_amp else 'ON'} | compile={args.compile} | Triton(KHL/RSLN/EMA/Lap)={'ON' if triton_on else 'OFF'}")
 
     tr_path, va_path = (args.train_file, args.val_file) if (args.train_file and args.val_file) else download_wikitext2()
     tr_data, va_data = load_byte_corpus(tr_path, va_path)
+    data_fp = {"train_sha256": _sha256_file(tr_path), "valid_sha256": _sha256_file(va_path)}
     ood_data = None if args.skip_ood else download_ood_books()
     vocab_set = build_english_vocab(tr_data)
     gen_prompts = extract_heldout_prompts(va_data, n_heldout=4, prompt_len=min(128, max(32, args.t_train // 2)))
     print(f"[Audit] English vocab={len(vocab_set):,} words | Held-out + open gen prompts={len(gen_prompts)} | Seeds={args.seeds}")
 
     chosen = select_models(args.models)
-    if args.lr_sweep:
+    model_lrs: Dict[str, float] = {}
+    if args.model_lr_sweep:
+        model_lrs = run_model_lr_sweep(chosen, args, tr_data, va_data, device, data_fingerprint=data_fp)
+    elif args.lr_sweep:
         args.rope_lr, args.hb_lr, _ = run_lr_fairness_sweep(chosen, args, tr_data, va_data, device)
-    print(f"[LR Config] RoPE family lr={args.rope_lr:.2e} | KHL/Harboria family lr={args.hb_lr:.2e}")
+    print(f"[LR Config] per-model={model_lrs if model_lrs else 'OFF'} | RoPE fallback={args.rope_lr:.2e} | HB fallback={args.hb_lr:.2e}", flush=True)
     seeds = DEFAULT_SEEDS[: args.seeds] if args.seeds <= len(DEFAULT_SEEDS) else [42 + 100 * i for i in range(args.seeds)]
     all_records: Dict[str, List[dict]] = {s[0]: [] for s in chosen}
 
@@ -3123,16 +4143,41 @@ def main():
         for k, disp, grp, _, _, _, lrk in chosen:
             rec_path = os.path.join(runs_dir, f"{k}_s{seed}.json")
             ckpt_path = os.path.join(args.save_dir, f"{k}.pt")
-            if args.resume and os.path.exists(rec_path):
-                with open(rec_path) as f:
-                    rec = json.load(f)
-                all_records[k].append(rec)
-                print(f"  [RESUME SKIP] {disp:<21} s={seed} | T={args.t_train} vBPB={rec['wt2_bpb'][str(args.t_train)]:.3f}")
-                continue
-            lr = args.rope_lr if lrk == "rope" else args.hb_lr
-            builder = lambda kk=k: build_variant(kk, chunk=args.chunk)[3]
+            best_ckpt_path = os.path.join(args.save_dir, f"{k}_best_s{seed}.pt")
+            lr = model_lrs.get(k, args.rope_lr if lrk == "rope" else args.hb_lr)
             do_gen = (not args.skip_gen_audit) and (args.gen_all_seeds or seed == seeds[-1])
-            model, rec, transcripts = run_one(
+            run_config = {
+                "schema": RUN_CONFIG_SCHEMA,
+                "model": k,
+                "seed": int(seed),
+                "mode": args.mode,
+                "budget_sec": float(args.budget_sec) if args.mode == "same_time" else None,
+                "steps": int(args.steps) if args.mode == "same_data" else None,
+                "eval_every": int(args.eval_every),
+                "warmup_frac": float(args.warmup_frac),
+                "batch": int(args.batch),
+                "t_train": int(args.t_train),
+                "lr": float(lr),
+                "amp": not args.no_amp,
+                "compile": bool(args.compile),
+                "triton": triton_on,
+                "chunk": int(args.chunk),
+                "n_val_win": int(args.n_val_win),
+                "run_gen_audit": bool(do_gen),
+                "skip_ood": bool(args.skip_ood),
+                "device": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
+                **data_fp,
+            }
+            if args.resume and os.path.exists(rec_path):
+                with open(rec_path, encoding="utf-8") as f:
+                    rec = json.load(f)
+                if rec.get("run_config") == run_config and os.path.exists(best_ckpt_path):
+                    all_records[k].append(rec)
+                    print(f"  [RESUME SKIP] {disp:<21} s={seed} | matching v2 config | T={args.t_train} vBPB={rec['wt2_bpb'][str(args.t_train)]:.3f}")
+                    continue
+                print(f"  [RESUME RE-RUN] {disp:<21} s={seed} | old/mismatched cache (schema/LR/params/runtime changed)")
+            builder = lambda kk=k: build_variant(kk, chunk=args.chunk)[3]
+            model, rec, transcripts, best_state_dict = run_one(
                 k, disp, builder, tr_data, va_data, ood_data, vocab_set, gen_prompts,
                 args.mode, args.budget_sec, args.steps, args.eval_every, args.warmup_frac,
                 args.batch, args.t_train, lr, seed, device,
@@ -3141,8 +4186,21 @@ def main():
             )
             rec["group"] = grp
             rec["lr"] = lr
+            rec["run_config"] = run_config
             with open(rec_path, "w") as f:
                 json.dump(rec, f, indent=2)
+            if best_state_dict is not None:
+                torch.save(
+                    {
+                        "state_dict": best_state_dict,
+                        "model": k,
+                        "seed": seed,
+                        "best_step": rec["best_val_step"],
+                        "best_val_bpb": rec["best_val_bpb"],
+                        "lr": lr,
+                    },
+                    best_ckpt_path,
+                )
             if transcripts:
                 with open(os.path.join(gen_dir, f"{k}_s{seed}.txt"), "w", encoding="utf-8") as gf:
                     gf.write(f"=== {disp} ({k}) | seed={seed} | metrics={rec['gen_quality']} ===\n\n")

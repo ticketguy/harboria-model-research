@@ -64,6 +64,32 @@ def make_norm(cfg: RubyInceptionConfig) -> nn.Module:
 # ==============================================================================
 # 2. EXACT ORTHOGONAL HADAMARD MIXING (Native FWHT for D=2^k, 0 Parameters)
 # ==============================================================================
+_SYLVESTER_CACHE: Dict[Tuple[int, int, str, str], Tuple[torch.Tensor, torch.Tensor]] = {}
+
+
+def _build_sylvester_h(n: int) -> torch.Tensor:
+    h = torch.ones((1, 1), dtype=torch.float32)
+    cur = 1
+    while cur < n:
+        h = torch.cat([torch.cat([h, h], dim=1), torch.cat([h, -h], dim=1)], dim=0)
+        cur <<= 1
+    return h * (1.0 / math.sqrt(float(n)))
+
+
+def _get_kron_h(n: int, device: torch.device, dtype: torch.dtype) -> Tuple[torch.Tensor, torch.Tensor]:
+    k = n.bit_length() - 1
+    a = 1 << (k // 2)
+    b = n // a
+    key = (a, b, str(device), str(dtype))
+    cached = _SYLVESTER_CACHE.get(key)
+    if cached is not None:
+        return cached
+    ha = _build_sylvester_h(a).to(device=device, dtype=dtype).contiguous()
+    hb = _build_sylvester_h(b).to(device=device, dtype=dtype).contiguous()
+    _SYLVESTER_CACHE[key] = (ha, hb)
+    return ha, hb
+
+
 def fwht_last(x: torch.Tensor) -> torch.Tensor:
     """Normalized Fast Walsh-Hadamard Transform along the last dimension (power-of-2)."""
     n = x.shape[-1]
@@ -79,17 +105,32 @@ def fwht_last(x: torch.Tensor) -> torch.Tensor:
     return y * (1.0 / math.sqrt(n))
 
 
+def _kron_fwht_last(x: torch.Tensor) -> torch.Tensor:
+    """Exact Tensor-Core Kronecker FWHT: for n = a*b (e.g., 1024 = 32*32),
+    replaces log2(n) reshape/stack launches with 2 cached matmuls (H_a @ X @ H_b).
+    """
+    n = x.shape[-1]
+    assert n > 0 and (n & (n - 1)) == 0, f"_kron_fwht_last requires power-of-2, got {n}"
+    if n <= 4:
+        return fwht_last(x)
+    ha, hb = _get_kron_h(n, x.device, x.dtype)
+    a, b = ha.shape[0], hb.shape[0]
+    xm = x.reshape(-1, a, b)
+    ym = torch.matmul(torch.matmul(ha, xm), hb)
+    return ym.reshape(*x.shape)
+
+
 def ortho_hadamard(x: torch.Tensor) -> torch.Tensor:
     """Exact self-inverse symmetric orthogonal transform (Q^T=Q, Q^2=I, 0 params).
-    For D=1024 (Ruby-Inception-300M), uses pure native O(D log D) FWHT.
+    For D=1024 (Ruby-Inception-300M), uses cached 32x32 Kronecker Tensor-Core FWHT.
     For D=3*2^k (e.g., 384/768), uses Householder (I_3 - 2/3 J_3) kron FWHT_{D/3}.
     """
     n = x.shape[-1]
     if (n & (n - 1)) == 0:
-        return fwht_last(x)
+        return _kron_fwht_last(x)
     assert n % 3 == 0 and ((n // 3) & ((n // 3) - 1)) == 0, f"Unsupported D={n}"
     m = n // 3
-    y = fwht_last(x.reshape(*x.shape[:-1], 3, m))
+    y = _kron_fwht_last(x.reshape(*x.shape[:-1], 3, m))
     s = y.sum(dim=-2, keepdim=True) * (2.0 / 3.0)
     return (y - s).reshape(*x.shape)
 
@@ -407,7 +448,7 @@ class HBCFFN(nn.Module):
     Stage 2: Zero-parameter exact orthogonal Hadamard butterfly mix Q_H
     Stage 3: G=4 parallel second-stage SwiGLU butterflies + KHL state-conditioned coordinator
     """
-    def __init__(self, d: int, r_group: int, n_groups: int, n_heads: int, r_coord: int):
+    def __init__(self, d: int, r_group: int, n_groups: int, n_heads: int, r_coord: int, n_layers: int = 24):
         super().__init__()
         self.d = d
         self.G = n_groups
@@ -417,15 +458,14 @@ class HBCFFN(nn.Module):
         self.rc = r_coord
 
         # Batched parallel butterfly weights: [G, dg, rg] / [G, rg, dg]
-        s1 = 1.0 / math.sqrt(self.dg)
-        s2 = 1.0 / math.sqrt(self.rg)
-        self.w1_g = nn.Parameter(torch.randn(self.G, self.dg, self.rg) * s1)
-        self.w1_u = nn.Parameter(torch.randn(self.G, self.dg, self.rg) * s1)
-        self.w1_d = nn.Parameter(torch.randn(self.G, self.rg, self.dg) * s2)
+        hbc_res = (0.02 / math.sqrt(2.0 * max(1, n_layers))) / math.sqrt(2.0)
+        self.w1_g = nn.Parameter(torch.randn(self.G, self.dg, self.rg) * 0.02)
+        self.w1_u = nn.Parameter(torch.randn(self.G, self.dg, self.rg) * 0.02)
+        self.w1_d = nn.Parameter(torch.randn(self.G, self.rg, self.dg) * hbc_res)
 
-        self.w2_g = nn.Parameter(torch.randn(self.G, self.dg, self.rg) * s1)
-        self.w2_u = nn.Parameter(torch.randn(self.G, self.dg, self.rg) * s1)
-        self.w2_d = nn.Parameter(torch.randn(self.G, self.rg, self.dg) * s2)
+        self.w2_g = nn.Parameter(torch.randn(self.G, self.dg, self.rg) * 0.02)
+        self.w2_u = nn.Parameter(torch.randn(self.G, self.dg, self.rg) * 0.02)
+        self.w2_d = nn.Parameter(torch.randn(self.G, self.rg, self.dg) * hbc_res)
 
         # Residual scaling + KHL state-conditioned low-rank cross-coordinator
         self.alpha_h = nn.Parameter(torch.ones(d))
@@ -434,14 +474,13 @@ class HBCFFN(nn.Module):
 
     def forward(self, x: torch.Tensor, st_feat: Optional[torch.Tensor] = None) -> torch.Tensor:
         orig_shape = x.shape
-        x2d = x.reshape(-1, self.G, self.dg)  # [N, G, dg]
+        # Stage 1: G parallel butterflies via fused gate+up batched Tensor-Core bmm
+        xt = x.reshape(-1, self.G, self.dg).transpose(0, 1).contiguous()  # [G, N, dg]
+        gu1 = torch.bmm(xt, torch.cat([self.w1_g, self.w1_u], dim=-1))    # [G, N, 2*rg]
+        g1, u1 = gu1.chunk(2, dim=-1)
+        y1 = torch.bmm(F.silu(g1) * u1, self.w1_d).transpose(0, 1).contiguous().reshape(-1, self.d)
 
-        # Stage 1: G parallel butterflies
-        g1 = torch.einsum("ngd,gdr->ngr", x2d, self.w1_g)
-        u1 = torch.einsum("ngd,gdr->ngr", x2d, self.w1_u)
-        y1 = torch.einsum("ngr,grd->ngd", F.silu(g1) * u1, self.w1_d).reshape(-1, self.d)
-
-        # Exact orthogonal Hadamard mix (zero params, O(D log D))
+        # Exact orthogonal Hadamard mix (zero params, cached Kronecker Tensor-Core GEMMs)
         z = ortho_hadamard(y1)
         if st_feat is not None:
             st2d = st_feat.reshape(-1, 3 * self.n_heads)
@@ -451,10 +490,10 @@ class HBCFFN(nn.Module):
             z = z * self.alpha_h
 
         # Stage 2: G parallel butterflies after cross-group Hadamard coordination
-        z2d = z.reshape(-1, self.G, self.dg)
-        g2 = torch.einsum("ngd,gdr->ngr", z2d, self.w2_g)
-        u2 = torch.einsum("ngd,gdr->ngr", z2d, self.w2_u)
-        y2 = torch.einsum("ngr,grd->ngd", F.silu(g2) * u2, self.w2_d).reshape(*orig_shape)
+        zt = z.reshape(-1, self.G, self.dg).transpose(0, 1).contiguous()  # [G, N, dg]
+        gu2 = torch.bmm(zt, torch.cat([self.w2_g, self.w2_u], dim=-1))    # [G, N, 2*rg]
+        g2, u2 = gu2.chunk(2, dim=-1)
+        y2 = torch.bmm(F.silu(g2) * u2, self.w2_d).transpose(0, 1).contiguous().reshape(*orig_shape)
         return y1.reshape(*orig_shape) + y2
 
 
@@ -474,6 +513,7 @@ class HBCSlabFFN(nn.Module):
         top_k: int = 2,
         shortlist_m: int = 4,
         r_chunk: int = 304,
+        n_layers: int = 24,
     ):
         super().__init__()
         self.d = d
@@ -483,18 +523,17 @@ class HBCSlabFFN(nn.Module):
         self.rc = r_chunk
 
         # 25% Always-On Hot HBC RAM Core
-        self.hot_core = HBCFFN(d, hot_r_group, n_groups, n_heads, r_coord)
+        self.hot_core = HBCFFN(d, hot_r_group, n_groups, n_heads, r_coord, n_layers=n_layers)
 
         # Router (full-precision trainable centroids, 2-bit quantized for coarse shortlist)
         self.router = nn.Linear(d, self.M, bias=False)
         nn.init.normal_(self.router.weight, std=0.02)
 
         # M Contiguous Cold Slabs: [M, D, rc] x 3 (Kestrel contiguous wafer layout)
-        s1 = 1.0 / math.sqrt(d)
-        s2 = 1.0 / math.sqrt(r_chunk)
-        self.slab_wg = nn.Parameter(torch.randn(self.M, d, r_chunk) * s1)
-        self.slab_wu = nn.Parameter(torch.randn(self.M, d, r_chunk) * s1)
-        self.slab_wd = nn.Parameter(torch.randn(self.M, r_chunk, d) * s2)
+        hbc_res = (0.02 / math.sqrt(2.0 * max(1, n_layers))) / math.sqrt(2.0)
+        self.slab_wg = nn.Parameter(torch.randn(self.M, d, r_chunk) * 0.02)
+        self.slab_wu = nn.Parameter(torch.randn(self.M, d, r_chunk) * 0.02)
+        self.slab_wd = nn.Parameter(torch.randn(self.M, r_chunk, d) * hbc_res)
         self.slab_scale = nn.Parameter(torch.tensor(0.5))
 
     @staticmethod
@@ -533,19 +572,23 @@ class HBCSlabFFN(nn.Module):
         mean_prob = probs_all.mean(dim=0)
         aux_loss = float(self.M) * (frac_tok * mean_prob).sum()
 
-        # Sparse slab execution (only touch active slabs per token batch)
-        y_slab = torch.zeros_like(xf)
-        for m in range(self.M):
-            mask = (top_idx == m)
-            if not mask.any():
-                continue
-            tok_ids, k_pos = torch.where(mask)
-            xm = xf[tok_ids]  # [Nm, D]
-            gm = xm @ self.slab_wg[m]
-            um = xm @ self.slab_wu[m]
-            om = (F.silu(gm) * um) @ self.slab_wd[m]
-            wm = top_w[tok_ids, k_pos].unsqueeze(-1)
-            y_slab.index_add_(0, tok_ids, om * wm)
+        # Zero-loop batched Tensor-Core bmm cold-slab dispatch
+        routes = top_idx.reshape(-1)
+        tok_ids = torch.arange(n_tok, device=xf.device).unsqueeze(1).expand(n_tok, self.K).reshape(-1)
+        oh = F.one_hot(routes, num_classes=self.M).to(torch.int32)
+        cap = int(oh.sum(dim=0).max().item())
+        if cap == 0:
+            y_slab = torch.zeros_like(xf)
+        else:
+            slot_pos = (oh.cumsum(dim=0) - 1).gather(1, routes.unsqueeze(1)).squeeze(1).to(torch.long)
+            x_pad = xf.new_zeros(self.M, cap, self.d)
+            x_pad[routes, slot_pos] = xf[tok_ids]
+            w_gu = torch.cat([self.slab_wg, self.slab_wu], dim=-1)  # [M, D, 2*rc]
+            gu = torch.bmm(x_pad, w_gu)                             # [M, cap, 2*rc]
+            gm, um = gu.chunk(2, dim=-1)
+            cm_pad = torch.bmm(F.silu(gm) * um, self.slab_wd)       # [M, cap, D]
+            cm_sel = cm_pad[routes, slot_pos].view(n_tok, self.K, self.d)
+            y_slab = (cm_sel * top_w.unsqueeze(-1)).sum(dim=1)
 
         out = y_hot + self.slab_scale.to(x.dtype) * y_slab.reshape(*orig_shape)
         return out, aux_loss
@@ -628,7 +671,8 @@ class RubyInceptionBlock(nn.Module):
         self.norm2 = make_norm(cfg)
         if cfg.ffn_mode == "hbc":
             self.ffn = HBCFFN(
-                cfg.d_model, cfg.hbc_r_group, cfg.hbc_groups, cfg.n_heads, cfg.hbc_r_coord
+                cfg.d_model, cfg.hbc_r_group, cfg.hbc_groups, cfg.n_heads, cfg.hbc_r_coord,
+                n_layers=cfg.n_layers,
             )
         else:
             self.ffn = HBCSlabFFN(
@@ -641,6 +685,7 @@ class RubyInceptionBlock(nn.Module):
                 top_k=cfg.slab_top_k,
                 shortlist_m=cfg.slab_shortlist_m,
                 r_chunk=cfg.slab_r_chunk,
+                n_layers=cfg.n_layers,
             )
 
     def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
