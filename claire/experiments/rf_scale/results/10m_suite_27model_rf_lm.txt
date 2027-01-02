@@ -1,0 +1,10 @@
+27-model 10M Colab suite (same_time 300s, T4, WikiText-2 raw bytes, 5 seeds 42/123/999/2025/7777)
+RF-LM row extracted from the run pasted by the user (2027-01-02):
+
+Model                  | Group      |    Params |  Stp | State(4x) |     T=256 vBPB |    T=1024 vBPB |    T=2048 vBPB | d(8x-1x) | PfxBen4x |   tok/s
+Claire: RF-LM (10M)    | individual | 9,996,738 |  620 |   175.0KB |   2.300+-0.014 |   2.286+-0.014 |   2.287+-0.014 |   -0.013 |   +0.027 |   8,439
+Per-seed T=256 vBPB: 2.299 (42), 2.315 (123), 2.313 (999), 2.290 (2025), 2.300 (7777)
+OOD@1x 3.814 | OOD@4x 3.809 | Copy@64 -0.004 | Copy@256 +0.002 | Copy@512 -0.003 | VocHit 0.711 | Dist4 1.000 | Rep4 0.000 | ms/t@1x 0.485 | ms/t@4x 0.431
+Paired vs rope_99m (n=5): 1x +0.659+-0.025 (p=0.0000, 0/5); 4x -1.798+-0.274 (p=0.0001, d_z -8.14); 8x -2.287+-0.210 (p=0.0000)
+State formula: L*(K*m + H)*4B = 7*(64*96 + 256)*4B = 175.0 KB constant
+Comparators (T=256 vBPB / state@4x / tok/s): RoPE-TF 1.641 / 21504KB / 25227; KHLv3+RSLN+P4 1.644 / 357KB / 18258; Ruby-v1 HBC 1.677 / 357KB / 14224; Sloane v0.4b 1.932 / 237KB / 9388
